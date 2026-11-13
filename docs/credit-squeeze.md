@@ -105,6 +105,12 @@ The plugin uses nearby library/generated promos and can request a render from av
 
 A promo longer than the credits can expand to full screen and consume time from the following break. It is cut if necessary to preserve the next programme's start.
 
+**How many to play** sets a number of clips for the panel (1 to 20; **0** is automatic: one promo, or as many commercials as fit). With a number, the squeeze picks that many promos or commercials (whatever the panel plays) that fit while the credits roll, skipping any too long for the time left. It then ends when they do, so the rest of the credits play full screen sooner instead of the panel sitting empty. For example, with 2 commercials on 45-second credits, two 15-second spots play and the squeeze lasts about 31 seconds. A canvas stretched to the credits is fitted to that shorter length. If fewer clips fit, fewer play, and if none fit, the squeeze is left as usual.
+
+### Lower the credits' sound under the panel
+
+On a canvas video layer with **Include audio**, tick **Lower its sound while another video layer plays sound** and set the level (0% mutes it). For example, on the **Source credits video** layer it dips the credits just before a promo or commercials start in the panel and brings them back after the last clip ends. Only other video layers with **Include audio** count, and the panel counts only while its clips are playing.
+
 ## Control frequency and rendering
 
 **How often** sets separate probabilities for episode credits and show outros. Choices are seeded per airing, so rebuilding preserves them.
@@ -134,6 +140,7 @@ plugins:
     split_percent: 60
     credits_fit: letterbox
     panel: promo_then_commercials
+    panel_clips: 2          # 0 (default) = automatic
     promos: [up_next, coming_up]
     credits_chance: 0.75
     outro_chance: 1

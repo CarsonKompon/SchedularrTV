@@ -52,6 +52,13 @@ public class SqueezeLook
     /// <summary>Promos, commercials, or a promo then commercials.</summary>
     public SqueezePanel Panel { get; set; } = SqueezePanel.Promo;
 
+    /// <summary>
+    /// How many promos or commercials play in the panel, 1 to 20; 0 keeps the usual (one promo, or as many commercials
+    /// as fit). With a number, that many that fit inside the credits are picked, and the squeeze ends when they do, so
+    /// the rest of the credits play full screen again sooner.
+    /// </summary>
+    public int PanelClips { get; set; }
+
     /// <summary>Over the ending show's name, when the credits have text.</summary>
     public string CreditsCaption { get; set; } = "You've been watching";
 
@@ -135,6 +142,7 @@ public class SqueezeLook
         target.UseLayout(OwnLayout());
         target.Promos = [.. Promos];
         target.Panel = Panel;
+        target.PanelClips = PanelClips;
         target.CreditsCaption = CreditsCaption;
         target.CreditsLine = CreditsLine;
         target.HeadingFont = HeadingFont;

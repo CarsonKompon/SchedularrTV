@@ -120,6 +120,8 @@ public sealed class SqueezeCanvas
         SKRect Bounds(float x, float y, float width, float height) => SKRect.Create(x * scale, y * scale, Math.Max(2, width * scale), Math.Max(2, height * scale));
         List<PromoLayer> layers = [];
         List<PromoMusic> audio = [];
+        // Each sound with when it plays, for layers that duck under the others.
+        List<(double? DuckTo, TimeSpan From, TimeSpan To)> heard = [];
         foreach (var (item, index) in Layers.Select((item, index) => (item, index)))
         {
             var bounds = Bounds(item.X, item.Y, item.Width, item.Height);
@@ -178,13 +180,30 @@ public sealed class SqueezeCanvas
             };
             layers.Add(layer);
             if (layer is PromoVideoLayer video && options.IncludeAudio)
+            {
                 audio.Add(new PromoMusic(video.Path, options.Volume * (options.Episode == Credits ? job.CreditsVolume : 1), video.SourceStart,
                     TimeSpan.Zero, TimeSpan.Zero, false, video.Loop)
                 {
                     Delay = video.StartsWithLayer ? video.Start : TimeSpan.Zero,
                     Levels = PromoAudioEnvelope.ForLayer(video, job.Length)
                 });
+                TimeSpan to = video.End is { } end && end < job.Length ? end : job.Length;
+                // The panel's clips stop when they run out, even if the layer stays up.
+                if (options.Episode == Panel && job.PromoLength > TimeSpan.Zero && video.Start + job.PromoLength < to)
+                    to = video.Start + job.PromoLength;
+                heard.Add((options.DuckUnderOtherVideos, video.Start, to));
+            }
         }
+
+        // Layers set to duck dip while any other layer's sound plays.
+        for (int index = 0; index < audio.Count; index++)
+        {
+            if (heard[index].DuckTo is not { } duckTo)
+                continue;
+            var others = heard.Where((_, other) => other != index).Select(sound => (sound.From, sound.To)).ToList();
+            audio[index] = audio[index] with { Levels = SqueezeAudio.Duck(audio[index].Levels, others, duckTo, job.Length) };
+        }
+
         return new PromoComposition { Width = SqueezeLayout.Even(Width * scale), Height = SqueezeLayout.Even(Height * scale), Duration = job.Length, BackgroundColor = Color(BackgroundColor), Layers = layers, LayerAudio = audio };
     }
 

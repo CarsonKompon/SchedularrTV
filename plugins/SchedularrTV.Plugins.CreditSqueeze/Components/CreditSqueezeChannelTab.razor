@@ -249,6 +249,13 @@
                             <option value="Commercials">Commercials</option>
                             <option value="PromoThenCommercials">A promo, then commercials for the rest</option>
                         </select></label>
+                    <label class="field"><span>How many to play</span>
+                        <input type="number" min="0" max="20" step="1" value="@look.PanelClips" placeholder="Automatic"
+                               @onchange="e => Set(() => look.PanelClips = int.TryParse(e.Value?.ToString(), out int clips) ? Math.Clamp(clips, 0, 20) : 0)" /></label>
+                    <p class="hint">0 is automatic: @(look.Panel == SqueezePanel.Promo ? "one promo" : "as many as fit"). With a number, that many
+                        @(look.Panel == SqueezePanel.Commercials ? "commercials" : look.Panel == SqueezePanel.Promo ? "promos" : "clips (the promo, then commercials)")
+                        that fit while the credits roll are picked, and the squeeze ends when they do, so the rest of the credits play full screen sooner.
+                        Fewer play when no more fit.</p>
                     @if (look.Panel == SqueezePanel.Commercials)
                     {
                         <p class="hint">Ordinary commercials, as many as fit while the credits roll, picked from what the channel's breaks air over the next few hours
@@ -1497,7 +1504,13 @@
         // a panel of commercials takes the ones the channel's real schedule airs over the next few hours.
         if (plan.Job.Panel != SqueezePanel.Promo && plan.Job.Commercials is not { Count: > 0 })
         {
-            plan = plan with { Job = plan.Job with { Commercials = SqueezePlanner.CommercialsFrom(schedule.Entries, DateTimeOffset.UtcNow, Channel.Id) } };
+            var pool = SqueezePlanner.CommercialsFrom(schedule.Entries, DateTimeOffset.UtcNow, Channel.Id);
+            plan = plan with { Job = plan.Job.PanelClipCount > 0
+                // A set number of clips: picked from these the same way, with the squeeze cut to end with them.
+                ? SqueezePlanner.WithPanelClips(plan.Job with { Commercials = null },
+                    plan.Job.Panel == SqueezePanel.PromoThenCommercials && plan.Job.PromoPath is { } promo
+                        ? [new SqueezeClip(promo, plan.Job.PromoLength), .. pool] : pool, plan.Job.PanelClipCount)
+                : plan.Job with { Commercials = pool } };
         }
 
         _previewing = true;
@@ -1570,6 +1583,9 @@
                 }
                 job = Renderer.ForChannel(job with { SourceStart = interval.Start, Length = interval.Length,
                     DetectedCredits = true, MaxExtra = TimeSpan.Zero, Extra = TimeSpan.Zero, FitToPromo = false }, Channel);
+                // The credits found aren't the length planned: the set number of clips is fitted to them again.
+                if (job.PanelClipCount > 0)
+                    job = SqueezePlanner.WithPanelClips(job, job.Commercials, job.PanelClipCount);
                 _previewJob = job;
                 string original = await Renderer.SourcePreviewAsync(job, Channel.Id, _stop.Token);
                 if (generation != _previewGeneration) return;

@@ -164,6 +164,18 @@
                         }
                         <label class="check"><input type="checkbox" @bind="video.IncludeAudio" @bind:after="Commit" />Include audio</label>
                         <label class="field"><span>Volume</span><input type="number" min="0" max="1" step="0.05" @bind="video.Volume" @bind:after="Commit" /></label>
+                        @if (video.IncludeAudio)
+                        {
+                            <label class="check"><input type="checkbox" checked="@(video.DuckUnderOtherVideos is not null)" @onchange="e => SetDuck(video, e.Value is true)" />
+                                Lower its sound while another video layer plays sound</label>
+                            @if (video.DuckUnderOtherVideos is { } duck)
+                            {
+                                <label class="field"><span>Lower to (% of its volume)</span>
+                                    <input type="number" min="0" max="100" step="5" value="@N(duck * 100)" @onchange="e => SetDuckLevel(video, e)" /></label>
+                                <p class="hint">0% mutes it. It fades down as the other layer starts (such as a promo or commercials in the panel) and back up when
+                                    that ends. Only layers with Include audio on count.</p>
+                            }
+                        }
                     }
                     @if (selected.Kind == GeneratedLayerKind.Image)
                     {
@@ -296,6 +308,10 @@
         <label class="field"><span>Panel content (for panel video layers)</span><select @bind="Look.Panel" @bind:after="Commit">
             <option value="@SqueezePanel.Promo">Promo</option><option value="@SqueezePanel.Commercials">Commercials</option><option value="@SqueezePanel.PromoThenCommercials">Promo, then commercials</option>
         </select></label>
+        <label class="field"><span>How many to play (0 = automatic)</span>
+            <input type="number" min="0" max="20" step="1" value="@Look.PanelClips" @onchange="SetPanelClips" /></label>
+        <p class="hint">With a number, that many clips that fit while the credits roll are picked, and the squeeze ends when they do (the canvas timeline
+            is fitted to that shorter length), so the rest of the credits play full screen sooner.</p>
         @if (Look.Panel != SqueezePanel.Commercials)
         {
             <div class="row row-wrap">
@@ -767,6 +783,18 @@
         await Commit();
     }
     private async Task TogglePromo(SqueezePromo kind, bool on) { Look.Promos.Remove(kind); if (on) Look.Promos.Add(kind); await Commit(); }
+    private async Task SetPanelClips(ChangeEventArgs e)
+    {
+        Look.PanelClips = int.TryParse(e.Value?.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int clips) ? Math.Clamp(clips, 0, 20) : 0;
+        await Commit();
+    }
+    private async Task SetDuck(GeneratedVideoOptions video, bool on) { video.DuckUnderOtherVideos = on ? video.DuckUnderOtherVideos ?? 0.15 : null; await Commit(); }
+    private async Task SetDuckLevel(GeneratedVideoOptions video, ChangeEventArgs e)
+    {
+        if (double.TryParse(e.Value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out double percent))
+            video.DuckUnderOtherVideos = Math.Clamp(percent, 0, 100) / 100;
+        await Commit();
+    }
     private PromoLayer? DrawLayer(GeneratedLayer layer) => _composition?.Layers.FirstOrDefault(draw => draw.Id == Canvas!.Layers.IndexOf(layer).ToString(CultureInfo.InvariantCulture));
     private SKRect Pose(GeneratedLayer layer) => DrawLayer(layer) is { } draw
         ? PromoAnimation.Pose(draw.Bounds, draw.Opacity, draw.Keyframes, TimeSpan.FromSeconds(_time)).Bounds

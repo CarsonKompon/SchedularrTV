@@ -83,6 +83,14 @@ public sealed record SqueezeJob(
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool CanvasCrop { get; init; }
 
+    /// <summary>
+    /// The look's set number of panel clips (<see cref="SqueezeLook.PanelClips"/>); 0 for the usual. When set,
+    /// <see cref="Commercials"/> holds the clips already chosen (in order), played as they are, and <see cref="Length"/>
+    /// has been cut to end with them.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public int PanelClipCount { get; init; }
+
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public CreditsOcrOptions? CreditsOcr { get; init; }
 
@@ -244,7 +252,7 @@ public static class SqueezePlanner
             make = [.. wantedPromos.Distinct().OrderBy(_ => random.Next(10000))];
         }
 
-        return new SqueezePlan(index, from, whole, new SqueezeJob(item.Path!, from, length, nextListing, later, channelName,
+        var job = new SqueezeJob(item.Path!, from, length, nextListing, later, channelName,
             heading, look.AccentColor, look.BackgroundColor, Math.Clamp(look.CreditsVolume, 0, 2), look.Animate,
             layout.Side, Math.Clamp(layout.SplitPercent, SqueezeLayout.MinSplit, SqueezeLayout.MaxSplit), promo?.Path, promo?.Duration ?? TimeSpan.Zero,
             layout.Style, string.IsNullOrWhiteSpace(look.BackgroundPath) ? null : look.BackgroundPath.Trim(),
@@ -258,7 +266,33 @@ public static class SqueezePlanner
             make?.Select(made => look.HeadingFor(made)).ToList(),
             BreakRoom(entries, index, next), Panel: look.Panel, Commercials: commercials)
             { Canvases = look.UseCanvas ? look.Canvases.Select(canvas => canvas.Copy()).ToList() : null, Recognition = look.Recognition.Normalized(),
-                SourceLabel = DescribeSource(item, whole), SourceDuration = item.Duration }, pending);
+                SourceLabel = DescribeSource(item, whole), SourceDuration = item.Duration };
+
+        // A set number of clips: that many promos and/or commercials that fit, and the squeeze ends when they do.
+        if (hasPanel && look.PanelClips > 0)
+        {
+            List<SqueezeClip> pool = look.Panel switch
+            {
+                SqueezePanel.Commercials => [.. commercials ?? []],
+                SqueezePanel.PromoThenCommercials => [.. PromoClips(entries, index, next, wantedPromos, channelId, promoEntry).Take(1), .. commercials ?? []],
+                _ => [.. PromoClips(entries, index, next, wantedPromos, channelId, promoEntry)]
+            };
+            job = WithPanelClips(job, pool, look.PanelClips);
+
+            // The heading and listing were for the promo picked as usual; with another leading, they're the next programme's.
+            if (job.Commercials is { Count: > 0 } chosen)
+            {
+                if (promo is not null && !string.Equals(chosen[0].Path, promo.Path, StringComparison.OrdinalIgnoreCase))
+                {
+                    job = job with { Heading = look.HeadingFor(null), Next = Listing(entries[next], zone) };
+                }
+
+                // Its clips are all files already, so there's no generated promo to wait for.
+                pending = false;
+            }
+        }
+
+        return new SqueezePlan(index, from, whole, job, pending);
     }
 
     public static string DescribeSource(MediaItem item, bool outro = false)
@@ -370,14 +404,30 @@ public static class SqueezePlanner
     public static (ScheduleEntry? Entry, SqueezePromo? Kind, bool Pending) PickPromoEntry(IReadOnlyList<ScheduleEntry> entries, int index, int next,
         IReadOnlyList<SqueezePromo> kinds, string channelId)
     {
-        if (kinds.Count == 0)
+        List<(ScheduleEntry Entry, SqueezePromo Kind)> candidates = PromoCandidates(entries, index, next, kinds);
+        if (candidates.Count == 0)
         {
             return (null, null, false);
         }
 
+        (ScheduleEntry picked, SqueezePromo pickedKind) = candidates[DeterministicRandom
+            .FromSeedText(channelId, entries[index].Start.UtcDateTime.ToString("O", CultureInfo.InvariantCulture), "credit-squeeze", "promo")
+            .Next(candidates.Count)];
+        return (picked, pickedKind, picked.Item!.Path is not { Length: > 0 });
+    }
+
+    /// <summary>Every promo of the wanted kinds the schedule airs nearby (generated ones not made yet included), each once.</summary>
+    private static List<(ScheduleEntry Entry, SqueezePromo Kind)> PromoCandidates(IReadOnlyList<ScheduleEntry> entries, int index, int next,
+        IReadOnlyList<SqueezePromo> kinds)
+    {
+        List<(ScheduleEntry Entry, SqueezePromo Kind)> candidates = [];
+        if (kinds.Count == 0)
+        {
+            return candidates;
+        }
+
         ScheduleEntry entry = entries[index];
         DateTimeOffset nextStart = entries[next].Start;
-        List<(ScheduleEntry Entry, SqueezePromo Kind)> candidates = [];
         HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
         for (int other = index + 1; other < entries.Count; other++)
         {
@@ -410,15 +460,145 @@ public static class SqueezePlanner
             }
         }
 
-        if (candidates.Count == 0)
+        return candidates;
+    }
+
+    /// <summary>
+    /// Promo clips for a panel that plays several: <paramref name="first"/> (the one picked as usual) leads, then the
+    /// other nearby promos of the wanted kinds in a seeded order. Generated promos not made yet are left out (their
+    /// length isn't known).
+    /// </summary>
+    public static IReadOnlyList<SqueezeClip> PromoClips(IReadOnlyList<ScheduleEntry> entries, int index, int next, IReadOnlyList<SqueezePromo> kinds,
+        string channelId, ScheduleEntry? first)
+    {
+        DeterministicRandom random = DeterministicRandom.FromSeedText(channelId, entries[index].Start.UtcDateTime.ToString("O", CultureInfo.InvariantCulture),
+            "credit-squeeze", "promos");
+        return [.. PromoCandidates(entries, index, next, kinds)
+            .Where(candidate => candidate.Entry.Item!.Path is { Length: > 0 })
+            .Select(candidate => (candidate.Entry, Order: ReferenceEquals(candidate.Entry, first) ? -1 : random.Next(1_000_000)))
+            .OrderBy(candidate => candidate.Order)
+            .Select(candidate => new SqueezeClip(candidate.Entry.Item!.Path!, candidate.Entry.Item.Duration))];
+    }
+
+    /// <summary>
+    /// Up to <paramref name="count"/> clips from <paramref name="pool"/> (in its order) that fit in <paramref name="room"/>
+    /// together: each that still fits is taken, the rest skipped. The same file is never taken twice.
+    /// </summary>
+    public static List<SqueezeClip> PickClips(IReadOnlyList<SqueezeClip>? pool, TimeSpan room, int count)
+    {
+        List<SqueezeClip> picked = [];
+        if (pool is null || count <= 0)
         {
-            return (null, null, false);
+            return picked;
         }
 
-        (ScheduleEntry picked, SqueezePromo pickedKind) = candidates[DeterministicRandom
-            .FromSeedText(channelId, entry.Start.UtcDateTime.ToString("O", CultureInfo.InvariantCulture), "credit-squeeze", "promo")
-            .Next(candidates.Count)];
-        return (picked, pickedKind, picked.Item!.Path is not { Length: > 0 });
+        HashSet<string> taken = new(StringComparer.OrdinalIgnoreCase);
+        foreach (SqueezeClip clip in pool)
+        {
+            if (picked.Count >= count)
+            {
+                break;
+            }
+
+            if (clip.Length > TimeSpan.Zero && clip.Length <= room && taken.Add(clip.Path))
+            {
+                picked.Add(clip);
+                room -= clip.Length;
+            }
+        }
+
+        return picked;
+    }
+
+    /// <summary>
+    /// How long into the squeeze the panel starts playing, at this length: once the preset layout's credits are in place,
+    /// or (with canvases) the latest any canvas starts its panel, as its timeline is stretched to the credits.
+    /// </summary>
+    public static TimeSpan PanelLead(SqueezeJob job, TimeSpan length)
+    {
+        if (job.Canvases is not { Count: > 0 } canvases)
+        {
+            return SqueezeRenderer.PromoStart;
+        }
+
+        TimeSpan lead = TimeSpan.Zero;
+        foreach (SqueezeCanvas canvas in canvases)
+        {
+            if (PanelStart(canvas) is { } start && start * canvas.TimingScale(length) is var scaled && scaled > lead)
+            {
+                lead = scaled;
+            }
+        }
+
+        return lead;
+    }
+
+    /// <summary>
+    /// The squeeze length at which clips running <paramref name="clips"/> in all end just as it does. A canvas stretched
+    /// to the credits moves its panel's start with the length, which is allowed for.
+    /// </summary>
+    public static TimeSpan LengthFor(SqueezeJob job, TimeSpan clips)
+    {
+        if (job.Canvases is not { Count: > 0 } canvases)
+        {
+            return SqueezeRenderer.PromoStart + clips;
+        }
+
+        TimeSpan longest = clips;
+        foreach (SqueezeCanvas canvas in canvases)
+        {
+            if (PanelStart(canvas) is not { } start)
+            {
+                continue;
+            }
+
+            double reference = double.IsFinite(canvas.TimelineSeconds) ? Math.Clamp(canvas.TimelineSeconds, 1, 900) : 60;
+            double share = start.TotalSeconds / reference;
+            // Stretched: the panel starts at share × length, so length = clips ÷ (1 − share). Fixed: it starts when it says.
+            TimeSpan needed = canvas.FitTimingToCredits && share < .9
+                ? TimeSpan.FromSeconds(clips.TotalSeconds / (1 - share))
+                : start + clips;
+            if (needed > longest)
+            {
+                longest = needed;
+            }
+        }
+
+        return longest;
+    }
+
+    private static TimeSpan? PanelStart(SqueezeCanvas canvas) =>
+        canvas.Layers.Where(layer => layer.Video?.Episode == SqueezeCanvas.Panel).Select(layer => (TimeSpan?)layer.Start).Min();
+
+    /// <summary>
+    /// <paramref name="job"/> with its panel's clips chosen when the look sets how many (<paramref name="count"/>): that
+    /// many from <paramref name="pool"/> that fit while the credits roll, and the squeeze cut short to end with them.
+    /// Unchanged when <paramref name="count"/> is 0; with none that fit, it's left as usual.
+    /// </summary>
+    public static SqueezeJob WithPanelClips(SqueezeJob job, IReadOnlyList<SqueezeClip>? pool, int count)
+    {
+        if (count <= 0)
+        {
+            return job;
+        }
+
+        job = job with { PanelClipCount = Math.Clamp(count, 1, 20) };
+        List<SqueezeClip> chosen = PickClips(pool, job.Length - PanelLead(job, job.Length), job.PanelClipCount);
+        if (chosen.Count == 0)
+        {
+            return job with { Commercials = [] };
+        }
+
+        TimeSpan total = TimeSpan.FromTicks(chosen.Sum(clip => clip.Length.Ticks));
+        // A little over, rounded up to the frame, so the last clip's final moments aren't cut.
+        TimeSpan fitted = LengthFor(job, total) + TimeSpan.FromSeconds(0.25);
+        TimeSpan length = fitted < job.Length && fitted >= Shortest ? fitted : job.Length;
+        return job with
+        {
+            Commercials = chosen, Length = length,
+            // The panel has its clips: nothing is made for it, and the first stands for them where one promo is expected.
+            PromoPath = chosen[0].Path, PromoLength = chosen[0].Length, MakeKinds = null, MakeHeadings = null
+        };
     }
 
     /// <summary>

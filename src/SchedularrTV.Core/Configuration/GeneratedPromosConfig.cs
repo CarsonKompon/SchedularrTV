@@ -162,6 +162,13 @@ public sealed class GeneratedVideoOptions
     public bool DuckUnderVoice { get; set; } = true;
 
     /// <summary>
+    /// Lowers its sound to this share (0 to 1, 0 being silent) while another video layer is playing with sound, such as
+    /// a squeeze's credits under the promo or commercials in its panel. Null leaves it alone (and out of render keys).
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public double? DuckUnderOtherVideos { get; set; }
+
+    /// <summary>
     /// Curated by AI: the episode (<see cref="Episode"/>) is transcribed, and a language model picks its moments and
     /// writes the voice-over around them, so the layer cuts between those clips while the announcer talks about them
     /// (or lets a clip speak for itself). Null plays one clip as usual, which is also what airs whenever it can't be

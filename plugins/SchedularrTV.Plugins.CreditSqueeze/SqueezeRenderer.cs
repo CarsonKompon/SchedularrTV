@@ -331,29 +331,41 @@ public sealed class SqueezeRenderer(CreditSqueezeSettings settings, IServiceProv
     /// </summary>
     private async Task<(SqueezeJob Job, string? Playlist)> WithCommercialsAsync(SqueezeJob job, string output, CancellationToken cancellationToken)
     {
-        if (job.Panel == SqueezePanel.Promo || job.Commercials is not { Count: > 0 } pool)
-        {
-            return (job, null);
-        }
-
         List<SqueezeClip> clips = [];
-        var panelCanvas = SqueezeCanvas.Select(job.Canvases, job.CreditsAspect);
-        TimeSpan panelStart = panelCanvas is null ? PromoStart : panelCanvas.Layers
-            .Where(layer => layer.Video?.Episode == SqueezeCanvas.Panel).Select(layer => layer.Start).DefaultIfEmpty(TimeSpan.Zero).Min() * panelCanvas.TimingScale(job.Length);
-        TimeSpan room = job.Length - panelStart;
-        if (job.Panel == SqueezePanel.PromoThenCommercials && job.PromoPath is { } promo && job.PromoLength > TimeSpan.Zero)
+        if (job.PanelClipCount > 0)
         {
-            clips.Add(new SqueezeClip(promo, job.PromoLength));
-            room -= job.PromoLength;
+            // A set number of clips: chosen when it was planned (and the squeeze's length fitted to them), played as they are.
+            clips.AddRange((job.Commercials ?? []).Where(clip => File.Exists(clip.Path)));
+            if (clips.Count == 0)
+            {
+                return (job, null);
+            }
         }
-
-        List<SqueezeClip> ads = SqueezePlanner.FillWith(pool, room).Where(ad => File.Exists(ad.Path)).ToList();
-        if (ads.Count == 0)
+        else
         {
-            return (job, null);
-        }
+            if (job.Panel == SqueezePanel.Promo || job.Commercials is not { Count: > 0 } pool)
+            {
+                return (job, null);
+            }
 
-        clips.AddRange(ads);
+            var panelCanvas = SqueezeCanvas.Select(job.Canvases, job.CreditsAspect);
+            TimeSpan panelStart = panelCanvas is null ? PromoStart : panelCanvas.Layers
+                .Where(layer => layer.Video?.Episode == SqueezeCanvas.Panel).Select(layer => layer.Start).DefaultIfEmpty(TimeSpan.Zero).Min() * panelCanvas.TimingScale(job.Length);
+            TimeSpan room = job.Length - panelStart;
+            if (job.Panel == SqueezePanel.PromoThenCommercials && job.PromoPath is { } promo && job.PromoLength > TimeSpan.Zero)
+            {
+                clips.Add(new SqueezeClip(promo, job.PromoLength));
+                room -= job.PromoLength;
+            }
+
+            List<SqueezeClip> ads = SqueezePlanner.FillWith(pool, room).Where(ad => File.Exists(ad.Path)).ToList();
+            if (ads.Count == 0)
+            {
+                return (job, null);
+            }
+
+            clips.AddRange(ads);
+        }
 
         // Joined in their own shape when they share one (all 4:3, say), so the panel's slot can take it; mixed, widescreen.
         List<double?> shapes = [];
