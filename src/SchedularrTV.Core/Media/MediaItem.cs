@@ -108,6 +108,14 @@ public sealed class MediaItem
             attributes = merged.ToFrozenDictionary();
         }
 
+        return With(chapters, attributes);
+    }
+
+    /// <summary>A copy with these attributes instead (read back from a saved snapshot, say).</summary>
+    public MediaItem WithAttributes(IReadOnlyDictionary<string, string> attributes) => With(Chapters, attributes);
+
+    private MediaItem With(IReadOnlyList<TimeSpan> chapters, IReadOnlyDictionary<string, string> attributes)
+    {
         return new MediaItem
         {
             Id = Id,

@@ -25,6 +25,8 @@ public sealed class JellyfinPlugin : IBuiltInPlugin
     public void ConfigureServices(IServiceCollection services, IPluginContext context)
     {
         services.Configure<JellyfinOptions>(context.AppConfiguration.GetSection(JellyfinOptions.SectionName));
+        // The library as last read, so a restart has it straight away (and reads Jellyfin again in the background).
+        services.AddSingleton(new JellyfinSnapshotFile(Path.Combine(context.DataDirectory, "library-snapshot.json.gz")));
         services.AddJellyfinMediaLibrary();
     }
 }

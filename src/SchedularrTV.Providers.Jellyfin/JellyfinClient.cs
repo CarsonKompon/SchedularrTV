@@ -360,27 +360,35 @@ public sealed partial class JellyfinClient(IHttpClientFactory httpClientFactory,
             return membership;
         }
 
-        // One request per collection, so a server with hundreds of them is reported as it goes.
+        // One request per collection, a few at a time (a server with hundreds of them otherwise takes a request's round
+        // trip each, one after another), reported as it goes. Kept in the server's order, so the result doesn't depend
+        // on which answered first.
+        List<JellyfinCollectionItem> named = [.. boxSets.Items.Where(boxSet => !string.IsNullOrWhiteSpace(boxSet.Name))];
+        var found = new List<string>?[named.Count];
         int read = 0;
-        foreach (JellyfinCollectionItem boxSet in boxSets.Items)
+        await Parallel.ForEachAsync(Enumerable.Range(0, named.Count),
+            new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = cancellationToken },
+            async (index, token) =>
+            {
+                string membersUrl = BuildScanUrl(new Dictionary<string, string?>
+                {
+                    ["parentId"] = named[index].Id,
+                    ["recursive"] = "true",
+                    ["limit"] = "10000",
+                    ["userId"] = _options.UserId
+                });
+
+                JellyfinCollectionItemsResponse? members = await GetAsync<JellyfinCollectionItemsResponse>(membersUrl, token).ConfigureAwait(false);
+                found[index] = members?.Items.Select(m => m.Id).ToList();
+                progress?.Invoke(Interlocked.Increment(ref read), named.Count);
+            }).ConfigureAwait(false);
+
+        for (int index = 0; index < named.Count; index++)
         {
-            progress?.Invoke(read++, boxSets.Items.Count);
-            if (string.IsNullOrWhiteSpace(boxSet.Name)) continue;
-            string membersUrl = BuildScanUrl(new Dictionary<string, string?>
+            if (found[index] is { } members)
             {
-                ["parentId"] = boxSet.Id,
-                ["recursive"] = "true",
-                ["limit"] = "10000",
-                ["userId"] = _options.UserId
-            });
-
-            JellyfinCollectionItemsResponse? members = await GetAsync<JellyfinCollectionItemsResponse>(membersUrl, cancellationToken).ConfigureAwait(false);
-            if (members is null)
-            {
-                continue;
+                membership[named[index].Name!] = members;
             }
-
-            membership[boxSet.Name] = members.Items.Select(m => m.Id).ToList();
         }
 
         return membership;

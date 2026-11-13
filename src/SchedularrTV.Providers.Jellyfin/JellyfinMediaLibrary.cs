@@ -21,8 +21,11 @@ public sealed class JellyfinMediaLibrary(
     ILogger<JellyfinMediaLibrary> logger,
     ILibraryScope? scope = null,
     TimeProvider? timeProvider = null,
-    SchedularrTV.Plugins.IMediaLibraryNotifier? notifier = null) : IMediaLibrary, IMediaSourceInfo
+    SchedularrTV.Plugins.IMediaLibraryNotifier? notifier = null,
+    JellyfinSnapshotFile? snapshotFile = null) : IMediaLibrary, IMediaSourceInfo
 {
+    // The last run's library is looked for once, on the first read after starting.
+    private int _seedTried;
     public string Name => "Jellyfin";
 
     /// <summary>Jellyfin's own library scan while it runs.</summary>
@@ -100,31 +103,74 @@ public sealed class JellyfinMediaLibrary(
             return [];
         }
 
+        string key = ScopeKey();
+
+        // Just started: the library kept from the last run (if it's recent and from this server) is served at once and
+        // read again in the background, rather than every page and the first schedule build waiting for a full crawl.
+        if (snapshotFile is not null && Interlocked.Exchange(ref _seedTried, 1) == 0
+            && snapshotFile.Load(key, _time.GetUtcNow(), logger) is { } kept
+            && Cache.Seed(kept.Items, key, kept.TakenAt))
+        {
+            logger.LogInformation("Using the Jellyfin library kept from the last run ({Count} items, read {Age} ago) while it's read again.",
+                kept.Items.Count, (_time.GetUtcNow() - kept.TakenAt).ToString(@"h\:mm\:ss"));
+        }
+
         // Once read, the snapshot is served straight away; when it's old it's re-read in the background.
-        return await Cache.GetAsync(ScopeKey(), _options.CacheDuration, cancellationToken).ConfigureAwait(false);
+        return await Cache.GetAsync(key, _options.CacheDuration, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<IReadOnlyList<MediaItem>> ReadAsync(string scopeKey, CancellationToken cancellationToken)
     {
         string[] excluded = scopeKey.Split(KeySeparator).Skip(2).ToArray();
 
+        var started = System.Diagnostics.Stopwatch.StartNew();
+        var stage = System.Diagnostics.Stopwatch.StartNew();
+        List<string> timings = [];
+        void Took(string what)
+        {
+            timings.Add($"{what} {stage.Elapsed.TotalSeconds:0.0}s");
+            stage.Restart();
+        }
+
         try
         {
             Report("Connecting to Jellyfin");
+            // Jellyfin answers slowly while it's scanning its own library: worth saying when a read takes long.
+            try
+            {
+                if (await client.GetLibraryScanAsync(cancellationToken).ConfigureAwait(false) is { } scanning)
+                {
+                    logger.LogInformation("Jellyfin is running its own library scan ({Name}, {Percent:0}%), so reading the library may take longer than usual.",
+                        scanning.Name, scanning.Percent ?? 0);
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // Only a hint for the log (a key without admin rights can't see scheduled tasks).
+            }
+
+            // What doesn't depend on the items is asked for alongside them, rather than one after another.
+            Task<List<JellyfinItem>> extrasTask = client.GetExtrasAsync(cancellationToken);
+            Task<Dictionary<string, JellyfinSeriesInfo>> seriesTask = client.GetSeriesInfoAsync(cancellationToken);
+            Task<Dictionary<string, int>> seasonsTask = client.GetSeasonNumbersAsync(cancellationToken);
+
             List<JellyfinItem> raw = await client.GetAllItemsAsync(cancellationToken, (items, total) => Report("Reading items", items, total))
                 .ConfigureAwait(false);
+            Took($"{raw.Count} items");
 
             // Extras are absent from the main crawl, so they arrive separately and are merged in by
             // id; without them an intro configured on a show could never be resolved.
             Report("Reading extras", raw.Count);
             HashSet<string> known = [.. raw.Select(i => i.Id)];
-            foreach (JellyfinItem extra in await client.GetExtrasAsync(cancellationToken).ConfigureAwait(false))
+            foreach (JellyfinItem extra in await extrasTask.ConfigureAwait(false))
             {
                 if (known.Add(extra.Id))
                 {
                     raw.Add(extra);
                 }
             }
+
+            Took("extras");
 
             if (excluded.Length > 0)
             {
@@ -138,9 +184,11 @@ public sealed class JellyfinMediaLibrary(
             Dictionary<string, List<string>> collections = await client
                 .GetCollectionMembershipAsync(cancellationToken, (done, total) => Report("Reading collections", done, total))
                 .ConfigureAwait(false);
+            Took($"{collections.Count} collections");
             Report("Reading series and seasons", raw.Count);
-            Dictionary<string, JellyfinSeriesInfo> series = await client.GetSeriesInfoAsync(cancellationToken).ConfigureAwait(false);
-            Dictionary<string, int> seasons = await client.GetSeasonNumbersAsync(cancellationToken).ConfigureAwait(false);
+            Dictionary<string, JellyfinSeriesInfo> series = await seriesTask.ConfigureAwait(false);
+            Dictionary<string, int> seasons = await seasonsTask.ConfigureAwait(false);
+            Took("series and seasons");
 
             string[] multiVersion = [.. raw.Where(i => i.MediaSourceCount > 1).Select(i => i.Id)];
             Report("Reading alternate versions", 0, multiVersion.Length);
@@ -148,6 +196,7 @@ public sealed class JellyfinMediaLibrary(
                 ? await client.GetVersionsAsync(multiVersion, cancellationToken, (done, total) => Report("Reading alternate versions", done, total))
                     .ConfigureAwait(false)
                 : [];
+            Took($"{multiVersion.Length} alternate versions");
             Report("Putting the library together", raw.Count);
 
             Dictionary<string, List<string>> collectionsByItem = new(StringComparer.Ordinal);
@@ -174,7 +223,14 @@ public sealed class JellyfinMediaLibrary(
                 projected.Add(Project(item, collectionsByItem, collectionsBySeries, series, seasons, versions));
             }
 
-            logger.LogInformation("Jellyfin snapshot refreshed: {Count} items, {Collections} collections.", projected.Count, collections.Count);
+            logger.LogInformation("Jellyfin snapshot refreshed: {Count} items, {Collections} collections, in {Seconds:0.0}s ({Timings}).",
+                projected.Count, collections.Count, started.Elapsed.TotalSeconds, string.Join(", ", timings));
+
+            // Kept for the next restart, which then starts with it instead of waiting for this read again.
+            if (snapshotFile is not null)
+            {
+                _ = snapshotFile.SaveAsync(scopeKey, _time.GetUtcNow(), projected, logger);
+            }
 
             return projected;
         }

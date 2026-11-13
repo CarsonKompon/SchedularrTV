@@ -72,6 +72,22 @@ public sealed class RefreshingSnapshot<T> where T : class
     }
 
     /// <summary>
+    /// Starts with a snapshot kept from earlier (the last run's, read back from disk), as though it had been read at
+    /// <paramref name="takenAt"/>: it's served straight away, and re-read in the background once it's older than the
+    /// window, as any other. Nothing happens when a snapshot is already in hand.
+    /// </summary>
+    public bool Seed(T value, string key, DateTimeOffset takenAt)
+    {
+        if (_entry is not null)
+        {
+            return false;
+        }
+
+        _entry = new Entry(value, key, takenAt);
+        return true;
+    }
+
+    /// <summary>
     /// Reads the library again now and waits for it (a Rescan button). Readers keep getting the previous snapshot until
     /// the new one is in hand.
     /// </summary>
