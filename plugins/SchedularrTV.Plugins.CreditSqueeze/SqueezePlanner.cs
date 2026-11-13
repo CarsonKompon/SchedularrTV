@@ -881,6 +881,12 @@ public static class SqueezePlanner
         return (Build(entries, last.Index, last.Next, from, finish - from, false, section, everywhere, channelId, channelName, zone), PreviewSource.LastSeconds);
     }
 
+    /// <summary>
+    /// Whether an entry is a programme that can be "up next": not a show's intro or outro clip, nor a generated promo.
+    /// An intro is folded into the show it opens, so the show is what's named, never "Little Bear Intro".
+    /// </summary>
+    public static bool IsUpcomingProgramme(ScheduleEntry entry) => IsProgramme(entry, includeOutros: false);
+
     private static bool IsProgramme(ScheduleEntry entry, bool includeOutros) =>
         entry.Kind == ScheduleEntryKind.Program && entry.Item is not null && entry.GeneratedTemplate is null && !entry.IsSlotIntro
         && (includeOutros || !entry.IsSlotOutro);

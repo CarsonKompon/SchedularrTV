@@ -1032,7 +1032,8 @@
 
         DateTimeOffset start = DateTimeOffset.UtcNow;
         MediaItem? following = schedule.Entries
-            .FirstOrDefault(entry => entry.Kind == ScheduleEntryKind.Program && entry.Start >= start && !entry.IsSlotOutro && entry.Item is { Path.Length: > 0 })?.Item
+            // The next show itself, never its intro clip (that would be named "Little Bear Intro" in {next}) nor an outro.
+            .FirstOrDefault(entry => entry.Start >= start && SqueezePlanner.IsUpcomingProgramme(entry) && entry.Item is { Path.Length: > 0 })?.Item
             ?? programmes.FirstOrDefault(item => item.Path is { Length: > 0 } && !string.Equals(SqueezePlanner.ShowOf(item), show, StringComparison.OrdinalIgnoreCase));
         if (following is null)
         {

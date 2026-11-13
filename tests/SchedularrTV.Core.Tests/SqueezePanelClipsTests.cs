@@ -58,6 +58,21 @@ public sealed class SqueezePanelClipsTests
     }
 
     [Fact]
+    public void A_shows_intro_clip_is_never_what_is_up_next()
+    {
+        var intro = new SchedularrTV.Core.Scheduling.ScheduleEntry { Start = DateTimeOffset.UnixEpoch, Duration = TimeSpan.FromSeconds(30),
+            Kind = SchedularrTV.Core.Scheduling.ScheduleEntryKind.Program, IsSlotIntro = true,
+            Item = new SchedularrTV.Core.Media.MediaItem { Id = "intro", Title = "Little Bear Intro", Path = "intro.mkv" } };
+        var episode = intro with { IsSlotIntro = false, Item = new SchedularrTV.Core.Media.MediaItem { Id = "ep", Title = "Pilot", SeriesName = "Little Bear", Path = "ep.mkv" } };
+
+        Assert.False(SqueezePlanner.IsUpcomingProgramme(intro));
+        Assert.False(SqueezePlanner.IsUpcomingProgramme(intro with { IsSlotIntro = false, IsSlotOutro = true }));
+        Assert.True(SqueezePlanner.IsUpcomingProgramme(episode));
+        // After the episode before: the intro is skipped, and the show's own episode is what's next.
+        Assert.Equal(2, SqueezePlanner.NextProgramme([episode with { Item = new() { Id = "before", Title = "Before", Path = "b.mkv" } }, intro, episode], 0));
+    }
+
+    [Fact]
     public void A_ducked_sound_dips_while_another_plays_and_comes_back_after()
     {
         var levels = SqueezeAudio.Duck(null, [(TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(5))], 0.2, TimeSpan.FromSeconds(10))!;
