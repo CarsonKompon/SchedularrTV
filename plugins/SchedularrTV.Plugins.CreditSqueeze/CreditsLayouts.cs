@@ -36,9 +36,15 @@ public static class CreditsLayouts
             || index + 1 < samples.Count && Stable(index, index + 1)).ToArray();
         var movements = Enumerable.Range(0, Math.Max(0, samples.Count - 1)).Select(index => stationary[index] && stationary[index + 1]
             ? null : Movement(samples[index].Lines, samples[index + 1].Lines)).ToArray();
+        // Lines read by an AI model have no position when Tesseract couldn't place them, so scrolling is also recognised
+        // from the words: the next window repeats this one's lower lines at its top.
+        bool[] textScrolls = Enumerable.Range(0, Math.Max(0, samples.Count - 1))
+            .Select(index => TextScroll(samples[index].Lines, samples[index + 1].Lines)).ToArray();
         bool Motion(int edge)
         {
-            if (edge < 0 || edge >= movements.Length || movements[edge] is not { } movement) return false;
+            if (edge < 0 || edge >= movements.Length) return false;
+            if (movements[edge] is not { } movement)
+                return textScrolls[edge] && (samples.Count == 2 || edge > 0 && textScrolls[edge - 1] || edge + 1 < textScrolls.Length && textScrolls[edge + 1]);
             bool Consistent(int other) => other >= 0 && other < movements.Length && movements[other] is { } next
                 && Math.Sign(movement) == Math.Sign(next) && Math.Abs(movement / next) is > .35 and < 3;
             return samples.Count == 2 || Consistent(edge - 1) || Consistent(edge + 1);
@@ -49,6 +55,35 @@ public static class CreditsLayouts
                 : Motion(index - 1) || Motion(index) ? CreditsLayoutKind.Scroll
                 : stationary[index] ? CreditsLayoutKind.Card : CreditsLayoutKind.Unknown
         }).ToArray();
+    }
+
+    /// <summary>
+    /// Whether <paramref name="after"/> is <paramref name="before"/> scrolled up: its first lines are the same as
+    /// <paramref name="before"/>'s lines from some line on, in order. One line may disagree (a row half off the
+    /// edge of the picture reads differently).
+    /// </summary>
+    public static bool TextScroll(IReadOnlyList<CreditsOcrLine> before, IReadOnlyList<CreditsOcrLine> after)
+    {
+        if (before.Count < 3 || after.Count < 2) return false;
+        for (int shift = 1; shift < before.Count - 1; shift++)
+        {
+            int overlap = Math.Min(before.Count - shift, after.Count);
+            if (overlap < 2) break;
+            int same = 0;
+            for (int row = 0; row < overlap; row++)
+                if (Alike(before[shift + row].Text, after[row].Text)) same++;
+            if (same >= 2 && same >= overlap - 1) return true;
+        }
+        return false;
+    }
+
+    /// <summary>The same credit read twice: identical letters, or nearly so for longer lines (one model's slip).</summary>
+    public static bool Alike(string a, string b)
+    {
+        string left = CreditsTextAgreement.Identity(a), right = CreditsTextAgreement.Identity(b);
+        if (left.Length == 0 || right.Length == 0) return false;
+        if (left == right) return true;
+        return Math.Min(left.Length, right.Length) >= 10 && CreditsVisionReply.Similarity(a, b) >= .85;
     }
 
     public static bool NameCard(CreditsOcrSample sample)

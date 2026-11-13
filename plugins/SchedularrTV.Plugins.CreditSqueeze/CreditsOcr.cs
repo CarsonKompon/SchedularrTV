@@ -91,6 +91,47 @@ public sealed record CreditsOcrResult(IReadOnlyList<CreditsOcrLine> Lines, int F
         }
         return pages;
     }
+
+    /// <summary>
+    /// Pages as the credits showed them. Cards are kept one scan per page (as <see cref="ScanPages(IReadOnlyList{IReadOnlyList{CreditsOcrLine}}, int)"/>).
+    /// A scrolling stretch has no pages of its own, and its 1-second scans each repeat most of the last one, so it's
+    /// joined into one list of credits and cut into screenfuls (as many lines as were in view at once), spread over
+    /// the time it scrolled for.
+    /// </summary>
+    public static IReadOnlyList<CreditsOcrPage> ScanPages(IReadOnlyList<CreditsOcrSample> samples, int sampleSeconds)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(sampleSeconds, 1);
+        List<CreditsOcrPage> pages = [];
+        for (int index = 0; index < samples.Count;)
+        {
+            if (samples[index].Layout != CreditsLayoutKind.Scroll)
+            {
+                var page = new CreditsOcrPage(samples[index].At, samples[index].Lines.Select(line => line with { Text = line.Text.Trim(), Box = null }).ToArray());
+                if (pages.Count > 0 && pages[^1].Lines.Select(line => line.Text).SequenceEqual(page.Lines.Select(line => line.Text), StringComparer.Ordinal))
+                {
+                    var previous = pages[^1];
+                    pages[^1] = previous with { Lines = previous.Lines.Select((line, at) => page.Lines[at].Confidence > line.Confidence ? page.Lines[at] : line).ToArray() };
+                }
+                else pages.Add(page);
+                index++;
+                continue;
+            }
+
+            int end = index;
+            while (end < samples.Count && samples[end].Layout == CreditsLayoutKind.Scroll) end++;
+            var run = samples.Skip(index).Take(end - index).ToArray();
+            var transcript = new CreditsTranscript();
+            foreach (var sample in run) transcript.Add(sample);
+            CreditsOcrLine[] lines = transcript.Lines.Select(line => line with { Text = line.Text.Trim(), Box = null }).ToArray();
+            int screenful = Math.Max(1, run.Max(sample => sample.Lines.Count));
+            int count = Math.Max(1, (lines.Length + screenful - 1) / screenful);
+            TimeSpan from = run[0].At, until = run[^1].At + TimeSpan.FromSeconds(sampleSeconds);
+            for (int page = 0; page < count && lines.Length > 0; page++)
+                pages.Add(new(from + TimeSpan.FromTicks((until - from).Ticks * page / count), lines.Skip(page * screenful).Take(screenful).ToArray()));
+            index = end;
+        }
+        return pages;
+    }
 }
 
 /// <summary>Reject recognition noise, without guessing names or using a dictionary of common words.</summary>
@@ -344,7 +385,11 @@ public sealed class CreditsTranscript
             return;
         }
 
-        bool Same(CreditsOcrLine a, CreditsOcrLine b) => CreditsTextAgreement.Identity(a.Text) == CreditsTextAgreement.Identity(b.Text);
+        bool Same(CreditsOcrLine a, CreditsOcrLine b) => CreditsLayouts.Alike(a.Text, b.Text);
+        // A row half off the top of the picture reads as something else (or a fragment) while the row under it is
+        // already known: it's the end of a credit already taken down, not a new one.
+        if (_previous.Count > 0 && current.Count >= 2 && !_previous.Any(line => Same(line, current[0])) && _previous.Any(line => Same(line, current[1])))
+            current.RemoveAt(0);
         List<int> matched = [];
         // Align a prefix of this scan against the previous scrolling window, allowing
         // a missed line in that window. Never globally deduplicate names/roles.
@@ -358,7 +403,8 @@ public sealed class CreditsTranscript
                 if (cursor == _previous.Count) break;
                 candidate.Add(cursor++);
             }
-            if (candidate.Count > matched.Count && (candidate.Count == current.Count || candidate[^1] == _previous.Count - 1)) matched = candidate;
+            // The window's last row may have been half in view (read as a fragment): it can be left unmatched.
+            if (candidate.Count > matched.Count && (candidate.Count == current.Count || candidate[^1] >= _previous.Count - 2)) matched = candidate;
         }
         List<int> positions = [];
         for (int index = 0; index < matched.Count; index++)
@@ -368,7 +414,23 @@ public sealed class CreditsTranscript
             positions.Add(at);
         }
         if (matched.Count == current.Count) return; // retain the wider window through partial scans/fades
-        foreach (var line in current.Skip(matched.Count)) { positions.Add(_lines.Count); _lines.Add(line); }
+        IEnumerable<CreditsOcrLine> added = current.Skip(matched.Count);
+        if (matched.Count > 0 && matched[^1] == _previous.Count - 2)
+        {
+            // The previous window's last row, half in view then, is the first new row now seen whole: replace it.
+            int partial = _previousPositions[^1];
+            var whole = current[matched.Count];
+            string fragment = CreditsTextAgreement.Identity(_lines[partial].Text), full = CreditsTextAgreement.Identity(whole.Text);
+            // Only a shorter reading is a fragment: a different name of the same length (John/Joan Smith) is a credit of its own.
+            if (fragment.Length > 0 && fragment.Length < full.Length
+                && (full.StartsWith(fragment, StringComparison.Ordinal) || CreditsVisionReply.Similarity(whole.Text, _lines[partial].Text) >= .5))
+            {
+                _lines[partial] = whole;
+                positions.Add(partial);
+                added = added.Skip(1);
+            }
+        }
+        foreach (var line in added) { positions.Add(_lines.Count); _lines.Add(line); }
         _previous = current; _previousPositions = positions;
     }
 
@@ -423,7 +485,7 @@ public sealed class CreditsOcr(CreditSqueezeSettings settings, ICreditsOcrEngine
     }
 
     public static string Key(SqueezeJob job, CreditsOcrOptions options) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
-        JsonSerializer.Serialize(new { PipelineVersion = 7, Path = Path.GetFullPath(job.SourcePath), Stamp = SourceStamp(job.SourcePath), job.SourceStart, job.Length, Options = options }))));
+        JsonSerializer.Serialize(new { PipelineVersion = 8, Path = Path.GetFullPath(job.SourcePath), Stamp = SourceStamp(job.SourcePath), job.SourceStart, job.Length, Options = options }))));
 
     public static string FrameFilter(CreditsOcrOptions options)
     {
@@ -519,7 +581,7 @@ public sealed class CreditsOcr(CreditSqueezeSettings settings, ICreditsOcrEngine
                 if (SourceStamp(job.SourcePath) != stamp)
                     throw new InvalidOperationException("Credits Text: the source video changed while OCR was reading it; try again.");
                 var result = new CreditsOcrResult(transcript.Lines.Select(line => line with { Box = null }).ToArray(), images.Length, rejected,
-                    Pages: CreditsOcrResult.ScanPages(samples.Select(sample => sample.Lines).ToArray(), options.SampleSeconds),
+                    Pages: CreditsOcrResult.ScanPages(samples, options.SampleSeconds),
                     Samples: samples, Statistics: new(images.Length, reuse.Unique.Count, processes, retries, elapsed.ElapsedMilliseconds, model, cachedFrames, corrections));
                 string temporary = Path.Combine(work, "result.json");
                 await File.WriteAllTextAsync(temporary, JsonSerializer.Serialize(result), cancellationToken).ConfigureAwait(false);

@@ -202,7 +202,7 @@ public sealed class CreditsDetection(CreditSqueezeSettings settings, CreditsOcr 
                     var frames = samples.Select(sample => sample.Lines).ToArray();
                     var transcript = new CreditsTranscript(); foreach (var sample in samples) transcript.Add(sample);
                     var result = new CreditsOcrResult(transcript.Lines.Select(line => line with { Box = null }).ToArray(), frames.Length,
-                        Pages: CreditsOcrResult.ScanPages(frames, 1), Samples: samples, Statistics: fine.Statistics);
+                        Pages: CreditsOcrResult.ScanPages(samples, 1), Samples: samples, Statistics: fine.Statistics);
                     if (CreditsOcrFiltering.Usable(result.Lines)) await ocr.StoreAsync(ScanJob(found.Start, found.Length, options), result, cancellationToken);
                 }
             }

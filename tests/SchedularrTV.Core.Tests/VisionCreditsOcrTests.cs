@@ -136,6 +136,51 @@ public sealed class VisionCreditsOcrTests : IDisposable
         Assert.Contains("No vision part.", engine.WhyNot(Options));
     }
 
+    /// <summary>A scroll as the AI reads it: no positions, one new line a second, the top row sometimes half off.</summary>
+    private static CreditsOcrSample[] Scroll()
+    {
+        string[] credits = ["Created by", "Ted Sieger", "Directed by", "Michael Bloch", "Written by", "Anne Haffner", "Music by", "Fabian Römer", "Produced by", "Sophie Moreau"];
+        return Enumerable.Range(0, 6).Select(second =>
+        {
+            var window = credits.Skip(second).Take(5).Select(text => new CreditsOcrLine(text, CreditsVisionReply.ModelOnly)).ToList();
+            if (second == 2) window[0] = window[0] with { Text = "Dlrected b" }; // half off the top
+            return new CreditsOcrSample(TimeSpan.FromSeconds(second), window, VisualGroup: second);
+        }).ToArray();
+    }
+
+    [Fact]
+    public void Scrolling_is_recognised_from_the_words_when_lines_have_no_positions()
+    {
+        var classified = CreditsLayouts.Classify(Scroll());
+        Assert.All(classified, sample => Assert.Equal(CreditsLayoutKind.Scroll, sample.Layout));
+
+        // Separate cards that share no rows are not a scroll.
+        var cards = new[]
+        {
+            new CreditsOcrSample(TimeSpan.Zero, [new("Created by", 80), new("Ted Sieger", 80), new("Music", 80)], VisualGroup: 0),
+            new CreditsOcrSample(TimeSpan.FromSeconds(1), [new("Directed by", 80), new("Michael Bloch", 80), new("Art", 80)], VisualGroup: 1),
+            new CreditsOcrSample(TimeSpan.FromSeconds(2), [new("Written by", 80), new("Anne Haffner", 80), new("Voices", 80)], VisualGroup: 2)
+        };
+        Assert.DoesNotContain(CreditsLayouts.Classify(cards), sample => sample.Layout == CreditsLayoutKind.Scroll);
+    }
+
+    [Fact]
+    public void A_scroll_read_by_the_ai_becomes_each_credit_once_and_pages_that_do_not_repeat()
+    {
+        var samples = CreditsLayouts.Classify(Scroll());
+        var transcript = new CreditsTranscript();
+        foreach (var sample in samples) transcript.Add(sample);
+        Assert.Equal(new[] { "Created by", "Ted Sieger", "Directed by", "Michael Bloch", "Written by", "Anne Haffner", "Music by", "Fabian Römer", "Produced by", "Sophie Moreau" },
+            transcript.Lines.Select(line => line.Text));
+
+        var pages = CreditsOcrResult.ScanPages(samples, 1);
+        Assert.Equal(2, pages.Count);
+        Assert.Equal(new[] { "Created by", "Ted Sieger", "Directed by", "Michael Bloch", "Written by" }, pages[0].Lines.Select(line => line.Text));
+        Assert.Equal(new[] { "Anne Haffner", "Music by", "Fabian Römer", "Produced by", "Sophie Moreau" }, pages[1].Lines.Select(line => line.Text));
+        Assert.Equal(TimeSpan.Zero, pages[0].At);
+        Assert.Equal(TimeSpan.FromSeconds(3), pages[1].At);
+    }
+
     private static IReadOnlyList<CreditsOcrLine> Weak(int index) => [new("St3ph3n H!l", 40, new CreditsTextBox(.3, .4, .4, .05))];
 
     private static IReadOnlyList<CreditsOcrLine> Clear(int index) =>
