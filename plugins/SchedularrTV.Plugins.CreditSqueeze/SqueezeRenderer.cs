@@ -77,10 +77,15 @@ public sealed class SqueezeRenderer(CreditSqueezeSettings settings, IServiceProv
         return job with
         {
             CanvasCrop = ErsatzTvEncoding.Resolve(global, channel.Encoding).ScalingMode == "crop",
-            CreditsOcr = readsCredits ? settings.Ocr with { Recognition = job.Recognition.Normalized(), SampleSeconds = job.DetectedCredits ? 1 : settings.Ocr.SampleSeconds } : null,
+            // Resolved now, so the squeeze's name says which reader read its credits: once a vision model is ready, a
+            // squeeze made from Tesseract's reading is made again rather than reused.
+            CreditsOcr = readsCredits ? ResolveReader(settings.Ocr with { Recognition = job.Recognition.Normalized(), SampleSeconds = job.DetectedCredits ? 1 : settings.Ocr.SampleSeconds }) : null,
             CreditsOcrSourceStamp = readsCredits || job.DetectedCredits ? CreditsOcr.SourceStamp(job.SourcePath) : null
         };
     }
+
+    private CreditsOcrOptions ResolveReader(CreditsOcrOptions options) =>
+        services.GetService<ICreditsOcrEngine>() is ICreditsOcrIdentity reader ? reader.Resolve(options) : options;
 
     /// <summary>The source transcript, also used by the preview's review panel. Reuses the OCR cache.</summary>
     public Task<CreditsOcrResult> ReadCreditsTextAsync(SqueezeJob job, CancellationToken cancellationToken) =>

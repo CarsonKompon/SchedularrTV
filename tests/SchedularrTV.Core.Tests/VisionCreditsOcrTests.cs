@@ -81,6 +81,23 @@ public sealed class VisionCreditsOcrTests : IDisposable
     }
 
     [Fact]
+    public async Task A_frame_where_tesseract_read_only_a_clear_heading_is_read_by_the_model()
+    {
+        // SpongeBob-style card: the plain heading reads cleanly, the cartoon-font names beneath it not at all.
+        IReadOnlyList<CreditsOcrLine> HeadingOnly(int index) => [new("Executive Producer", 96, new CreditsTextBox(.3, .2, .4, .05))];
+        Assert.True(VisionCreditsOcr.Worth(HeadingOnly(0), 60));
+        Assert.False(VisionCreditsOcr.Worth(Clear(0), 60));
+
+        var model = new FakeModel("Executive Producer\nStephen Hillenburg\nPaul Tibbitt");
+        var engine = new VisionCreditsOcr(new FakeTesseract(HeadingOnly), [model], NullLogger<VisionCreditsOcr>.Instance);
+
+        var result = await engine.ReadBatchAsync([Frame("card.png")], Options, CancellationToken.None);
+
+        Assert.Equal(new[] { "Executive Producer", "Stephen Hillenburg", "Paul Tibbitt" }, result.Frames[0].Select(line => line.Text));
+        Assert.True(result.Frames[0][0].Confidence >= 85, "the heading Tesseract also read stays confident");
+    }
+
+    [Fact]
     public async Task Every_frame_mode_asks_about_clear_frames_too_but_finding_credits_never_does()
     {
         var model = new FakeModel("Jane Smith");

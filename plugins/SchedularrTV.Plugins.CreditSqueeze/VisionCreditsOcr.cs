@@ -74,16 +74,43 @@ public sealed class VisionCreditsOcr(ICreditsOcrBatchEngine tesseract, IEnumerab
             return "Turn on the Local AI writer plugin to have an AI model read hard-to-read credits.";
         }
 
-        return Pick(options) is null
-            ? string.Join(" ", _models.Select(Problem).OfType<string>().Distinct())
-            : null;
+        if (Pick(options) is not null)
+        {
+            return null;
+        }
+
+        // The problem with the model that would be used, not every model's (a server nobody set up is no news).
+        IVisionModel? builtIn = _models.FirstOrDefault(model => model.Id == "local-ai");
+        IVisionModel? server = _models.FirstOrDefault(model => model.Id == "local-ai-server");
+        IVisionModel? wanted = options.VisionModel switch
+        {
+            CreditsReaders.BuiltInModel => builtIn,
+            CreditsReaders.ServerModel => server,
+            _ => builtIn ?? server
+        };
+        return (wanted is null ? null : Problem(wanted))
+            ?? string.Join(" ", _models.Select(Problem).OfType<string>().Distinct());
     }
+
+    /// <summary>
+    /// Whether the model should read this frame too. Tesseract's weak readings, and also a frame where it read only one
+    /// line: on cartoon credits it often reads the plain heading clearly and misses every stylized name under it, and
+    /// that clear heading alone doesn't look weak.
+    /// </summary>
+    public static bool Worth(IReadOnlyList<CreditsOcrLine> lines, int confidence) =>
+        CreditsOcrPreprocessing.NeedsRetry(lines, confidence)
+        || lines.Count(line => CreditsOcrFiltering.Keep(line, confidence)) <= 1;
 
     public async Task<CreditsOcrBatchResult> ReadBatchAsync(IReadOnlyList<string> images, CreditsOcrOptions options, CancellationToken cancellationToken)
     {
         CreditsOcrBatchResult first = await tesseract.ReadBatchAsync(images, options, cancellationToken).ConfigureAwait(false);
         if (Pick(options) is not { } model)
         {
+            if (!options.Locating && !options.DetectionPass && WhyNot(options) is { } why && options.Reader != CreditsReaders.TesseractOnly)
+            {
+                logger.LogInformation("Credits text: read by Tesseract alone. {Why}", why);
+            }
+
             return first;
         }
 
@@ -96,7 +123,7 @@ public sealed class VisionCreditsOcr(ICreditsOcrBatchEngine tesseract, IEnumerab
         for (int index = 0; index < frames.Length; index++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (!everyFrame && !CreditsOcrPreprocessing.NeedsRetry(frames[index], confidence))
+            if (!everyFrame && !Worth(frames[index], confidence))
             {
                 continue;
             }

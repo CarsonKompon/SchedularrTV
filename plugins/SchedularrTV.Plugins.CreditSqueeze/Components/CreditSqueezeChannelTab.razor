@@ -5,6 +5,7 @@
 @inject CreditSqueezeSettings Settings
 @inject TesseractSetup OcrSetup
 @inject CreditsDetection Detection
+@inject VisionCreditsOcr VisionReader
 @inject SchedularrTV.Service.Editor.TemplateAssets TemplateFiles
 @implements IDisposable
 
@@ -395,6 +396,14 @@
                     <summary>Review OCR credits text (@transcript.Lines.Count lines from @transcript.Frames frames)</summary>
                     <p class="hint">This is the recognized source text, not generated copy. @transcript.RejectedDetections noisy or low-confidence detections were removed across the sampled frames. @transcript.UncertainLines retained lines have low OCR confidence.
                         Even high-confidence OCR can misread small or stylized names. Page size and the text layer's timing determine how it appears.</p>
+                    @if (VisionReader.Pick(Settings.Ocr) is { } visionModel)
+                    {
+                        <p class="hint">AI reading: @visionModel.DisplayName re-reads frames Tesseract struggles with@(Settings.Ocr.Reader == CreditsReaders.EveryFrame ? " (every frame)" : string.Empty). Lines only the AI saw count as low confidence.</p>
+                    }
+                    else if (Settings.Ocr.Reader != CreditsReaders.TesseractOnly && VisionReader.WhyNot(Settings.Ocr) is { } noVision)
+                    {
+                        <p class="hint warn">AI reading is off, so Tesseract read these alone: @noVision</p>
+                    }
                     <pre style="white-space:pre-wrap;max-height:360px;overflow:auto;">@string.Join("\n", transcript.Lines.Select(line => line.Text))</pre>
                     @if (transcript.Statistics is { } stats)
                     {
