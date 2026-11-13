@@ -17,6 +17,9 @@ public sealed partial class JellyfinClient(IHttpClientFactory httpClientFactory,
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
+    // How many pages of the library are read at once: enough to keep the server busy, few enough not to swamp it.
+    private const int PageReaders = 4;
+
     // Read on each use: settings saved in the app apply straight away.
     private JellyfinOptions _options => options.Value;
 
@@ -24,49 +27,79 @@ public sealed partial class JellyfinClient(IHttpClientFactory httpClientFactory,
     internal async Task<List<JellyfinItem>> GetAllItemsAsync(CancellationToken cancellationToken, Action<int, int>? progress = null)
     {
         List<JellyfinItem> all = [];
-        int startIndex = 0;
-        int total = 0;
+        int pageSize = Math.Max(50, _options.PageSize);
 
         // PremiereDate and ProductionYear are returned on every item, so they are not named here:
         // Jellyfin 12 dropped them from the fields enum.
         const string fields = "Overview,Tags,Genres,Path,Chapters,MediaSourceCount";
 
-        while (true)
+        string PageUrl(int startIndex, bool count) => BuildScanUrl(new Dictionary<string, string?>
         {
-            string url = BuildScanUrl(new Dictionary<string, string?>
-            {
-                ["recursive"] = "true",
-                ["includeItemTypes"] = string.Join(',', _options.IncludeItemTypes),
-                ["fields"] = fields,
-                ["enableImages"] = "false",
-                // Counting the same library on every page is unnecessary server-side work.
-                ["enableTotalRecordCount"] = total > 0 ? "false" : "true",
+            ["recursive"] = "true",
+            ["includeItemTypes"] = string.Join(',', _options.IncludeItemTypes),
+            ["fields"] = fields,
+            ["enableImages"] = "false",
+            // Counting the same library on every page is unnecessary server-side work.
+            ["enableTotalRecordCount"] = count ? "true" : "false",
 
-                // Episodes a series is known to have but no file exists for. They carry no path or
-                // runtime, so they can never air, and on a large library they are a third of the crawl.
-                ["isMissing"] = "false",
-                ["startIndex"] = startIndex.ToString(),
-                ["limit"] = _options.PageSize.ToString(),
-                ["sortBy"] = "SortName",
-                ["userId"] = _options.UserId
-            });
+            // Episodes a series is known to have but no file exists for. They carry no path or
+            // runtime, so they can never air, and on a large library they are a third of the crawl.
+            ["isMissing"] = "false",
+            ["startIndex"] = startIndex.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ["limit"] = pageSize.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ["sortBy"] = "SortName",
+            ["userId"] = _options.UserId
+        });
 
-            JellyfinItemsResponse? page = await GetAsync<JellyfinItemsResponse>(url, cancellationToken).ConfigureAwait(false);
-            if (page is null || page.Items.Count == 0)
+        // The first page says how many there are.
+        JellyfinItemsResponse? first = await GetAsync<JellyfinItemsResponse>(PageUrl(0, count: true), cancellationToken).ConfigureAwait(false);
+        if (first is null || first.Items.Count == 0)
+        {
+            logger.LogInformation("Fetched 0 items from Jellyfin.");
+            return all;
+        }
+
+        all.AddRange(first.Items);
+        int total = first.TotalRecordCount;
+        progress?.Invoke(all.Count, total);
+
+        if (total > first.Items.Count)
+        {
+            // The rest a few pages at a time: each page is its own query on the server, and one after another a large
+            // library took minutes, mostly waiting. Put back in order, so the result doesn't depend on which came first.
+            // A server that gives fewer than asked for per page (a limit of its own) is paged by what it gives.
+            int step = Math.Min(pageSize, first.Items.Count);
+            int[] starts = [.. Enumerable.Range(1, (total - 1) / step).Select(page => page * step).Where(start => start < total)];
+            var pages = new List<JellyfinItem>?[starts.Length];
+            int read = all.Count;
+            await Parallel.ForEachAsync(Enumerable.Range(0, starts.Length),
+                new ParallelOptions { MaxDegreeOfParallelism = PageReaders, CancellationToken = cancellationToken },
+                async (index, token) =>
+                {
+                    JellyfinItemsResponse? page = await GetAsync<JellyfinItemsResponse>(PageUrl(starts[index], count: false), token).ConfigureAwait(false);
+                    pages[index] = page?.Items ?? [];
+                    progress?.Invoke(Interlocked.Add(ref read, pages[index]!.Count), total);
+                }).ConfigureAwait(false);
+
+            foreach (List<JellyfinItem>? page in pages)
             {
-                break;
+                all.AddRange(page ?? []);
             }
 
-            all.AddRange(page.Items);
-            startIndex += page.Items.Count;
-            // With counting disabled some servers return the page size instead of zero.
-            // Only accept the count from a request that actually asked for one.
-            if (total <= 0 && page.TotalRecordCount > 0) total = page.TotalRecordCount;
-            progress?.Invoke(all.Count, total);
-
-            if (total > 0 && startIndex >= total)
+            // Items added while it was read can shift the pages, so the odd one can come twice: kept once.
+            HashSet<string> seen = new(StringComparer.Ordinal);
+            all.RemoveAll(item => !seen.Add(item.Id));
+        }
+        else if (total <= 0)
+        {
+            // A server that didn't say how many there are: page on until one comes back empty, as before.
+            for (int startIndex = all.Count; ; startIndex += pageSize)
             {
-                break;
+                JellyfinItemsResponse? page = await GetAsync<JellyfinItemsResponse>(PageUrl(startIndex, count: false), cancellationToken).ConfigureAwait(false);
+                if (page is null || page.Items.Count == 0) break;
+                all.AddRange(page.Items);
+                progress?.Invoke(all.Count, 0);
+                if (page.Items.Count < pageSize) break;
             }
         }
 

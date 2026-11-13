@@ -149,8 +149,11 @@ public class MediaTrackProbe(IOptions<ErsatzTvOptions> options, ILogger<MediaTra
             }
 
             // The parts between the video's name and the extension: language, forced, sdh/cc, default.
-            string[] parts = file.Name[(stem.Length + 1)..^file.Extension.Length]
-                .Split('.', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            // (None at all for "Show S01E01.srt", where the name's dot is the extension's own.)
+            int from = stem.Length + 1, to = file.Name.Length - file.Extension.Length;
+            string[] parts = to > from
+                ? file.Name[from..to].Split('.', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                : [];
             string? language = null;
             bool forced = false, impaired = false, isDefault = false;
             foreach (string part in parts)

@@ -9,8 +9,10 @@ while (true)
     WebApplication app = SchedulerHost.Create(args);
     await using (app)
     {
+        // Taken before running: once the host stops, RunAsync disposes its services, and asking them then throws.
+        AppRuntime runtime = app.Services.GetRequiredService<AppRuntime>();
         await app.RunAsync();
-        if (!app.Services.GetRequiredService<AppRuntime>().RestartRequested)
+        if (!runtime.RestartRequested)
         {
             break;
         }

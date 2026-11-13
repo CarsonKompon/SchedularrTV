@@ -24,8 +24,10 @@ public sealed class JellyfinMediaLibrary(
     SchedularrTV.Plugins.IMediaLibraryNotifier? notifier = null,
     JellyfinSnapshotFile? snapshotFile = null) : IMediaLibrary, IMediaSourceInfo
 {
-    // The last run's library is looked for once, on the first read after starting.
-    private int _seedTried;
+    // The last run's library, looked for once on the first read after starting. Everything that reads the library meanwhile
+    // waits for that (a second or two), rather than finding none yet and starting a full crawl of its own.
+    private Task? _seeding;
+    private readonly Lock _seedingGate = new();
     public string Name => "Jellyfin";
 
     /// <summary>Jellyfin's own library scan while it runs.</summary>
@@ -107,16 +109,36 @@ public sealed class JellyfinMediaLibrary(
 
         // Just started: the library kept from the last run (if it's recent and from this server) is served at once and
         // read again in the background, rather than every page and the first schedule build waiting for a full crawl.
-        if (snapshotFile is not null && Interlocked.Exchange(ref _seedTried, 1) == 0
-            && snapshotFile.Load(key, _time.GetUtcNow(), logger) is { } kept
-            && Cache.Seed(kept.Items, key, kept.TakenAt))
+        if (snapshotFile is not null)
         {
-            logger.LogInformation("Using the Jellyfin library kept from the last run ({Count} items, read {Age} ago) while it's read again.",
-                kept.Items.Count, (_time.GetUtcNow() - kept.TakenAt).ToString(@"h\:mm\:ss"));
+            Task seeding;
+            lock (_seedingGate)
+            {
+                seeding = _seeding ??= Task.Run(() => SeedFromFile(key));
+            }
+
+            await seeding.WaitAsync(cancellationToken).ConfigureAwait(false);
         }
 
         // Once read, the snapshot is served straight away; when it's old it's re-read in the background.
         return await Cache.GetAsync(key, _options.CacheDuration, cancellationToken).ConfigureAwait(false);
+    }
+
+    private void SeedFromFile(string key)
+    {
+        try
+        {
+            if (snapshotFile?.Load(key, _time.GetUtcNow(), logger) is { } kept && Cache.Seed(kept.Items, key, kept.TakenAt))
+            {
+                logger.LogInformation("Using the Jellyfin library kept from the last run ({Count} items, read {Age} ago) while it's read again.",
+                    kept.Items.Count, (_time.GetUtcNow() - kept.TakenAt).ToString(@"h\:mm\:ss"));
+            }
+        }
+        catch (Exception ex)
+        {
+            // Only a head start: without it the library is read from Jellyfin as before.
+            logger.LogWarning(ex, "Couldn't use the Jellyfin library kept from the last run.");
+        }
     }
 
     private async Task<IReadOnlyList<MediaItem>> ReadAsync(string scopeKey, CancellationToken cancellationToken)
