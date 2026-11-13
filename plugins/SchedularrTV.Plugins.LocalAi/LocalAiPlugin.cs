@@ -22,6 +22,12 @@ public sealed class LocalAiPlugin : IPlugin
         services.AddSingleton<ITextGenerator>(provider => provider.GetRequiredService<LlamaTextGenerator>());
         services.AddSingleton<ITextGenerator>(provider => provider.GetRequiredService<ServerTextGenerator>());
 
+        // The same models looking at pictures, for reading end credits whose fonts or backgrounds defeat ordinary OCR.
+        services.AddSingleton<LlamaVisionModel>();
+        services.AddSingleton<ServerVisionModel>();
+        services.AddSingleton<SchedularrTV.Plugins.Vision.IVisionModel>(provider => provider.GetRequiredService<LlamaVisionModel>());
+        services.AddSingleton<SchedularrTV.Plugins.Vision.IVisionModel>(provider => provider.GetRequiredService<ServerVisionModel>());
+
         // Speech recognition, for promos whose clips are curated from what's said in the episode.
         services.AddSingleton<WhisperEngine>();
         services.AddSingleton<WhisperTranscriber>();

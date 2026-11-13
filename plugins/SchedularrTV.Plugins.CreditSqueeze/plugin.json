@@ -4,7 +4,7 @@
   "version": "1.0.0",
   "description": "As a show's end credits roll, they shrink into a box and the rest of the picture says what's on next (with its picture and time, and what's after it), like network TV. Credits are found from chapters named for them, or Jellyfin's media segments (Jellyfin 10.10+ with a segment provider such as Intro Skipper). Shows' own outros can be squeezed too. Each channel and block sets the odds.",
   "author": "SchedularrTV",
-  "apiVersion": "1.8",
+  "apiVersion": "1.12",
   "entryAssembly": "SchedularrTV.Plugins.CreditSqueeze.dll",
   "lowPowerNotice": "each squeeze decodes the credits and encodes them again in software, about real time at 720p on a Pi 5 and slower on a Pi 4. Keep 720p and \"only for watched channels\", and turn the shrinking animation off on channels where squeezes come out late. The encoder and preset are under App settings → Hardware and video encoding.",
   "settings": [
@@ -84,6 +84,23 @@
       "default": "balanced",
       "options": [ "fast", "balanced", "accurate" ],
       "description": "Fast uses one pass. Balanced uses higher-accuracy models when installed and retries weak frames once. Accurate also tries automatic page segmentation on weak frames. Install accuracy models from the channel's preview controls. Boundary scanning stays single-pass."
+    },
+    {
+      "key": "CreditsReader",
+      "label": "Read credits text with",
+      "type": "Choice",
+      "default": "Automatic",
+      "options": [ "Automatic", "Tesseract only", "AI for every frame" ],
+      "description": "Automatic: Tesseract reads, and when the Local AI writer plugin has a model that can see pictures, it re-reads the frames Tesseract struggles with (text over moving pictures, cartoon or outlined fonts). AI for every frame is the most thorough but slow without a graphics card. Words only the AI saw are marked uncertain in the preview. Finding where credits are always uses Tesseract.",
+      "lowPowerNote": "Keep Tesseract only here unless the AI model runs on another computer: reading a frame on a board's processor takes a minute or more."
+    },
+    {
+      "key": "CreditsVisionModel",
+      "label": "AI model for credits text",
+      "type": "Choice",
+      "default": "Automatic",
+      "options": [ "Automatic", "Built in", "Server" ],
+      "description": "Which Local AI model reads credits. Automatic uses the built-in model once its vision part is downloaded (Local AI writer's settings), or else the server model, which must be one that sees pictures (such as qwen3.5 or qwen3-vl)."
     },
     {
       "key": "OcrSampleSeconds",

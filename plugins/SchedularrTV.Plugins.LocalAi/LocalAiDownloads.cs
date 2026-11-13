@@ -250,6 +250,10 @@ public sealed class LocalAiDownloads(LocalAiPaths paths, ILogger<LocalAiDownload
     public void StartModel(LocalAiModel model, string folder) =>
         Start(model.Id, (progress, token) => DownloadAsync(LocalAiModels.Url(model), Path.Combine(folder, model.File), progress, token));
 
+    /// <summary>A model's vision part, saved under its own name (every repository calls theirs the same thing).</summary>
+    public void StartProjector(LocalAiProjector projector, string folder) =>
+        Start(projector.Key, (progress, token) => DownloadAsync(LocalAiProjectors.Url(projector), Path.Combine(folder, projector.File), progress, token));
+
     public void Cancel(string key)
     {
         if (_running.TryGetValue(key, out CancellationTokenSource? running))

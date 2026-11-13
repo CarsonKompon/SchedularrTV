@@ -209,7 +209,7 @@ public sealed class LlamaEngine : IDisposable
             };
 
             var reply = new StringBuilder();
-            await foreach (string piece in executor.InferAsync(Prompt(weights, request), inference, cancellationToken).ConfigureAwait(false))
+            await foreach (string piece in executor.InferAsync(Prompt(weights, request.Instructions, request.Prompt), inference, cancellationToken).ConfigureAwait(false))
             {
                 reply.Append(piece);
             }
@@ -223,9 +223,116 @@ public sealed class LlamaEngine : IDisposable
         }
     }
 
+    /// <summary>
+    /// Asks the model about pictures, through its vision part (<paramref name="projectorPath"/>, an mmproj GGUF). The
+    /// vision part stays loaded with the model and is let go of with it.
+    /// </summary>
+    public async Task<string> AskAboutImagesAsync(string modelPath, string projectorPath, int threads, TimeSpan unloadAfter,
+        SchedularrTV.Plugins.Vision.VisionRequest request, CancellationToken cancellationToken, bool useGpu = false)
+    {
+        if (request.Images.Count == 0)
+        {
+            throw new ArgumentException("There's no picture to look at.", nameof(request));
+        }
+
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var embeds = new List<SafeMtmdEmbed>();
+        try
+        {
+            _unloadAfter = unloadAfter <= TimeSpan.Zero ? TimeSpan.FromMinutes(10) : unloadAfter;
+            LLamaWeights weights = await LoadAsync(modelPath, threads, useGpu, cancellationToken).ConfigureAwait(false);
+            MtmdWeights projector = await LoadProjectorAsync(projectorPath, weights, cancellationToken).ConfigureAwait(false);
+            if (!projector.SupportsVision)
+            {
+                throw new InvalidOperationException($"{Path.GetFileName(projectorPath)} can't look at pictures (it isn't a vision part).");
+            }
+
+            using WorkScope work = Work.Begin("Local AI", Device is null ? "Reading a picture" : "Reading a picture (graphics card)",
+                Path.GetFileName(modelPath));
+
+            // A fresh context each time: a picture is many tokens, and nothing from the last one should linger.
+            using LLamaContext context = weights.CreateContext(_parameters!);
+            var executor = new InteractiveExecutor(context, projector);
+            foreach (byte[] image in request.Images)
+            {
+                SafeMtmdEmbed embed = projector.LoadMedia(image);
+                embeds.Add(embed);
+                executor.Embeds.Add(embed);
+            }
+
+            string marker = _projectorMarker ?? "<__media__>";
+            string question = string.Concat(Enumerable.Repeat(marker + "\n", request.Images.Count)) + request.Prompt;
+            using var sampling = new DefaultSamplingPipeline
+            {
+                Temperature = (float)Math.Clamp(request.Temperature, 0, 2),
+                TopP = 0.9f,
+                RepeatPenalty = 1.05f,
+                Seed = 1
+            };
+            var inference = new InferenceParams
+            {
+                MaxTokens = Math.Clamp(request.MaxTokens, 8, 1024),
+                AntiPrompts = ["<|im_end|>", "<|im_start|>", "<|endoftext|>", "<end_of_turn>", "<|eot_id|>", "</s>"],
+                SamplingPipeline = sampling
+            };
+
+            var reply = new StringBuilder();
+            await foreach (string piece in executor.InferAsync(Prompt(weights, request.Instructions, question), inference, cancellationToken).ConfigureAwait(false))
+            {
+                reply.Append(piece);
+            }
+
+            return WithoutStops(reply.ToString());
+        }
+        finally
+        {
+            foreach (SafeMtmdEmbed embed in embeds)
+            {
+                embed.Dispose();
+            }
+
+            _projector?.ClearMedia();
+            _lastUsed = DateTime.UtcNow;
+            _gate.Release();
+        }
+    }
+
+    private MtmdWeights? _projector;
+    private string? _projectorKey;
+    private string? _projectorMarker;
+
+    /// <summary>The vision part for the loaded model, loaded once and kept with it.</summary>
+    private async Task<MtmdWeights> LoadProjectorAsync(string projectorPath, LLamaWeights weights, CancellationToken cancellationToken)
+    {
+        string key = $"{_loadedKey}|{Path.GetFullPath(projectorPath)}|{File.GetLastWriteTimeUtc(projectorPath).Ticks}";
+        if (_projector is not null && _projectorKey == key)
+        {
+            return _projector;
+        }
+
+        DisposeProjector();
+        _logger.LogInformation("Loading the vision part {Projector}.", Path.GetFileName(projectorPath));
+        using WorkScope loading = Work.Begin("Local AI", "Loading AI vision", Path.GetFileName(projectorPath));
+        MtmdContextParams parameters = MtmdContextParams.Default();
+        parameters.UseGpu = Device is not null;
+        parameters.NThreads = _parameters?.Threads is int threads and > 0 ? threads : parameters.NThreads;
+        _projector = await MtmdWeights.LoadFromFileAsync(projectorPath, weights, parameters, cancellationToken).ConfigureAwait(false);
+        _projectorKey = key;
+        _projectorMarker = parameters.MediaMarker ?? NativeApi.MtmdDefaultMarker();
+        return _projector;
+    }
+
+    private void DisposeProjector()
+    {
+        _projector?.Dispose();
+        _projector = null;
+        _projectorKey = null;
+    }
+
     public void Dispose()
     {
         _idle.Dispose();
+        DisposeProjector();
         _weights?.Dispose();
         _weights = null;
     }
@@ -242,6 +349,8 @@ public sealed class LlamaEngine : IDisposable
             return _weights;
         }
 
+        // The vision part belongs to the model it was loaded with.
+        DisposeProjector();
         _weights?.Dispose();
         _weights = null;
         _loadedKey = null;
@@ -300,26 +409,26 @@ public sealed class LlamaEngine : IDisposable
         BatchThreads = threads
     };
 
-    private string Prompt(LLamaWeights weights, TextGenerationRequest request)
+    private string Prompt(LLamaWeights weights, string instructions, string question)
     {
         string prompt;
         try
         {
             var template = new LLamaTemplate(weights.NativeHandle, strict: false) { AddAssistant = true };
-            template.Add("system", request.Instructions);
-            template.Add("user", request.Prompt);
+            template.Add("system", instructions);
+            template.Add("user", question);
             prompt = PromptTemplateTransformer.ToModelPrompt(template);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             // A model without a template llama.cpp knows: ChatML, which most small instruction models understand.
             _logger.LogDebug(ex, "The model's chat template couldn't be applied; using ChatML.");
-            prompt = $"<|im_start|>system\n{request.Instructions}<|im_end|>\n<|im_start|>user\n{request.Prompt}<|im_end|>\n<|im_start|>assistant\n";
+            prompt = $"<|im_start|>system\n{instructions}<|im_end|>\n<|im_start|>user\n{question}<|im_end|>\n<|im_start|>assistant\n";
         }
 
         if (string.IsNullOrWhiteSpace(prompt))
         {
-            prompt = $"<|im_start|>system\n{request.Instructions}<|im_end|>\n<|im_start|>user\n{request.Prompt}<|im_end|>\n<|im_start|>assistant\n";
+            prompt = $"<|im_start|>system\n{instructions}<|im_end|>\n<|im_start|>user\n{question}<|im_end|>\n<|im_start|>assistant\n";
         }
 
         return _skipThinking ? prompt + "<think>\n\n</think>\n\n" : prompt;
@@ -351,6 +460,7 @@ public sealed class LlamaEngine : IDisposable
             if (_weights is not null)
             {
                 _logger.LogInformation("Letting go of the AI model after {Minutes:0} minutes unused.", _unloadAfter.TotalMinutes);
+                DisposeProjector();
                 _weights.Dispose();
                 _weights = null;
                 _loadedKey = null;

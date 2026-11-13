@@ -66,6 +66,15 @@ public static class PluginServiceCollectionExtensions
         return services;
     }
 
+    /// <summary>A model that reads pictures, such as text in end credits; see <see cref="Vision.IVisionModel"/>.</summary>
+    public static IServiceCollection AddVisionModel<TModel>(this IServiceCollection services)
+        where TModel : class, Vision.IVisionModel
+    {
+        services.TryAddSingleton<TModel>();
+        services.AddSingleton<Vision.IVisionModel>(provider => provider.GetRequiredService<TModel>());
+        return services;
+    }
+
     /// <summary>A picture search service for automatic image layers; see <see cref="Images.IImageSearchProvider"/>.</summary>
     public static IServiceCollection AddImageSearchProvider<TProvider>(this IServiceCollection services)
         where TProvider : class, Images.IImageSearchProvider

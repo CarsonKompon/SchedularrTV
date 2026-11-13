@@ -21,9 +21,10 @@ public static class PluginApi
     /// search services (<c>AddImageSearchProvider</c>), for automatic image layers. 1.10 added speech transcribers
     /// (<c>AddSpeechTranscriber</c>), for promos whose clips are curated by AI. 1.11 added metadata editors
     /// (<c>AddMetadataEditor</c>, <c>IMetadataEditor</c>), so a media source's shows and movies can be edited from their
-    /// library pages and written back to it.
+    /// library pages and written back to it. 1.12 added vision models (<c>AddVisionModel</c>, <c>IVisionModel</c>), so
+    /// text in pictures (such as end credits in stylized fonts) can be read by a model that sees images.
     /// </remarks>
-    public static readonly Version Version = new(1, 11);
+    public static readonly Version Version = new(1, 12);
 
     public static bool IsCompatible(Version wanted) => wanted.Major == Version.Major && wanted.Minor <= Version.Minor;
 }

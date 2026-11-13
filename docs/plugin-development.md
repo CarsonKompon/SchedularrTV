@@ -36,7 +36,7 @@ The reference path above assumes a project under **`samples/<project>`**. Regist
   "id": "acme.screen-bug",
   "name": "Screen bug",
   "version": "1.0.0",
-  "apiVersion": "1.11",
+  "apiVersion": "1.12",
   "entryAssembly": "Acme.ScreenBug.dll",
   "enabledByDefault": true,
   "dependencies": [],
@@ -86,6 +86,7 @@ Required dependencies must be available and meet minimum versions. Dependencies 
 | Speech | **`AddSpeechProvider<T>()`** · `ITextToSpeechProvider` |
 | Text generation | **`AddTextGenerator<T>()`** · `ITextGenerator` |
 | Speech recognition (API 1.10) | **`AddSpeechTranscriber<T>()`** · `ISpeechTranscriber`: timed transcripts of episodes, for AI-curated promo clips. The host hands it a 16 kHz mono WAV and caches the result |
+| Vision models (API 1.12) | **`AddVisionModel<T>()`** · `IVisionModel`: a model that looks at pictures and answers about them, such as Credit squeeze reading stylized end credits. `SetupProblem` must be cheap (it's checked before each scan) |
 | Picture search (API 1.9) | **`AddImageSearchProvider<T>()`** · `IImageSearchProvider`, for shared images' automatic pictures |
 | Publish-time processing | **`AddPlayoutProcessor<T>()`** · `IPlayoutProcessor` |
 | Complete external channels | **`AddExternalChannels<T>()`** · `IExternalChannelSource` |

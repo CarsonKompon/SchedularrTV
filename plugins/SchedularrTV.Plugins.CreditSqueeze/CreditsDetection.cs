@@ -93,7 +93,7 @@ public sealed class CreditsDetection(CreditSqueezeSettings settings, CreditsOcr 
     public string? LastProblem { get; private set; }
     private string Key(string path, TimeSpan duration, CreditsRecognition recognition) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
         JsonSerializer.Serialize(new { Version = 2, Path = Path.GetFullPath(path), Stamp = CreditsOcr.SourceStamp(path), duration,
-            Options = settings.Ocr with { Recognition = recognition.Normalized(), SampleSeconds = 1 }, settings.DetectionWindow }))));
+            Options = settings.Ocr.TesseractOnly() with { Recognition = recognition.Normalized(), SampleSeconds = 1 }, settings.DetectionWindow }))));
 
     public CreditsDetectionResult? Known(string path, TimeSpan duration, CreditsRecognition recognition)
     {
@@ -162,7 +162,9 @@ public sealed class CreditsDetection(CreditSqueezeSettings settings, CreditsOcr 
             if (duration <= TimeSpan.Zero) throw new InvalidOperationException("Couldn't determine the source duration for credits detection.");
             using var work = SchedularrTV.Plugins.Performance.Work.Begin("Credit Squeeze", "Detecting credits", Path.GetFileName(path));
             var start = duration > settings.DetectionWindow ? duration - settings.DetectionWindow : TimeSpan.Zero;
-            var options = settings.Ocr with { Recognition = recognition.Normalized(), SampleSeconds = 2, MaxWidth = 1280, DetectionPass = true };
+            // Locating: finding where the credits are is Tesseract's job alone (an AI model reading minutes of frames would
+            // take far too long). The transcript stored below is Tesseract's; a squeeze with a vision model reads its own.
+            var options = settings.Ocr with { Recognition = recognition.Normalized(), SampleSeconds = 2, MaxWidth = 1280, DetectionPass = true, Locating = true };
             SqueezeJob ScanJob(TimeSpan from, TimeSpan length, CreditsOcrOptions config) => new(path, from, length, new("", null, "", null), [], "", "", "#ffffff", "#000000", 1, false)
                 { CreditsOcr = config, CreditsOcrSourceStamp = stamp };
             var coarse = await ocr.ScanAsync(ScanJob(start, duration - start, options), cancellationToken);

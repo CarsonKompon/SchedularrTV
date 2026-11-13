@@ -23,7 +23,11 @@ public sealed class CreditSqueezePlugin : IPlugin, IPluginEndpoints
     {
         services.AddSingleton(new CreditSqueezeSettings(context));
         services.AddSingleton<TesseractSetup>();
-        services.AddSingleton<ICreditsOcrEngine, TesseractCreditsOcr>();
+        // Tesseract reads; a vision model from the Local AI plugin (when it's on, with one ready) helps with hard frames.
+        services.AddSingleton<TesseractCreditsOcr>();
+        services.AddSingleton(sp => new VisionCreditsOcr(sp.GetRequiredService<TesseractCreditsOcr>(),
+            sp.GetServices<SchedularrTV.Plugins.Vision.IVisionModel>(), sp.GetRequiredService<ILogger<VisionCreditsOcr>>()));
+        services.AddSingleton<ICreditsOcrEngine>(sp => sp.GetRequiredService<VisionCreditsOcr>());
         services.AddSingleton<CreditsOcr>();
         services.AddSingleton<CreditsDetection>();
         services.AddHostedService(sp => sp.GetRequiredService<CreditsDetection>());

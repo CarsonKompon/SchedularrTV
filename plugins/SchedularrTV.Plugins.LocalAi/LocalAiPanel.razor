@@ -123,6 +123,39 @@
                 {
                     <p class="hint warn">Couldn't download @model.Name: @modelError</p>
                 }
+                @if (LocalAiProjectors.For(model.Id) is { } projector)
+                {
+                    string projectorFile = Path.Combine(ModelsFolder, projector.File);
+                    <div class="local-ai-row local-ai-sub">
+                        <div class="local-ai-text">
+                            <span>Vision for @model.Name</span>
+                            <span class="hint">Optional. Lets it read pictures, such as end credits in fancy fonts for Credit squeeze. @Size(projector.Size).</span>
+                        </div>
+                        @if (downloads.IsFinishing(projector.Key))
+                        {
+                            <span class="hint">Finishing…</span>
+                        }
+                        else if (downloads.Progress(projector.Key) is { } visionDone)
+                        {
+                            <progress max="1" value="@Fraction(visionDone)"></progress>
+                            <span class="hint">@Percent(visionDone)</span>
+                            <button class="btn btn-sm" type="button" @onclick="() => downloads.Cancel(projector.Key)">Stop</button>
+                        }
+                        else if (File.Exists(projectorFile))
+                        {
+                            <span class="pill pill-ok">@(downloads.JustFinished(projector.Key) ? JustDownloaded : Downloaded)</span>
+                            <button class="btn btn-sm btn-ghost" type="button" title="Delete the downloaded file" @onclick="() => Remove(projectorFile)">Delete</button>
+                        }
+                        else
+                        {
+                            <button class="btn btn-sm" type="button" @onclick="() => downloads.StartProjector(projector, ModelsFolder)">Download</button>
+                        }
+                    </div>
+                    @if (downloads.Error(projector.Key) is { } visionError)
+                    {
+                        <p class="hint warn">Couldn't download the vision part for @model.Name: @visionError</p>
+                    }
+                }
             }
             <div class="local-ai-row">
                 <div class="local-ai-text">
@@ -344,6 +377,7 @@
     .local-ai-text { flex: 1; min-width: 0; display: grid; gap: 2px; }
     .local-ai-text .hint { margin: 0; }
     .local-ai-row progress { width: 120px; }
+    .local-ai-sub { padding-left: 26px; }
     .local-ai-reply { margin: 8px 0 0; padding: 8px 12px; border-radius: 8px; background: rgba(255,255,255,.05); white-space: pre-line; }
     .local-ai-panel .hint.warn { color: #ffd08a; }
 </style>

@@ -13,6 +13,12 @@ public sealed class LocalAiOptions
 
     public string? ModelFile { get; set; }
 
+    /// <summary>
+    /// The vision part (an mmproj GGUF) for <see cref="ModelFile"/>, so your own model can read pictures; the models
+    /// offered for download have theirs in <see cref="LocalAiProjectors"/>.
+    /// </summary>
+    public string? VisionModelFile { get; set; }
+
     public string? ModelsFolder { get; set; }
 
     /// <summary>0 uses half the processor's threads.</summary>
@@ -92,6 +98,32 @@ public static class LocalAiModels
 }
 
 /// <summary>
+/// The vision part of a downloadable model (its "mmproj"), which lets it look at pictures, such as end credits to read.
+/// Every repository names it <see cref="SourceFile"/>, so it's kept under <see cref="File"/>, named for its model.
+/// </summary>
+public sealed record LocalAiProjector(string ModelId, string Repository, string SourceFile, string File, long Size)
+{
+    /// <summary>Its download's key, apart from the model's own.</summary>
+    public string Key => ModelId + "-vision";
+}
+
+/// <summary>The vision parts of <see cref="LocalAiModels.All"/> (16-bit; Qwen3.5 sees pictures natively).</summary>
+public static class LocalAiProjectors
+{
+    public static readonly IReadOnlyList<LocalAiProjector> All =
+    [
+        new(LocalAiModels.Smallest, "unsloth/Qwen3.5-0.8B-GGUF", "mmproj-F16.gguf", "Qwen3.5-0.8B-mmproj-F16.gguf", 204_987_232),
+        new(LocalAiModels.Default, "unsloth/Qwen3.5-2B-GGUF", "mmproj-F16.gguf", "Qwen3.5-2B-mmproj-F16.gguf", 668_227_264),
+        new("qwen3.5-4b", "unsloth/Qwen3.5-4B-GGUF", "mmproj-F16.gguf", "Qwen3.5-4B-mmproj-F16.gguf", 672_423_616)
+    ];
+
+    public static LocalAiProjector? For(string? modelId) =>
+        All.FirstOrDefault(projector => string.Equals(projector.ModelId, modelId?.Trim(), StringComparison.OrdinalIgnoreCase));
+
+    public static string Url(LocalAiProjector projector) => $"https://huggingface.co/{projector.Repository}/resolve/main/{projector.SourceFile}";
+}
+
+/// <summary>
 /// Whisper models offered for download (MIT), whisper.cpp's ggml conversions on Hugging Face. They understand most
 /// languages; the transcripts only need to be good enough to find a promo's moments.
 /// </summary>
@@ -137,6 +169,18 @@ public sealed class LocalAiPaths(string dataDirectory)
             : Path.Combine(ModelsFolder(modelsFolder), (LocalAiModels.Find(model) ?? LocalAiModels.Find(LocalAiModels.ForThisComputer)!).File);
 
     public string? ModelPath(LocalAiOptions options) => ModelPath(options.Model, options.ModelFile, options.ModelsFolder);
+
+    /// <summary>The vision part for the chosen model, or null when there's none (your own model without one set).</summary>
+    public string? ProjectorPath(LocalAiOptions options)
+    {
+        if (string.Equals(options.Model?.Trim(), LocalAiModels.Custom, StringComparison.OrdinalIgnoreCase))
+        {
+            return Resolve(options.VisionModelFile);
+        }
+
+        LocalAiProjector? projector = LocalAiProjectors.For(LocalAiModels.Find(options.Model)?.Id ?? LocalAiModels.ForThisComputer);
+        return projector is null ? null : Path.Combine(ModelsFolder(options.ModelsFolder), projector.File);
+    }
 
     /// <summary>Whisper's native library for this computer, kept apart per version like <see cref="Engine"/>.</summary>
     public string WhisperEngine => Path.Combine(DataDirectory, "whisper-engine", LocalAi.WhisperEngine.RuntimeVersion);

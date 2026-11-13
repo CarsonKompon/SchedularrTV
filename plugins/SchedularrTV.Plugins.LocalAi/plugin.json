@@ -5,7 +5,7 @@
   "description": "A free language model that runs on this computer and writes promo voice-overs and on-screen text naturally (\"Coming up next, SpongeBob, followed by even more SpongeBob!\"), even joking about the episode. No account or API costs. Or use a model from Ollama or LM Studio. Also transcribes episodes with Whisper, so promos can pick out their best moments.",
   "author": "SchedularrTV",
   "website": "https://github.com/SciSharp/LLamaSharp",
-  "apiVersion": "1.10",
+  "apiVersion": "1.12",
   "entryAssembly": "SchedularrTV.Plugins.LocalAi.dll",
   "settingsComponent": "SchedularrTV.Writing.LocalAi.LocalAiPanel",
   "lowPowerNotice": "the built-in model runs on the processor only: roughly 10 to 40 seconds a piece with the 0.8B or 2B model. Avoid the 4B model on boards with less than 8 GB, or use a model served from a stronger computer.",
@@ -38,6 +38,12 @@
       "label": "Your own model file",
       "type": "File",
       "description": "Any instruction-tuned GGUF file, used when \"Your own model file\" is chosen below. Small (1 to 4 billion parameter) models are quick enough."
+    },
+    {
+      "key": "VisionModelFile",
+      "label": "Your own model's vision part",
+      "type": "File",
+      "description": "Optional: the mmproj GGUF that goes with your own model file, so it can read pictures (such as end credits for Credit squeeze). The models offered below have theirs as a separate download."
     },
     {
       "key": "ModelsFolder",

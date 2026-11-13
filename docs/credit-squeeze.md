@@ -71,6 +71,19 @@ Canvas designs run for the credits' duration and use their own layer timing/keyf
 
 OCR preserves recognized wording, accents and punctuation; it does not generate copy or rewrite names. Repeated cards and overlapping scrolling lines are joined before pagination. OCR is not guaranteed to be an exact transcription: stylized fonts, poor footage, clipped lines, rapid rolls and incorrect credits markers can lead to mistakes or omissions. Check the preview; high OCR confidence is not a guarantee of correctness. Names shown only between sampled frames can be missed.
 
+### Reading hard credits with an AI model
+
+Tesseract reads clean white-on-black credits well but struggles with text over moving pictures and with cartoon, outlined or hand-drawn fonts. With the **Local AI writer** plugin turned on, a model that can see pictures can re-read those frames:
+
+- **Built-in model:** in the Local AI writer's settings, download **Vision for Qwen3.5 …** beside the model you use (about 200 to 700 MB). Your own GGUF model needs its matching mmproj file in **Your own model's vision part**.
+- **Server model:** an Ollama or OpenAI-compatible model that sees pictures, such as `qwen3.5` or `qwen3-vl`. For Ollama, SchedularrTV checks that the model can see pictures first.
+
+In the Credit squeeze settings, **Read credits text with** chooses how the model is used. **Automatic** (the default) has Tesseract read every frame and then sends only the frames it struggled with to the model, if one is ready. **AI for every frame** sends every frame with text, and **Tesseract only** turns the model off. **AI model for credits text** picks between the built-in model and the server.
+
+Tesseract still finds where the credits start and end, and where each line sits on screen. The model only provides the wording. A line the model read that Tesseract also roughly saw counts as confident. A line only the model saw is kept but marked low-confidence, so it shows in the preview's uncertain count and you can check it. Small models can still misread or invent names, so check the preview. A scan sends at most 90 frames to the model and stops after 20 minutes; the remaining frames keep Tesseract's reading. If the model fails, Tesseract's reading is used.
+
+Expect a few seconds per frame on a graphics card and much longer on a processor. Transcripts are cached per model, so each episode's credits are only read once.
+
 Extraction runs only for canvases containing Credits Text. Successful transcripts are cached under the squeeze save folder's `_credits-text` directory by source file/version, source start, duration, OCR language and sampling settings. Changing layout or lines per page reuses the transcript; changing the source or OCR settings reads it again. The saved layer settings travel with copied/exported templates, while episode transcripts remain in the local cache.
 
 If Tesseract or its language data is unavailable, the scan times out, or no text is readable, the squeeze reports an error instead of silently rendering blank credits. On air the original credits remain in place until a replacement is ready.

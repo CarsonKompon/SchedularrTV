@@ -166,10 +166,10 @@ public sealed class ServerTextGenerator(IOptions<LocalAiOptions> options, IHttpC
     }
 
     /// <summary>An OpenAI-style path, whether or not the address already ends in <c>/v1</c>.</summary>
-    private static string OpenAiPath(LocalAiOptions settings, string path) =>
+    internal static string OpenAiPath(LocalAiOptions settings, string path) =>
         settings.ServerAddress.EndsWith("/v1", StringComparison.OrdinalIgnoreCase) ? $"/{path}" : $"/v1/{path}";
 
-    private static void Authorize(HttpRequestMessage message, LocalAiOptions settings)
+    internal static void Authorize(HttpRequestMessage message, LocalAiOptions settings)
     {
         if (!string.IsNullOrWhiteSpace(settings.ServerApiKey))
         {
@@ -178,7 +178,7 @@ public sealed class ServerTextGenerator(IOptions<LocalAiOptions> options, IHttpC
     }
 
     /// <summary>Posts, and once more without <paramref name="retryWithout"/> if the server turns that option down.</summary>
-    private static async Task<JsonNode> PostAsync(HttpClient http, LocalAiOptions settings, string path, JsonObject body,
+    internal static async Task<JsonNode> PostAsync(HttpClient http, LocalAiOptions settings, string path, JsonObject body,
         CancellationToken cancellationToken, string retryWithout)
     {
         for (int attempt = 0; ; attempt++)

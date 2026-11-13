@@ -73,7 +73,8 @@ public sealed class CreditSqueezeSettings(IPluginContext context)
             }
             return new(executable, Value("OcrLanguage") ?? "eng", Number("OcrSampleSeconds", 1, 1, 5),
                 DataDirectory: downloaded ? Path.Combine(ManagedTesseractFolder, "tessdata") : null,
-                QualityDataDirectory: HasQualityModels ? QualityModelsFolder : null, Profile: OcrProfile);
+                QualityDataDirectory: HasQualityModels ? QualityModelsFolder : null, Profile: OcrProfile,
+                Reader: CreditsReaders.Reader(Value("CreditsReader")), VisionModel: CreditsReaders.Model(Value("CreditsVisionModel")));
         }
     }
 

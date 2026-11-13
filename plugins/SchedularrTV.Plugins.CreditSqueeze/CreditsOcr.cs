@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using SchedularrTV.Plugins.Performance;
 
 namespace SchedularrTV.CreditSqueeze;
@@ -17,8 +18,51 @@ public sealed record CreditsRecognition(int TopPercent = 0, int BottomPercent = 
         Math.Clamp(BottomPercent, Math.Clamp(TopPercent, 0, 95) + 5, 100), Math.Clamp(MinimumConfidence, 0, 95));
 }
 
+/// <param name="Reader">
+/// A <see cref="CreditsReaders"/> choice; null is <see cref="CreditsReaders.Automatic"/>. The three reader fields are
+/// left out of cache keys while null, so Tesseract-only transcripts and squeezes keep the names they had before.
+/// </param>
+/// <param name="VisionModel">Which vision model reads (<see cref="CreditsReaders.BuiltInModel"/>…); null lets it be chosen.</param>
+/// <param name="ReaderIdentity">Filled in when a vision model reads: which one, so its transcripts aren't mixed with Tesseract's.</param>
+/// <param name="Locating">Finding where the credits are, not reading them for a squeeze: Tesseract alone, however the reader is set.</param>
 public sealed record CreditsOcrOptions(string Executable, string Language, int SampleSeconds, int Version = 7, string? DataDirectory = null,
-    CreditsRecognition? Recognition = null, int MaxWidth = 1920, string? QualityDataDirectory = null, string Profile = "balanced", bool DetectionPass = false);
+    CreditsRecognition? Recognition = null, int MaxWidth = 1920, string? QualityDataDirectory = null, string Profile = "balanced", bool DetectionPass = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Reader = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? VisionModel = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ReaderIdentity = null,
+    [property: JsonIgnore] bool Locating = false)
+{
+    /// <summary>The same options, read by Tesseract alone (and keyed exactly as before vision models existed).</summary>
+    public CreditsOcrOptions TesseractOnly() => this with { Reader = null, VisionModel = null, ReaderIdentity = null };
+}
+
+/// <summary>Who reads credits text: the plugin settings' choices, stored as written.</summary>
+public static class CreditsReaders
+{
+    /// <summary>Tesseract, then a vision model for the frames it struggles with, when the Local AI plugin has one ready.</summary>
+    public const string Automatic = "Automatic";
+
+    public const string TesseractOnly = "Tesseract only";
+
+    /// <summary>A vision model reads every frame with text (slow on a processor); Tesseract still finds where the credits are.</summary>
+    public const string EveryFrame = "AI for every frame";
+
+    public const string AutomaticModel = "Automatic";
+    public const string BuiltInModel = "Built in";
+    public const string ServerModel = "Server";
+
+    /// <summary>The setting as stored in options: null for <see cref="Automatic"/>.</summary>
+    public static string? Reader(string? setting) =>
+        string.Equals(setting, TesseractOnly, StringComparison.OrdinalIgnoreCase) ? TesseractOnly
+        : string.Equals(setting, EveryFrame, StringComparison.OrdinalIgnoreCase) ? EveryFrame
+        : null;
+
+    /// <summary>The setting as stored in options: null for <see cref="AutomaticModel"/>.</summary>
+    public static string? Model(string? setting) =>
+        string.Equals(setting, BuiltInModel, StringComparison.OrdinalIgnoreCase) ? BuiltInModel
+        : string.Equals(setting, ServerModel, StringComparison.OrdinalIgnoreCase) ? ServerModel
+        : null;
+}
 public sealed record CreditsOcrLine(string Text, double Confidence, CreditsTextBox? Box = null);
 public sealed record CreditsOcrPage(TimeSpan At, IReadOnlyList<CreditsOcrLine> Lines);
 public sealed record CreditsOcrSample(TimeSpan At, IReadOnlyList<CreditsOcrLine> Lines, bool StaticFrame = false,
@@ -90,6 +134,17 @@ public sealed record CreditsOcrBatchResult(IReadOnlyList<IReadOnlyList<CreditsOc
 public interface ICreditsOcrBatchEngine : ICreditsOcrEngine
 {
     Task<CreditsOcrBatchResult> ReadBatchAsync(IReadOnlyList<string> images, CreditsOcrOptions options, CancellationToken cancellationToken);
+}
+
+/// <summary>An engine whose readings depend on more than the options, such as an AI model chosen in another plugin.</summary>
+public interface ICreditsOcrIdentity
+{
+    /// <summary>
+    /// The options as they'll really be read right now: <see cref="CreditsOcrOptions.TesseractOnly"/> when no vision
+    /// model will read them, or with <see cref="CreditsOcrOptions.ReaderIdentity"/> naming the one that will. They
+    /// key the transcript cache.
+    /// </summary>
+    CreditsOcrOptions Resolve(CreditsOcrOptions options);
 }
 
 /// <summary>Reads the original pixels locally. No language model, invented text, or correction of names.</summary>
@@ -334,7 +389,7 @@ public sealed class CreditsOcr(CreditSqueezeSettings settings, ICreditsOcrEngine
             if (job.CreditsOcrSourceStamp is { } expected && CreditsOcr.SourceStamp(job.SourcePath) != expected)
                 throw new InvalidOperationException("The source changed while detecting its credits. Please retry.");
             Directory.CreateDirectory(Folder);
-            string cache = Path.Combine(Folder, Key(job, job.CreditsOcr ?? settings.Ocr) + ".json");
+            string cache = Path.Combine(Folder, Key(job, Effective(job.CreditsOcr ?? settings.Ocr)) + ".json");
             string temporary = cache + ".tmp";
             try { await File.WriteAllTextAsync(temporary, JsonSerializer.Serialize(result), cancellationToken); File.Move(temporary, cache, true); }
             finally { if (File.Exists(temporary)) File.Delete(temporary); }
@@ -356,6 +411,10 @@ public sealed class CreditsOcr(CreditSqueezeSettings settings, ICreditsOcrEngine
             return new([], 0, Failure: ex.Message);
         }
     }
+
+    /// <summary>The options with what reads them filled in, so a transcript read by an AI model is kept apart from Tesseract's.</summary>
+    private CreditsOcrOptions Effective(CreditsOcrOptions options) =>
+        engine is ICreditsOcrIdentity identity ? identity.Resolve(options) : options;
 
     public static string SourceStamp(string path)
     {
@@ -384,7 +443,7 @@ public sealed class CreditsOcr(CreditSqueezeSettings settings, ICreditsOcrEngine
         if (job.Length <= TimeSpan.Zero || job.Length > TimeSpan.FromMinutes(15) || job.SourceStart < TimeSpan.Zero)
             throw new InvalidOperationException("Credits Text needs a source credits segment between 0 and 15 minutes long.");
         if (!File.Exists(job.SourcePath)) throw new InvalidOperationException($"Credits Text: the source video isn't there: {job.SourcePath}");
-        CreditsOcrOptions options = job.CreditsOcr ?? settings.Ocr;
+        CreditsOcrOptions options = Effective(job.CreditsOcr ?? settings.Ocr);
         if (options.SampleSeconds is < 1 or > 5 || string.IsNullOrWhiteSpace(options.Language))
             throw new InvalidOperationException("Credits Text: choose an OCR language and a sampling interval of 1 to 5 seconds.");
 
