@@ -1,0 +1,302 @@
+@* Brings ErsatzTV's watermarks and graphics elements into this channel (or block) as overlays: read its database, pick
+   an ErsatzTV channel's graphics or any of them, and add the ones ticked. *@
+@using SchedularrTV.Service.Components
+@using SchedularrTV.Service.Import
+@inject TemplateAssets TemplateFiles
+@inject LogoStore Logos
+
+<div class="card ov-etv">
+    <div class="card-head">
+        <Icon Name="download" /><h2>Import from ErsatzTV</h2>
+        <div class="spacer"></div>
+        <EditorIconButton Icon="x" Label="Close" OnClick="Close" />
+    </div>
+
+    @if (!Local.IsLocal)
+    {
+        <p class="hint warn" role="status">Open this page on the scheduler's computer to read ErsatzTV's database.</p>
+    }
+    else
+    {
+        <p class="hint">
+            Brings ErsatzTV's watermarks and image, text and motion graphics elements over as overlays, with their pictures and videos copied in.
+            ErsatzTV is left as it is.
+        </p>
+        <div class="field">
+            <span>ErsatzTV's database (ersatztv.sqlite3), or its config folder</span>
+            <FilePathPicker Value="@_path" ValueChanged="value => { _path = value; _library = null; }" Extensions="Extensions"
+                            Label="the database" StartIn="Environment.SpecialFolder.LocalApplicationData" Placeholder="@Placeholder" />
+        </div>
+        <p class="hint">Graphics elements are read from the <code>templates/graphics-elements</code> folder beside the database (copy it along when ErsatzTV runs in Docker).</p>
+        <div class="row" style="gap:8px;">
+            <button class="btn btn-primary" type="button" disabled="@(_reading || string.IsNullOrWhiteSpace(_path))" @onclick="ReadAsync">
+                @(_reading ? "Reading…" : _library is null ? "Find graphics" : "Read again")
+            </button>
+        </div>
+
+        @if (_error is not null)
+        {
+            <p class="hint warn" role="alert">@_error</p>
+        }
+
+        @if (_library is { } library)
+        {
+            @foreach (string warning in library.Warnings)
+            {
+                <p class="hint warn">@warning</p>
+            }
+
+            @if (library.Graphics.Count == 0)
+            {
+                <div class="empty">ErsatzTV has no watermarks or graphics elements.</div>
+            }
+            else
+            {
+                <label class="field" style="margin-top:12px;">
+                    <span>Show</span>
+                    <select value="@_from" @onchange="ChooseFrom" aria-label="Graphics to show">
+                        <option value="">All of ErsatzTV's watermarks and graphics elements (@library.Graphics.Count)</option>
+                        @foreach (ImportedChannel channel in library.Channels.Where(channel => channel.Graphics.Count > 0))
+                        {
+                            <option value="@channel.SourceId">The ones on @channel.Number - @channel.Name (@channel.Graphics.Count)</option>
+                        }
+                    </select>
+                </label>
+
+                <div class="row" style="gap:6px; margin:6px 0;">
+                    <button class="btn btn-sm btn-ghost" type="button" @onclick="() => SelectAll(true)">All</button>
+                    <button class="btn btn-sm btn-ghost" type="button" @onclick="() => SelectAll(false)">None</button>
+                </div>
+
+                <div class="ov-list">
+                    @foreach (ImportedGraphic graphic in Shown)
+                    {
+                        bool usable = graphic.Kind != ImportedGraphicKind.Unsupported;
+                        <div class="ov-item @(usable ? "" : "off")" @key="graphic.Key">
+                            <label class="check" style="margin:0;">
+                                <input type="checkbox" checked="@(usable && _chosen.Contains(graphic.Key))" disabled="@(!usable)" aria-label="@($"Import {graphic.Name}")"
+                                       @onchange="e => Choose(graphic, e.Value is true)" />
+                            </label>
+                            <div class="ov-item-name">
+                                <strong>@graphic.Name</strong>
+                                <span class="muted">@Describe(graphic)</span>
+                            </div>
+                        </div>
+                    }
+                </div>
+
+                @if (FromChannel?.GraphicsNotes is { Count: > 0 } channelNotes)
+                {
+                    @foreach (string note in channelNotes)
+                    {
+                        <p class="hint">@note</p>
+                    }
+                }
+
+                <div class="row" style="gap:8px; margin-top:10px;">
+                    <button class="btn btn-primary" type="button" disabled="@(_importing || ChosenGraphics.Count == 0)" @onclick="ImportAsync">
+                        @(_importing ? "Adding…" : $"Add {ChosenGraphics.Count} overlay{(ChosenGraphics.Count == 1 ? "" : "s")}")
+                    </button>
+                </div>
+            }
+        }
+
+        @if (_done is not null)
+        {
+            <p class="hint" role="status">@_done</p>
+            @foreach (string note in _notes)
+            {
+                <p class="hint">@note</p>
+            }
+        }
+    }
+</div>
+
+<style>
+    .ov-etv .ov-item.off { opacity: .55; }
+    .ov-etv .ov-item-name { display: flex; flex-direction: column; min-width: 0; }
+</style>
+
+@code {
+    [CascadingParameter] private LocalAccess Local { get; set; } = new(false);
+
+    /// <summary>The channel the overlays are for: its number and name pick the ErsatzTV channel to start on, and its logo stands in for an ErsatzTV channel logo.</summary>
+    [Parameter, EditorRequired] public ChannelConfig Channel { get; set; } = default!;
+
+    /// <summary>The overlays made; the tab adds them to what it's showing.</summary>
+    [Parameter] public EventCallback<List<Overlay>> OnImport { get; set; }
+
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private static readonly string[] Extensions = [".sqlite3", ".sqlite", ".db"];
+    private const string Placeholder = @"%LOCALAPPDATA%\ersatztv\ersatztv.sqlite3";
+
+    private string? _path;
+    private ImportedSchedule? _library;
+    private string _from = string.Empty;
+    private readonly HashSet<string> _chosen = new(StringComparer.Ordinal);
+    private bool _reading;
+    private bool _importing;
+    private string? _error;
+    private string? _done;
+    private List<string> _notes = [];
+
+    protected override void OnInitialized()
+    {
+        if (ChannelImporter.Find(ImportSource.ErsatzTv) is { } found)
+        {
+            _path = ErsatzTvImporter.ResolvePath(found);
+        }
+    }
+
+    private ImportedChannel? FromChannel => _library?.Channels.FirstOrDefault(channel => channel.SourceId == _from);
+
+    private IEnumerable<ImportedGraphic> Shown => FromChannel?.Graphics ?? (IEnumerable<ImportedGraphic>?)_library?.Graphics ?? [];
+
+    private List<ImportedGraphic> ChosenGraphics => [.. Shown.Where(graphic => graphic.Kind != ImportedGraphicKind.Unsupported && _chosen.Contains(graphic.Key))];
+
+    private async Task ReadAsync()
+    {
+        if (!Local.IsLocal || string.IsNullOrWhiteSpace(_path))
+        {
+            return;
+        }
+
+        _reading = true;
+        _error = null;
+        _done = null;
+        StateHasChanged();
+        try
+        {
+            string path = _path;
+            _library = await Task.Run(() => ErsatzTvGraphics.Read(path));
+
+            // Starts on the ErsatzTV channel with this one's number, else its name.
+            ImportedChannel? match = _library.Channels.FirstOrDefault(channel => channel.Graphics.Count > 0 && channel.Number == Channel.Number)
+                                     ?? _library.Channels.FirstOrDefault(channel => channel.Graphics.Count > 0
+                                                                                   && string.Equals(channel.Name, Channel.Name, StringComparison.OrdinalIgnoreCase));
+            _from = match?.SourceId ?? string.Empty;
+            SelectAll(match is not null);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or Microsoft.Data.Sqlite.SqliteException)
+        {
+            _error = $"Couldn't read it: {ex.Message}";
+            _library = null;
+        }
+        finally
+        {
+            _reading = false;
+        }
+    }
+
+    private void ChooseFrom(ChangeEventArgs e)
+    {
+        _from = e.Value?.ToString() ?? string.Empty;
+        SelectAll(_from.Length > 0);
+    }
+
+    private void SelectAll(bool on)
+    {
+        _chosen.Clear();
+        if (on)
+        {
+            _chosen.UnionWith(Shown.Where(graphic => graphic.Kind != ImportedGraphicKind.Unsupported).Select(graphic => graphic.Key));
+        }
+    }
+
+    private void Choose(ImportedGraphic graphic, bool on)
+    {
+        if (on)
+        {
+            _chosen.Add(graphic.Key);
+        }
+        else
+        {
+            _chosen.Remove(graphic.Key);
+        }
+    }
+
+    private async Task ImportAsync()
+    {
+        List<ImportedGraphic> chosen = ChosenGraphics;
+        if (chosen.Count == 0)
+        {
+            return;
+        }
+
+        _importing = true;
+        _error = null;
+        StateHasChanged();
+        try
+        {
+            ErsatzTvOverlayImport.Result result = await ErsatzTvOverlayImport.ConvertAsync(chosen, LogoFile(), TemplateFiles);
+            await OnImport.InvokeAsync(result.Overlays);
+            _notes = result.Notes;
+            _done = result.Overlays.Count == 0
+                ? "Nothing was brought over."
+                : $"Added {result.Overlays.Count} overlay{(result.Overlays.Count == 1 ? "" : "s")}. Save to keep {(result.Overlays.Count == 1 ? "it" : "them")}.";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            _error = $"Couldn't bring them over: {ex.Message}";
+        }
+        finally
+        {
+            _importing = false;
+        }
+    }
+
+    /// <summary>
+    /// The logo a watermark showing "the channel's logo" uses: the chosen ErsatzTV channel's, else this channel's own
+    /// (when it's a file here).
+    /// </summary>
+    private string? LogoFile()
+    {
+        if (FromChannel?.Logo is { } logo && File.Exists(logo))
+        {
+            return logo;
+        }
+
+        if (LogoStore.StoredFileName(Channel.Logo) is { } stored && Path.Combine(Logos.Root, stored) is var file && File.Exists(file))
+        {
+            return file;
+        }
+
+        return Channel.Logo is { } local && Path.IsPathFullyQualified(local) && File.Exists(local) ? local : null;
+    }
+
+    private static string Describe(ImportedGraphic graphic)
+    {
+        if (graphic.Kind == ImportedGraphicKind.Unsupported)
+        {
+            return $"{graphic.Source} · can't be brought over: {graphic.Problem}";
+        }
+
+        List<string> parts = [graphic.Source, graphic.Anchor.Replace('_', ' ')];
+        parts.Add(graphic.Intermittent
+            ? $"every {graphic.EveryMinutes:0.#} min for {graphic.DurationSeconds:0.#} s"
+            : graphic.StartSeconds is { } start ? $"from {start:0.#} s in" : "all the way through");
+        if (graphic.Opacity < 100)
+        {
+            parts.Add($"{graphic.Opacity:0}% opaque");
+        }
+
+        if (graphic.UsesChannelLogo)
+        {
+            parts.Add("the channel's logo");
+        }
+        else if (graphic.Kind != ImportedGraphicKind.Text && (graphic.File is null || !File.Exists(graphic.File)))
+        {
+            parts.Add("file not found");
+        }
+
+        if (!graphic.Enabled)
+        {
+            parts.Add("off");
+        }
+
+        return string.Join(" · ", parts);
+    }
+
+    private Task Close() => OnClose.InvokeAsync();
+}

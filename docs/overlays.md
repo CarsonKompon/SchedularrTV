@@ -298,6 +298,17 @@ channels:
             screen_bug: true
 ```
 
+## Import from ErsatzTV
+
+Bring legacy ErsatzTV's watermarks and graphics elements into a channel (or block) as overlays:
+
+1. On the scheduler's computer, open the channel's **Overlays** tab and choose the channel or block under **Settings for**.
+2. Select **From ErsatzTV**, choose ErsatzTV's `ersatztv.sqlite3` (or its config folder), and select **Find graphics**.
+3. Under **Show**, pick the ErsatzTV channel whose graphics to bring (it starts on the one with this channel's number or name), or all of them.
+4. Tick the ones to bring and select **Add overlays**, then **Save changes**.
+
+Watermarks become screen bugs at the same corner, size, margins and opacity, shown throughout or every few minutes by the clock. Image and motion elements become file overlays, and text elements become designs with one text layer. Pictures and videos are copied in with the other overlay files. A watermark that showed the channel logo uses the ErsatzTV channel's logo, else this channel's. Anything that couldn't come over exactly is listed after adding. See [Import channels](import.md#watermarks-and-graphics-elements) for the full mapping, and to keep them when importing whole channels.
+
 ## Share or override designs
 
 **Same as another channel** follows that channel's current overlays. **Copy in another channel's** creates independent copies.

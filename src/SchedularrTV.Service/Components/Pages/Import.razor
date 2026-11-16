@@ -29,6 +29,16 @@ else
             @_done
             <a class="btn btn-sm btn-primary" style="margin-left:10px;" href="channels">View channels</a>
         </div>
+        @if (_graphicsNotes.Count > 0)
+        {
+            <details class="card">
+                <summary>@_graphicsNotes.Count note@(_graphicsNotes.Count == 1 ? "" : "s") on the overlays brought over</summary>
+                @foreach (string note in _graphicsNotes)
+                {
+                    <p class="hint" style="margin:4px 0;">@note</p>
+                }
+            </details>
+        }
     }
 
     <div class="card">
@@ -122,6 +132,10 @@ else
                         {
                             <p class="hint" style="margin:0 0 4px;">@note</p>
                         }
+                        @if (channel.Source.Graphics.Count > 0)
+                        {
+                            <p class="meta" style="margin:0 0 4px;">Graphics: @string.Join(", ", channel.Source.Graphics.Select(graphic => $"{graphic.Name} ({graphic.Source.ToLowerInvariant()}{(graphic.Kind == ImportedGraphicKind.Unsupported ? ", can't be brought over" : "")})"))</p>
+                        }
                         @if (channel.MissingNames.Count > 0)
                         {
                             <p class="hint warn" style="margin:0 0 4px;">Not found in your library: @string.Join(", ", channel.MissingNames.Take(30))@(channel.MissingNames.Count > 30 ? "…" : "")</p>
@@ -153,6 +167,26 @@ else
                 The channels are added to your schedule@(Editor.IsDirty ? " along with your other unsaved changes; save them from the bar below" : " and saved")
                 (the schedule is backed up first, under Backups). Commercials and promos follow your usual settings; numbers already in use move up.
             </p>
+            @if (plan.Schedule.Source == ImportSource.ErsatzTv)
+            {
+                int graphics = ChosenGraphics(plan);
+                <label class="check">
+                    <input type="checkbox" checked="@_keepGraphics" disabled="@(!Importer.CanKeepGraphics)"
+                           @onchange="e => _keepGraphics = e.Value is true" />
+                    <span>Keep watermarks and graphics elements as overlays@(graphics > 0 ? $" ({graphics} on the chosen channels)" : "")</span>
+                </label>
+                <p class="hint">
+                    @if (!Importer.CanKeepGraphics)
+                    {
+                        @:Install the Overlays plugin to bring ErsatzTV's watermarks and graphics elements over.
+                    }
+                    else
+                    {
+                        @:Each channel's watermark, its deco's, and the watermarks and graphics elements on its schedule items become that channel's own overlays, with their pictures copied in.
+                        @:Subtitle and script elements, and opacity expressions, aren't brought over.
+                    }
+                </p>
+            }
             <button class="btn btn-primary" type="button" disabled="@(_importing || _chosen.Count == 0)" @onclick="ImportAsync">
                 @(_importing ? "Importing…" : $"Import {_chosen.Count} channel{(_chosen.Count == 1 ? "" : "s")}")
             </button>
@@ -182,7 +216,7 @@ else
 
     private static readonly (ImportSource Source, string Name, string Blurb)[] Sources =
     [
-        (ImportSource.ErsatzTv, "ErsatzTV", "Its classic and block schedules, collections, filler presets and channel logos."),
+        (ImportSource.ErsatzTv, "ErsatzTV", "Its classic and block schedules, collections, filler presets, channel logos, and (optionally) watermarks and graphics elements."),
         (ImportSource.Tunarr, "Tunarr", "Its channels' programmes, time-slot and random-slot schedules, custom shows and filler lists.")
     ];
 
@@ -201,6 +235,13 @@ else
     private ImportedSchedule? _schedule;
     private ImportPlan? _plan;
     private readonly HashSet<string> _chosen = new(StringComparer.Ordinal);
+    private bool _keepGraphics = true;
+    private List<string> _graphicsNotes = [];
+
+    /// <summary>How many watermarks and graphics elements the chosen channels show between them.</summary>
+    private int ChosenGraphics(ImportPlan plan) => plan.Channels
+        .Where(channel => _chosen.Contains(channel.Source.SourceId))
+        .Sum(channel => channel.Source.Graphics.Count(graphic => graphic.Kind != ImportedGraphicKind.Unsupported));
 
     private string[] Extensions => _source == ImportSource.ErsatzTv ? [".sqlite3", ".sqlite", ".db"] : [".db"];
 
@@ -286,6 +327,7 @@ else
 
         _importing = true;
         _error = null;
+        _graphicsNotes = [];
         StateHasChanged();
         try
         {
@@ -293,7 +335,9 @@ else
 
             // Worked out again for just the chosen ones, so they take the lowest free numbers between them.
             ImportPlan plan = await Importer.PlanAsync(_schedule, _chosen);
-            int added = await Importer.ApplyAsync(plan, Nav.BaseUri);
+            ImportOutcome outcome = await Importer.ApplyAsync(plan, Nav.BaseUri, _keepGraphics && Importer.CanKeepGraphics);
+            int added = outcome.Channels;
+            _graphicsNotes = [.. outcome.Notes];
             bool saved = !wasDirty && added > 0 && Editor.Save();
             if (!wasDirty && added > 0 && !saved)
             {
@@ -303,7 +347,9 @@ else
 
             _done = added == 0
                 ? "Nothing was brought over."
-                : $"Brought over {added} channel{(added == 1 ? "" : "s")}{(saved ? "" : wasDirty ? "; save them from the bar below" : "")}. They're scheduled from the next rebuild.";
+                : $"Brought over {added} channel{(added == 1 ? "" : "s")}"
+                  + (outcome.Overlays > 0 ? $" with {outcome.Overlays} overlay{(outcome.Overlays == 1 ? "" : "s")}" : "")
+                  + $"{(saved ? "" : wasDirty ? "; save them from the bar below" : "")}. They're scheduled from the next rebuild.";
             _plan = null;
             _schedule = null;
         }
@@ -338,6 +384,11 @@ else
         if (config.Interstitials?.Filler is not null)
         {
             parts.Add("its own filler");
+        }
+
+        if (channel.Source.Graphics.Count(graphic => graphic.Kind != ImportedGraphicKind.Unsupported) is > 0 and var graphics)
+        {
+            parts.Add($"{graphics} watermark{(graphics == 1 ? "" : "s")} or graphic{(graphics == 1 ? "" : "s")}");
         }
 
         if (config.Number != channel.Source.Number && channel.Source.Number > 0)

@@ -48,7 +48,10 @@ public static class ErsatzTvImporter
         }
 
         var schedule = new ImportedSchedule { Source = ImportSource.ErsatzTv, From = file };
-        var reader = new Reader(db, Path.GetDirectoryName(Path.GetFullPath(file)) ?? ".");
+        string folder = Path.GetDirectoryName(Path.GetFullPath(file)) ?? ".";
+        var reader = new Reader(db, folder);
+        var graphics = new ErsatzTvGraphics.Reader(db, folder);
+        bool graphicsFailed = false;
         foreach (Dictionary<string, object?> row in db.Rows(
                      $"SELECT c.Id, c.Name, c.Number, {db.Select("Channel", "c", "Group")} AS ChannelGroup, {db.Select("Channel", "c", "FallbackFillerId")} AS FallbackFillerId FROM Channel c"))
         {
@@ -68,7 +71,35 @@ public static class ErsatzTvImporter
             }
 
             reader.ReadPlayout(channel, id);
+
+            // Its watermarks and graphics elements, kept as overlays only when asked for; a schema they can't be read
+            // from doesn't stop the channels coming over.
+            if (!graphicsFailed)
+            {
+                try
+                {
+                    graphics.ForChannel(channel, id);
+                }
+                catch (Microsoft.Data.Sqlite.SqliteException ex)
+                {
+                    graphicsFailed = true;
+                    schedule.Warnings.Add($"Its watermarks and graphics elements couldn't be read ({ex.Message}).");
+                }
+            }
+
             schedule.Channels.Add(channel);
+        }
+
+        if (!graphicsFailed)
+        {
+            try
+            {
+                schedule.Graphics.AddRange(graphics.All());
+            }
+            catch (Microsoft.Data.Sqlite.SqliteException ex)
+            {
+                schedule.Warnings.Add($"Its watermarks and graphics elements couldn't be read ({ex.Message}).");
+            }
         }
 
         List<ImportedChannel> ordered = [.. schedule.Channels.OrderBy(channel => channel.Number)];
@@ -124,7 +155,7 @@ public static class ErsatzTvImporter
     }
 
     /// <summary>Looks things up in the database as the channels need them, each table read once.</summary>
-    private sealed class Reader(SqliteSnapshot db, string folder)
+    internal sealed class Reader(SqliteSnapshot db, string folder)
     {
         private Dictionary<long, (string Title, string? JellyfinId, int? Year)>? _shows;
         private Dictionary<long, (long ShowId, int Number)>? _seasons;
@@ -402,7 +433,9 @@ public static class ErsatzTvImporter
         }
 
         /// <summary>The channel's logo: a web address as it is, else the cached file (ErsatzTV keeps a hash name under cache/artwork/logos).</summary>
-        public string? Logo(long channelId)
+        public string? Logo(long channelId) => LogoFile(db, folder, channelId);
+
+        public static string? LogoFile(SqliteSnapshot db, string folder, long channelId)
         {
             if (db.Column("Artwork", "ChannelId") is null)
             {

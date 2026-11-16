@@ -121,7 +121,16 @@
                                             ExportTitle="Save the selected overlay, with its pictures and videos, as a .zip to share"
                                             CanExport="@(_selected is not null && own.Overlays.Contains(_selected))"
                                             OnExport="ExportSelected" OnImport="ImportPackage" />
+                    <button class="btn" type="button" aria-pressed="@(_ersatzTv ? "true" : "false")" title="Bring in ErsatzTV's watermarks and graphics elements"
+                            @onclick="() => _ersatzTv = !_ersatzTv">
+                        <Icon Name="download" Size="15" />From ErsatzTV
+                    </button>
                 </div>
+
+                @if (_ersatzTv)
+                {
+                    <ErsatzTvOverlayImportPanel Channel="channel" OnImport="AddImported" OnClose="() => _ersatzTv = false" />
+                }
 
                 @if (own.Overlays.Count == 0)
                 {
@@ -364,6 +373,19 @@
         Commit();
         StateHasChanged();
         return $"Imported “{overlay.Name}”. {(shared.Length > 0 ? shared + " " : "")}Save to keep it.";
+    }
+
+    private bool _ersatzTv;
+
+    /// <summary>Overlays made from ErsatzTV's watermarks and graphics elements, added to the ones being edited.</summary>
+    private void AddImported(List<Overlay> overlays)
+    {
+        if (_section is { } section && overlays.Count > 0)
+        {
+            ErsatzTvOverlayImport.AddTo(section, overlays);
+            _selected = overlays[0];
+            Commit();
+        }
     }
 
     private void Duplicate(Overlay overlay)

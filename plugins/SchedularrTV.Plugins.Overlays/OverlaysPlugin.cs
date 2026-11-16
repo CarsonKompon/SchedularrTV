@@ -44,6 +44,9 @@ public sealed class OverlaysPlugin : IPlugin, IPluginEndpoints
         services.AddSingleton(provider => new OverlayPreviewVideos(Path.Combine(context.DataDirectory, "previews"),
             () => OverlayVideos.ResolveFfmpeg(context), provider.GetRequiredService<OverlayVideos>()));
 
+        // Keeps ErsatzTV's watermarks and graphics elements as overlays when its channels are imported.
+        services.AddSingleton<SchedularrTV.Service.Import.IImportedGraphicsHandler, OverlaysGraphicsImportHandler>();
+
         services.AddPlayoutProcessor<OverlayProcessor>();
         services.AddChannelEditorTab<OverlaysChannelTab>(context, "Overlays", order: 55, icon: "layers");
     }
