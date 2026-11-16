@@ -623,10 +623,10 @@ public static partial class ErsatzTvGraphics
 
                             if (SqliteSnapshot.Long(template, "DecoTemplateId") is { } decoTemplate && db.HasTable("DecoTemplateItem"))
                             {
-                                foreach (long deco in db.Rows("SELECT DecoId FROM DecoTemplateItem WHERE DecoTemplateId = $id", ("$id", decoTemplate))
+                                foreach (long timedDeco in db.Rows("SELECT DecoId FROM DecoTemplateItem WHERE DecoTemplateId = $id", ("$id", decoTemplate))
                                              .Select(row => SqliteSnapshot.Long(row, "DecoId")).OfType<long>())
                                 {
-                                    fromTimes |= ApplyDeco(deco, watermarks, elements, merge: true);
+                                    fromTimes |= ApplyDeco(timedDeco, watermarks, elements, merge: true);
                                 }
                             }
                         }
