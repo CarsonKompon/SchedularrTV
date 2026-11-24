@@ -201,6 +201,18 @@ public static class Work
         return process;
     }
 
+    /// <summary>Whether any scope is running or any tracked process is still alive: a cheap check, for samplers that slow down when nothing is.</summary>
+    public static bool IsBusy
+    {
+        get
+        {
+            lock (Gate)
+            {
+                return Running.Count > 0 || Processes.Count > 0;
+            }
+        }
+    }
+
     /// <summary>Everything running now, and what finished since <paramref name="since"/>, with the processes tied to them.</summary>
     public static WorkSnapshot Snapshot(DateTimeOffset since)
     {

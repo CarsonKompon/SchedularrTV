@@ -15,7 +15,8 @@
 
     [Parameter] public int Size { get; set; } = 32;
     private int DisplaySize => Math.Clamp(Size, 16, 320);
-    private const int CacheLimit = 500;
+    // Each entry is a data: URL held as a .NET string (two bytes a character), so a few hundred large ones add up.
+    private const int CacheLimit = 150;
 
     // Thumbnails keyed by path and last write time, so a replaced file gets a fresh preview.
     private static readonly ConcurrentDictionary<(string Path, DateTime Written, int Pixels), string?> Cache = new();
@@ -90,6 +91,13 @@
         surface.Canvas.Clear(SKColors.Transparent);
         surface.Canvas.DrawImage(image, SKRect.Create(width, height), new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear));
         using SKImage thumb = surface.Snapshot();
+        // WebP keeps transparency at a fraction of a lossless PNG's size, which is what the cache and the circuit hold.
+        using SKData? webp = thumb.Encode(SKEncodedImageFormat.Webp, 85);
+        if (webp is not null)
+        {
+            return "data:image/webp;base64," + Convert.ToBase64String(webp.AsSpan());
+        }
+
         using SKData png = thumb.Encode(SKEncodedImageFormat.Png, 100);
         return "data:image/png;base64," + Convert.ToBase64String(png.AsSpan());
     }

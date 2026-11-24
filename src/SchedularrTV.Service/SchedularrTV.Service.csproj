@@ -6,7 +6,20 @@
   <PropertyGroup>
     <RootNamespace>SchedularrTV.Service</RootNamespace>
     <UserSecretsId>schedularrtv-service</UserSecretsId>
+    <!--
+      Workstation GC on every platform. The Web SDK defaults to server GC, which keeps a heap per core and holds on to
+      memory after a build; this app is mostly idle between hourly rebuilds, so a small resident footprint matters more
+      than peak allocation throughput. Concurrent GC stays on so the web UI doesn't stall during a collection.
+      GCConserveMemory lets the GC compact the large-object heap when it's fragmented instead of growing it.
+    -->
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
   </PropertyGroup>
+
+  <ItemGroup>
+    <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="5" />
+    <RuntimeHostConfigurationOption Include="System.GC.RetainVM" Value="false" />
+  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\SchedularrTV.Core\SchedularrTV.Core.csproj" />

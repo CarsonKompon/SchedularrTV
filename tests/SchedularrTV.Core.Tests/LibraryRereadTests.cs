@@ -174,6 +174,24 @@ public class LibraryRereadTests
         Assert.Equal("Toronto Radar", Assert.Single(await browser.GetShowsAsync()).Name);
     }
 
+    [Fact]
+    public async Task A_library_nobody_has_browsed_for_a_while_is_dropped_rather_than_rebuilt()
+    {
+        var clock = new Clock();
+        var library = new SlowLibrary();
+        var browser = new LibraryBrowser(library, clock);
+        Assert.Equal("Toronto Weather", Assert.Single(await browser.GetShowsAsync()).Name);
+
+        library.ShowName = "Toronto Radar";
+        library.Release.SetResult();
+        clock.Now += TimeSpan.FromMinutes(20);
+        ((SchedularrTV.Plugins.IMediaLibraryNotifier)browser).LibraryChanged();
+
+        // Nothing rebuilt in the background; the next page to ask gets a fresh read.
+        Assert.False(browser.Updating);
+        Assert.Equal("Toronto Radar", Assert.Single(await browser.GetShowsAsync().WaitAsync(Wait)).Name);
+    }
+
     private static async Task WaitUntil(Func<bool> condition)
     {
         using var timeout = new CancellationTokenSource(Wait);

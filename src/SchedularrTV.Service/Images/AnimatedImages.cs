@@ -78,9 +78,51 @@ public static class AnimatedImages
     /// <summary>How many files' frames are kept at once.</summary>
     private const int Kept = 12;
 
+    /// <summary>
+    /// A file's frames go once nothing has drawn from it for this long. Decoded frames are whole RGBA pictures (a
+    /// 1080p GIF of a few hundred frames is gigabytes), far too much to hold for a promo that last rendered an hour ago.
+    /// </summary>
+    private static readonly TimeSpan KeptUnused = TimeSpan.FromMinutes(3);
+
     private static readonly ConcurrentDictionary<string, bool> Probed = new(StringComparer.Ordinal);
-    private static readonly ConcurrentDictionary<string, Lazy<AnimatedImage?>> Decoded = new(StringComparer.Ordinal);
+    private static readonly ConcurrentDictionary<string, Entry> Decoded = new(StringComparer.Ordinal);
     private static readonly ConcurrentQueue<string> Order = new();
+    private static readonly Timer Sweeper = new(_ => Sweep(), null, Timeout.Infinite, Timeout.Infinite);
+    private static int _sweeping;
+
+    private sealed class Entry(Lazy<AnimatedImage?> image)
+    {
+        public Lazy<AnimatedImage?> Image { get; } = image;
+
+        public long LastUsed = Environment.TickCount64;
+    }
+
+    /// <summary>Drops frames nothing has drawn from lately; the sweep stops itself once nothing's left to watch.</summary>
+    private static void Sweep()
+    {
+        long cutoff = Environment.TickCount64 - (long)KeptUnused.TotalMilliseconds;
+        foreach ((string key, Entry entry) in Decoded)
+        {
+            if (Volatile.Read(ref entry.LastUsed) < cutoff)
+            {
+                // Freed once anything still drawing a frame lets go of it.
+                Decoded.TryRemove(new KeyValuePair<string, Entry>(key, entry));
+            }
+        }
+
+        if (Decoded.IsEmpty)
+        {
+            Sweeper.Change(Timeout.Infinite, Timeout.Infinite);
+            Order.Clear();
+            Volatile.Write(ref _sweeping, 0);
+
+            // A file loaded just as the sweep stopped: start it again.
+            if (!Decoded.IsEmpty && Interlocked.Exchange(ref _sweeping, 1) == 0)
+            {
+                Sweeper.Change(TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
+            }
+        }
+    }
 
     /// <summary>Whether the file is a picture with more than one frame. False for anything else, or a file that isn't there.</summary>
     public static bool IsAnimated(string? path)
@@ -116,11 +158,16 @@ public static class AnimatedImages
         }
 
         string key = Key(path!);
-        Lazy<AnimatedImage?> entry = Decoded.GetOrAdd(key, _ =>
+        Entry entry = Decoded.GetOrAdd(key, _ =>
         {
             Order.Enqueue(key);
-            return new Lazy<AnimatedImage?>(() => Decode(path!), LazyThreadSafetyMode.ExecutionAndPublication);
+            return new Entry(new Lazy<AnimatedImage?>(() => Decode(path!), LazyThreadSafetyMode.ExecutionAndPublication));
         });
+        Volatile.Write(ref entry.LastUsed, Environment.TickCount64);
+        if (Interlocked.Exchange(ref _sweeping, 1) == 0)
+        {
+            Sweeper.Change(TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
+        }
 
         // Older files' frames go (they're freed once nothing still drawing holds them).
         while (Decoded.Count > Kept && Order.TryDequeue(out string? oldest))
@@ -136,7 +183,7 @@ public static class AnimatedImages
             }
         }
 
-        return entry.Value;
+        return entry.Image.Value;
     }
 
     /// <summary>

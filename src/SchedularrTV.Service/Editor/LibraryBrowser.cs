@@ -137,8 +137,12 @@ public sealed class LibraryBrowser(IMediaLibrary library, TimeProvider timeProvi
     /// </summary>
     public bool Updating => Volatile.Read(ref _updating) == 1;
 
+    /// <summary>How long the view is kept after the last page read it, before a library change drops it instead of rebuilding.</summary>
+    private static readonly TimeSpan ReleaseWhenUnread = TimeSpan.FromMinutes(15);
+
     private int _updating;
     private int _rebuildRunning;
+    private long _lastReadTicks;
     private long _generation;
     private long _retryAtTicks;
 
@@ -149,7 +153,7 @@ public sealed class LibraryBrowser(IMediaLibrary library, TimeProvider timeProvi
     public void Invalidate()
     {
         Interlocked.Increment(ref _generation);
-        if (_view is null)
+        if (_view is null || ReleaseIfUnread())
         {
             // Nothing read yet: the first read (or WarmUp) picks it up.
             Changed?.Invoke();
@@ -167,6 +171,13 @@ public sealed class LibraryBrowser(IMediaLibrary library, TimeProvider timeProvi
     public void LibraryChanged()
     {
         Interlocked.Increment(ref _generation);
+        if (_view is null || ReleaseIfUnread())
+        {
+            // Nobody's browsing: the next read builds a fresh view, so there's nothing to rebuild (or hold) now.
+            Changed?.Invoke();
+            return;
+        }
+
         // A moment for the saves of one edit to land together.
         RebuildInBackground(TimeSpan.FromMilliseconds(300), announce: true);
     }
@@ -229,6 +240,23 @@ public sealed class LibraryBrowser(IMediaLibrary library, TimeProvider timeProvi
         });
     }
 
+    /// <summary>
+    /// Drops the view when no page has read it for <see cref="ReleaseWhenUnread"/>, so an idle server doesn't keep a
+    /// second, grouped copy of the library around (and rebuild it on every re-read). True when it was dropped.
+    /// The next read builds it again from the library already in memory, which takes moments rather than minutes.
+    /// </summary>
+    private bool ReleaseIfUnread()
+    {
+        if (Volatile.Read(ref _rebuildRunning) == 1 || Warming
+            || timeProvider.GetUtcNow().UtcTicks - Interlocked.Read(ref _lastReadTicks) < ReleaseWhenUnread.Ticks)
+        {
+            return false;
+        }
+
+        _view = null;
+        return true;
+    }
+
     /// <summary>Whether a view was built before the latest change, or long enough ago to read again.</summary>
     private bool IsStale(View view) =>
         view.Generation != Interlocked.Read(ref _generation) || timeProvider.GetUtcNow() - view.BuiltAt >= CacheDuration;
@@ -238,6 +266,7 @@ public sealed class LibraryBrowser(IMediaLibrary library, TimeProvider timeProvi
     /// </summary>
     private async ValueTask<View> ViewAsync(CancellationToken cancellationToken)
     {
+        Interlocked.Exchange(ref _lastReadTicks, timeProvider.GetUtcNow().UtcTicks);
         if (_view is not { } view)
         {
             return await BuildAsync(cancellationToken).ConfigureAwait(false);

@@ -210,7 +210,18 @@ public static class SchedulerHost
         builder.Services.AddHostedService(sp => sp.GetRequiredService<SchedularrTV.Service.Stats.ViewingRecorder>());
         builder.Services.AddHttpClient(SchedularrTV.Service.Stats.AudienceReader.ClientName, http => http.Timeout = TimeSpan.FromSeconds(10));
 
-        builder.Services.AddRazorComponents().AddInteractiveServerComponents();
+        builder.Services.AddRazorComponents().AddInteractiveServerComponents(circuits =>
+        {
+            // A closed tab's circuit (its components, their state and any preview images) is kept this long for the
+            // tab to reconnect. The default 3 minutes and 100 circuits is sized for public sites, not a one-user tool.
+            circuits.DisconnectedCircuitRetentionPeriod = TimeSpan.FromMinutes(1);
+            circuits.DisconnectedCircuitMaxRetained = 10;
+        });
+        builder.Services.AddSingleton<OpenCircuits>();
+        builder.Services.AddSingleton<Microsoft.AspNetCore.Components.Server.Circuits.CircuitHandler>(sp => sp.GetRequiredService<OpenCircuits>());
+
+        // Gives memory back to the system after a build or a burst of editing, once nobody's using the app.
+        builder.Services.AddHostedService<IdleMemoryTrimmer>();
         // Singleton, not scoped: a scoped editor is per-circuit, so refreshing the browser would
         // silently throw away unsaved edits. This is a single-user localhost tool, so one shared
         // working copy across tabs is what the user expects.

@@ -128,6 +128,15 @@ public sealed class ResourceMonitor(
     public static readonly TimeSpan Interval = TimeSpan.FromSeconds(5);
     public static readonly TimeSpan HistoryLength = TimeSpan.FromMinutes(15);
 
+    /// <summary>
+    /// How often to sample when nobody's looking and no work is running: walking the process table and starting
+    /// nvidia-smi every 5 seconds around the clock costs more than an idle server should.
+    /// </summary>
+    public static readonly TimeSpan IdleInterval = TimeSpan.FromSeconds(60);
+
+    /// <summary>How long after the last read (the API, a settings panel) sampling stays at full speed.</summary>
+    private static readonly TimeSpan ReadKeepsAwake = TimeSpan.FromMinutes(2);
+
     private const int RecentWorkKept = 300;
 
     // Kept in a field rather than captured, as it also goes to the GPU reader (CS9124 otherwise).
@@ -145,15 +154,39 @@ public sealed class ResourceMonitor(
     private double? _idleMemory;
     private DateTimeOffset? _lastWorkCheck;
     private DateTimeOffset? _lastSampleAt;
+    private TimeSpan _currentInterval = Interval;
+    private IReadOnlyList<GpuUsage> _lastGpus = [];
+    private long _lastReadTicks = DateTimeOffset.UtcNow.UtcTicks;
+    private Action? _sampled;
+    private volatile TaskCompletionSource _wake = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    /// <summary>Raised after each sample, for an open Performance page.</summary>
-    public event Action? Sampled;
+    /// <summary>Raised after each sample, for an open Performance page. Subscribing wakes the sampler up to full speed.</summary>
+    public event Action? Sampled
+    {
+        add
+        {
+            lock (_gate)
+            {
+                _sampled += value;
+            }
+
+            Wake();
+        }
+        remove
+        {
+            lock (_gate)
+            {
+                _sampled -= value;
+            }
+        }
+    }
 
     /// <summary>The newest sample; null until the first is taken.</summary>
     public ResourceSample? Latest
     {
         get
         {
+            NoteRead();
             lock (_gate)
             {
                 return _history.Count > 0 ? _history.Last() : null;
@@ -166,12 +199,31 @@ public sealed class ResourceMonitor(
     {
         get
         {
+            NoteRead();
             lock (_gate)
             {
                 return [.. _history];
             }
         }
     }
+
+    /// <summary>Whether someone's looking (a Performance page open, a recent API read) or work is running, so samples come every <see cref="Interval"/>.</summary>
+    private bool Watched =>
+        _sampled is not null
+        || Work.IsBusy
+        || DateTimeOffset.UtcNow.UtcTicks - Interlocked.Read(ref _lastReadTicks) < ReadKeepsAwake.Ticks;
+
+    private void NoteRead()
+    {
+        bool wasIdle = _currentInterval > Interval;
+        Interlocked.Exchange(ref _lastReadTicks, DateTimeOffset.UtcNow.UtcTicks);
+        if (wasIdle)
+        {
+            Wake();
+        }
+    }
+
+    private void Wake() => _wake.TrySetResult();
 
     /// <summary>The work that's run in the last <see cref="HistoryLength"/>, newest first.</summary>
     public IReadOnlyList<WorkUsage> RecentWork
@@ -192,9 +244,10 @@ public sealed class ResourceMonitor(
     {
         while (!stoppingToken.IsCancellationRequested)
         {
+            bool watched = Watched;
             try
             {
-                ResourceSample sample = await SampleAsync(stoppingToken).ConfigureAwait(false);
+                ResourceSample sample = await SampleAsync(watched, stoppingToken).ConfigureAwait(false);
                 lock (_gate)
                 {
                     _history.Enqueue(sample);
@@ -204,16 +257,33 @@ public sealed class ResourceMonitor(
                     }
                 }
 
-                Sampled?.Invoke();
+                _sampled?.Invoke();
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 _logger.LogDebug(ex, "Couldn't measure resource use this time.");
             }
 
+            // A fresh wake signal before re-checking, so a page opening in between isn't missed.
+            TaskCompletionSource wake = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            _wake = wake;
+            _currentInterval = Watched ? Interval : IdleInterval;
             try
             {
-                await Task.Delay(Interval, clock, stoppingToken).ConfigureAwait(false);
+                Task delay = Task.Delay(_currentInterval, clock, stoppingToken);
+                if (_currentInterval > Interval)
+                {
+                    // Idle: a Performance page opening (or work starting, checked each Interval) cuts the wait short.
+                    using CancellationTokenSource poll = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+                    Task busy = WaitForWorkAsync(poll.Token);
+                    await Task.WhenAny(delay, wake.Task, busy).ConfigureAwait(false);
+                    await poll.CancelAsync().ConfigureAwait(false);
+                    stoppingToken.ThrowIfCancellationRequested();
+                }
+                else
+                {
+                    await delay.ConfigureAwait(false);
+                }
             }
             catch (OperationCanceledException)
             {
@@ -222,7 +292,23 @@ public sealed class ResourceMonitor(
         }
     }
 
-    private async Task<ResourceSample> SampleAsync(CancellationToken cancellationToken)
+    /// <summary>Completes once work starts running (checked every <see cref="Interval"/>), so its cost is measured from the start.</summary>
+    private async Task WaitForWorkAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            while (!Work.IsBusy)
+            {
+                await Task.Delay(Interval, clock, cancellationToken).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // The idle wait ended some other way (or the app is stopping); the caller checks its own token.
+        }
+    }
+
+    private async Task<ResourceSample> SampleAsync(bool watched, CancellationToken cancellationToken)
     {
         DateTimeOffset now = clock.GetUtcNow();
         int cores = Math.Max(1, Environment.ProcessorCount);
@@ -294,7 +380,7 @@ public sealed class ResourceMonitor(
                 .Where(entry => entry.Pid != self && !ersatzPids.Contains(entry.Pid))];
 
             // The work each helper was started for: its own, or the nearest process above it that has one.
-            WorkSnapshot work = Work.Snapshot(_lastWorkCheck ?? tableAt - Interval);
+            WorkSnapshot work = Work.Snapshot(_lastWorkCheck ?? tableAt - _currentInterval);
             _lastWorkCheck = tableAt;
             Dictionary<long, WorkInfo> workById = work.Items.ToDictionary(item => item.Id);
             Dictionary<int, WorkInfo?> owners = [];
@@ -350,7 +436,9 @@ public sealed class ResourceMonitor(
             IReadOnlyList<SourceUsage> sources = Attribute(setupGroup, ersatzGroup, helperGroup, self, work, OwnerOf, now);
 
             (long? used, long? total) = SystemUsage.Memory();
-            IReadOnlyList<GpuUsage> gpus = await _gpu.ReadAsync(now, cancellationToken).ConfigureAwait(false);
+            // nvidia-smi is a process start each time; only worth it while someone's looking or work is running.
+            IReadOnlyList<GpuUsage> gpus = watched ? await _gpu.ReadAsync(now, cancellationToken).ConfigureAwait(false) : _lastGpus;
+            _lastGpus = gpus;
 
             return new ResourceSample(now, cores, _system.CpuPercent(), used, total, [setupGroup, ersatzGroup, helperGroup], gpus,
                 ersatz.Count(entry => entry.Name == "ffmpeg"), sources);
@@ -370,7 +458,7 @@ public sealed class ResourceMonitor(
     private List<SourceUsage> Attribute(UsageGroup setup, UsageGroup ersatz, UsageGroup helpers, int self, WorkSnapshot work,
         Func<int, WorkInfo?> ownerOf, DateTimeOffset now)
     {
-        double seconds = _lastSampleAt is { } last && now > last ? Math.Min((now - last).TotalSeconds, Interval.TotalSeconds * 3) : Interval.TotalSeconds;
+        double seconds = _lastSampleAt is { } last && now > last ? Math.Min((now - last).TotalSeconds, IdleInterval.TotalSeconds * 2) : Interval.TotalSeconds;
         _lastSampleAt = now;
 
         Dictionary<string, SourceTally> sources = [];
