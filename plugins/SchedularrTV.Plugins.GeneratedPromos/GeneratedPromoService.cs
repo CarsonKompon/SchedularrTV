@@ -851,6 +851,7 @@ public sealed partial class GeneratedPromoService(
 
         using Process process = Process.Start(info) ?? throw new InvalidOperationException("ffmpeg could not be started.");
         Work.Track(process, "Generated Promos", "Listening for a mic whine");
+        BackgroundProcess.Lower(process);
         Task<string> error = process.StandardError.ReadToEndAsync(cancellationToken);
         using MemoryStream raw = new();
         try
@@ -938,6 +939,7 @@ public sealed partial class GeneratedPromoService(
 
         using Process process = Process.Start(info) ?? throw new InvalidOperationException("ffmpeg could not be started.");
         Work.Track(process, "Generated Promos", "Measuring a take's level");
+        BackgroundProcess.Lower(process);
         Task<string> output = process.StandardError.ReadToEndAsync(cancellationToken);
         try
         {
@@ -1052,6 +1054,7 @@ public sealed partial class GeneratedPromoService(
         {
             using Process process = Process.Start(info) ?? throw new InvalidOperationException("ffmpeg could not be started.");
             Work.Track(process, "Generated Promos", "Putting the voice-over together");
+            BackgroundProcess.Lower(process);
             Task<string> error = process.StandardError.ReadToEndAsync(cancellationToken);
             try
             {

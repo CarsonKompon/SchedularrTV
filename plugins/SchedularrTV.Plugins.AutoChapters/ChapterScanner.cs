@@ -37,6 +37,14 @@ public sealed class ChapterScanner(
 
     public bool ScanningLibrary { get; private set; }
 
+    /// <summary>
+    /// Waiting because someone is watching a channel this work isn't for; it resumes once they stop (or for their
+    /// channel's programmes straight away).
+    /// </summary>
+    public bool PausedForViewers { get; private set; }
+
+    private static readonly TimeSpan PauseRecheck = TimeSpan.FromSeconds(30);
+
     public (int Soon, int Later) Queued
     {
         get
@@ -200,18 +208,37 @@ public sealed class ChapterScanner(
 
             // Asked as each one's picked, so tuning in moves a channel's programmes up straight away.
             IChannelViewers? viewers = services.GetService<IChannelViewers>();
-            ScanRequest? next;
+
+            // While someone is tuned in, only work for the channels they're watching goes ahead; the rest (programmes
+            // for other channels, the library backlog) waits, so ErsatzTV's live encodes have the processor to themselves.
+            bool yieldToViewers = viewers?.TunedIn() is { Count: > 0 };
+            ScanRequest? next = null;
+            bool waiting;
             lock (_gate)
             {
                 if (_soon.Count > 0)
                 {
                     Dictionary<int, bool> watched = [];
                     bool IsWatched(int number) => watched.TryGetValue(number, out bool known) ? known : watched[number] = viewers!.IsWatched(number) == true;
-                    int pick = viewers is null ? -1 : _soon.FindIndex(waiting => waiting.Channels.Any(IsWatched));
-                    next = _soon[pick < 0 ? 0 : pick];
-                    _soon.RemoveAt(pick < 0 ? 0 : pick);
+                    int pick = viewers is null ? -1 : _soon.FindIndex(request => request.Channels.Any(IsWatched));
+                    if (pick < 0 && yieldToViewers)
+                    {
+                        // Programmes queued without a channel can't be told apart, so they aren't held back.
+                        pick = _soon.FindIndex(request => request.Channels.Count == 0);
+                    }
+                    else if (pick < 0)
+                    {
+                        pick = 0;
+                    }
+
+                    if (pick >= 0)
+                    {
+                        next = _soon[pick];
+                        _soon.RemoveAt(pick);
+                    }
                 }
-                else
+
+                if (next is null && !yieldToViewers)
                 {
                     _later.TryDequeue(out next);
                 }
@@ -220,10 +247,32 @@ public sealed class ChapterScanner(
                 {
                     _working.Add(next.Title);
                 }
+
+                waiting = next is null && yieldToViewers && (_soon.Count > 0 || _later.Count > 0);
+            }
+
+            if (PausedForViewers != waiting)
+            {
+                PausedForViewers = waiting;
+                Changed?.Invoke();
             }
 
             if (next is null)
             {
+                if (waiting)
+                {
+                    // Put the turn back and look again shortly; the viewer may have gone by then.
+                    _work.Release();
+                    try
+                    {
+                        await Task.Delay(PauseRecheck, stoppingToken).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        return;
+                    }
+                }
+
                 continue;
             }
 

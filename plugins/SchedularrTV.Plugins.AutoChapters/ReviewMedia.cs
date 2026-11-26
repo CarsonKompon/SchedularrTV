@@ -221,6 +221,8 @@ internal static class Ffmpeg
             Work.Track(process, "Auto Chapters", action);
         }
 
+        BackgroundProcess.Lower(process);
+
         List<string> lines = [];
         Task errors = Task.Run(async () =>
         {

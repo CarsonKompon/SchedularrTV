@@ -10,7 +10,7 @@
 4. Open **Auto chapters** to inspect queued files and detected boundaries.
 5. Review upcoming break coverage before increasing analysis scope.
 
-Files airing within the next two days are queued first, with watched channels prioritized. Existing chapters take precedence over detected markers.
+Files airing within the next two days are queued first, with watched channels prioritized. While someone is tuned in, only programmes for the channels being watched are analysed; the library backlog and other channels' programmes wait until they stop (channels kept on 24/7 don't count). Existing chapters take precedence over detected markers.
 
 ## Manage analysis
 

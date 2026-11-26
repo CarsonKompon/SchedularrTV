@@ -229,6 +229,7 @@ public class MediaTrackProbe(IOptions<ErsatzTvOptions> options, ILogger<MediaTra
             }
 
             SchedularrTV.Plugins.Performance.Work.Track(process, "ErsatzTV", "Reading audio and subtitle tracks");
+            SchedularrTV.Plugins.Performance.BackgroundProcess.Lower(process);
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(Timeout);
 

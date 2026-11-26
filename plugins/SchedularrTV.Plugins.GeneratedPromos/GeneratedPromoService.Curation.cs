@@ -327,6 +327,7 @@ public sealed partial class GeneratedPromoService
         {
             using Process process = Process.Start(info) ?? throw new InvalidOperationException("ffmpeg could not be started.");
             Work.Track(process, "Generated Promos", "Mixing curated voice-over");
+            BackgroundProcess.Lower(process);
             Task<string> error = process.StandardError.ReadToEndAsync(cancellationToken);
             try
             {

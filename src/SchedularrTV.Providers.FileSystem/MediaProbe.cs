@@ -194,6 +194,7 @@ internal sealed class MediaProbe(FileSystemLibraryOptions options, ILogger logge
             }
 
             SchedularrTV.Plugins.Performance.Work.Track(process, "Media library", "Probing media files");
+            SchedularrTV.Plugins.Performance.BackgroundProcess.Lower(process);
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(options.ProbeTimeout);
 
@@ -251,6 +252,7 @@ internal sealed class MediaProbe(FileSystemLibraryOptions options, ILogger logge
             }
 
             SchedularrTV.Plugins.Performance.Work.Track(process, "Media library", "Probing media files");
+            SchedularrTV.Plugins.Performance.BackgroundProcess.Lower(process);
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(options.ProbeTimeout);
 

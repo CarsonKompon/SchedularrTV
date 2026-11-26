@@ -123,7 +123,7 @@ public static class ExternalPromoGenerator
     {
         try
         {
-            return Work.Track(Process.Start(info), "Generated Promos", "Running promo generator")
+            return BackgroundProcess.Lower(Work.Track(Process.Start(info), "Generated Promos", "Running promo generator"))
                 ?? throw new InvalidOperationException($"'{info.FileName}' could not be started.");
         }
         catch (System.ComponentModel.Win32Exception ex)

@@ -1362,6 +1362,7 @@ public sealed class SqueezeRenderer(CreditSqueezeSettings settings, IServiceProv
 
         using Process process = Process.Start(start) ?? throw new InvalidOperationException($"Couldn't start ffmpeg ({program}).");
         SchedularrTV.Plugins.Performance.Work.Track(process, "Credit Squeeze", "Rendering credits");
+        SchedularrTV.Plugins.Performance.BackgroundProcess.Lower(process);
         Task<string> errors = process.StandardError.ReadToEndAsync(cancellationToken);
         Task<string> output = process.StandardOutput.ReadToEndAsync(cancellationToken);
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);

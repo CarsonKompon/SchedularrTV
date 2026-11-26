@@ -624,6 +624,7 @@ internal static class CreditsOcrTools
             throw new InvalidOperationException($"Couldn't start '{executable}'. Check that this tool is installed and its path is correct in the Credit squeeze plugin settings.", ex);
         }
         Work.Track(process, "Credit Squeeze", "Credits OCR");
+        BackgroundProcess.Lower(process);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         stop.CancelAfter(timeout);
         Task<string> output = process.StandardOutput.ReadToEndAsync();

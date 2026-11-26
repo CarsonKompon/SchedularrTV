@@ -152,4 +152,14 @@ Open **Performance** to see where CPU and memory go, sampled every five seconds 
 
 Programs a plugin starts are measured exactly. Work done inside SchedularrTV itself (Whisper, the built-in AI writer, drawing promo frames) can't be measured on its own, so it's estimated as the app's CPU above its usual idle level, shared between the jobs running at the time.
 
+### Channels on air come first
+
+Background work never competes on equal terms with the channels being watched:
+
+- Programs started for work made ahead of time (promo and credit-squeeze renders, Auto Chapters, credits OCR, overlay animations, voice-overs, library and track probing) run **below normal priority**, so the operating system hands the processor to ErsatzTV's live encodes whenever both want it.
+- Rendered clips default to **half the processor's threads** (at least two) and the **veryfast** preset. Set **App settings › Video encoding › Rendered clips** to change either.
+- While someone is tuned in, **Auto Chapters** analyses only programmes for the channels being watched; the library backlog and other channels' programmes wait until they stop. Channels kept on 24/7 don't count, since they never stop.
+
+The **24/7** advice on the Performance page names the always-on channels and estimates what they cost between them around the clock.
+
 **`GET /api/performance`** exposes the same current measurements (each sample's **`sources`**), the **`recentWork`** list, and advice. See [Troubleshooting](troubleshooting.md#reduce-cpu-usage) for encoding adjustments.

@@ -165,7 +165,10 @@
 }
 
 <h3 style="margin:18px 0 6px;">Rendered clips</h3>
-<p class="hint">Generated promos and credit squeezes, made ahead of time in the background. A slower preset makes smaller files at the same quality.</p>
+<p class="hint">
+    Generated promos and credit squeezes, made ahead of time in the background at low priority, so the channels on air
+    always come first. A slower preset makes smaller files at the same quality but holds the processor for longer.
+</p>
 <div class="grid grid-3">
     <label class="field">
         <span>Encoder</span>
@@ -180,7 +183,7 @@
     <label class="field">
         <span>x264 speed preset</span>
         <select value="@Form.PerformanceValue(RenderPresetKey)" @onchange="e => Edit(RenderPresetKey, e.Value?.ToString())">
-            <option value="">Default (@(HardwareProfile.IsLowPower ? "superfast" : "medium for promos, veryfast for squeezes"))</option>
+            <option value="">Default (@(HardwareProfile.IsLowPower ? "superfast" : "veryfast"))</option>
             @foreach (string preset in X264Presets.All)
             {
                 <option value="@preset">@preset</option>
@@ -267,18 +270,20 @@
     private string? DetectedGpu =>
         Services.GetService<SchedularrTV.Service.Performance.ResourceMonitor>()?.Latest?.Gpus.FirstOrDefault()?.Name;
 
-    private static string RenderThreadsPlaceholder => HardwareProfile.IsLowPower ? "2" : "All of them";
+    private static string RenderThreadsPlaceholder => HardwareProfile.IsLowPower
+        ? "2"
+        : $"{RenderEncodingSettings.StandardThreads} (half of them)";
 
     private static LiveEncodingSettings LiveDefaults => LiveEncodingSettings.Defaults;
 
-    private static RenderEncodingSettings RenderingDefaults => RenderEncodingSettings.Defaults("medium");
+    private static RenderEncodingSettings RenderingDefaults => RenderEncodingSettings.Defaults("veryfast");
 
     // The settings as they'd be with what's typed here (blank fields take this computer's defaults).
     private string? Typed(string key) => Form.PerformanceValue(key) is { Length: > 0 } value ? value : null;
 
     private LiveEncodingSettings Live => LiveEncodingSettings.From(Typed);
 
-    private RenderEncodingSettings Rendering => RenderEncodingSettings.From(Typed, "medium");
+    private RenderEncodingSettings Rendering => RenderEncodingSettings.From(Typed, "veryfast");
 
     private static IEnumerable<string?> GeneralAdvice =>
     [

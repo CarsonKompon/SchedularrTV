@@ -180,6 +180,7 @@ public sealed class PromoTranscripts(
 
         using Process process = Process.Start(info) ?? throw new InvalidOperationException("ffmpeg could not be started.");
         Work.Track(process, "Generated Promos", "Extracting episode sound");
+        BackgroundProcess.Lower(process);
         Task<string> error = process.StandardError.ReadToEndAsync();
         await process.WaitForExitAsync().ConfigureAwait(false);
         if (process.ExitCode != 0 || !File.Exists(wave) || new FileInfo(wave).Length < 1024)

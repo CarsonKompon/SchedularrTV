@@ -290,6 +290,7 @@ public sealed class PromoVideoCleanupService(IOptions<GeneratedPromoOptions> opt
     {
         using var process = Process.Start(Info(executable, arguments)) ?? throw new IOException($"Could not start {executable}.");
         Work.Track(process, "Generated Promos", "Video cleanup engine");
+        BackgroundProcess.Lower(process);
         using var registration = token.Register(() => Kill(process));
         Task<string> errors = process.StandardError.ReadToEndAsync(token);
         var text = new StringBuilder();

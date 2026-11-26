@@ -56,6 +56,45 @@ public sealed class ErsatzTvViewerMonitor(
         }
     }
 
+    public IReadOnlyCollection<int>? TunedIn()
+    {
+        if (OutputFolder() is not { } folder)
+        {
+            return null;
+        }
+
+        List<int> tuned = [];
+        try
+        {
+            if (!Directory.Exists(folder))
+            {
+                return tuned;
+            }
+
+            DateTimeOffset now = clock.GetUtcNow();
+            foreach (string channel in Directory.EnumerateDirectories(folder))
+            {
+                if (!int.TryParse(Path.GetFileName(channel), NumberStyles.None, CultureInfo.InvariantCulture, out int number)
+                    || alwaysOn?.IsAlwaysOn(number) == true)
+                {
+                    continue;
+                }
+
+                string heartbeat = Path.Combine(channel, HeartbeatFileName);
+                if (File.Exists(heartbeat) && now - File.GetLastWriteTimeUtc(heartbeat) < HeartbeatTimeout)
+                {
+                    tuned.Add(number);
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+
+        return tuned;
+    }
+
     /// <summary>The HLS output folder named in lineup.json, which Next resolves against its working directory (the config root).</summary>
     private string? OutputFolder()
     {

@@ -200,12 +200,19 @@ public sealed record RenderEncodingSettings
     public int HardwareBitrateKbps { get; init; } = 8000;
 
     /// <summary>
-    /// The defaults for this computer: <paramref name="standardPreset"/> (each renderer's own, <c>medium</c> for promos
-    /// and <c>veryfast</c> for credit squeezes), or on a Raspberry Pi <c>superfast</c> with two threads.
+    /// The defaults for this computer: <paramref name="standardPreset"/> (each renderer's own, <c>veryfast</c> for both
+    /// promos and credit squeezes) on half the processor's threads, or on a Raspberry Pi <c>superfast</c> with two threads.
     /// </summary>
     public static RenderEncodingSettings Defaults(string standardPreset) => HardwareProfile.IsLowPower
         ? new RenderEncodingSettings { Video = new VideoEncoderChoice { Preset = "superfast", Threads = 2 }, HardwareBitrateKbps = 6000 }
-        : new RenderEncodingSettings { Video = new VideoEncoderChoice { Preset = standardPreset } };
+        : new RenderEncodingSettings { Video = new VideoEncoderChoice { Preset = standardPreset, Threads = StandardThreads } };
+
+    /// <summary>
+    /// Threads a background render gets on a standard computer: half of them (at least two, at most the 16 the setting
+    /// allows). These clips are made ahead of time, so taking longer costs nothing, while an x264 encode on every thread
+    /// leaves ErsatzTV's live encodes waiting their turn and the channels on air stutter.
+    /// </summary>
+    public static int StandardThreads => Math.Clamp(Environment.ProcessorCount / 2, 2, 16);
 
     /// <summary>The settings in use now (see <see cref="PlatformSettings"/>).</summary>
     public static RenderEncodingSettings Current(string standardPreset) => From(PlatformSettings.Read, standardPreset);

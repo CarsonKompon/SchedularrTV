@@ -53,8 +53,12 @@ public sealed class PromoRenderer(string ffmpegPath = "ffmpeg")
 
     private static RenderEncodingSettings CurrentSettings => RenderEncodingSettings.Current(StandardPreset);
 
-    /// <summary>The standard preset: measured on 1080p cartoon footage, about a quarter smaller than veryfast/crf 20 at equal SSIM.</summary>
-    public const string StandardPreset = "medium";
+    /// <summary>
+    /// The standard preset. medium/crf 22 measured about a quarter smaller than veryfast/crf 20 at equal SSIM on 1080p
+    /// cartoon footage, but took several times the processor and could hold every core for minutes while channels were
+    /// on air; promos are short, so the bigger file is the better trade.
+    /// </summary>
+    public const string StandardPreset = "veryfast";
 
     public async Task<PromoRenderResult> RenderAsync(PromoComposition composition, string outputPath, CancellationToken cancellationToken = default)
     {
@@ -118,6 +122,7 @@ public sealed class PromoRenderer(string ffmpegPath = "ffmpeg")
         }.WithArguments(Arguments(composition, outputPath, videoBackground, mixedAudio, encoding, hardwareBitrateKbps)))
             ?? throw new InvalidOperationException("ffmpeg could not be started.");
         Work.Track(ffmpeg, "Generated Promos", "Encoding promo");
+        BackgroundProcess.Lower(ffmpeg);
 
         // The frames are drawn here, in the app, while ffmpeg encodes them: named on their own so that drawing's CPU is
         // put down to the promo rather than to the app.
@@ -558,10 +563,12 @@ public sealed class PromoRenderer(string ffmpegPath = "ffmpeg")
             "-map", "[v]", "-map", "[a]", "-t", duration, "-r", fps
         ]);
 
-        // Software: quality-based (crf 22, tuned for animation). Hardware encoders have no quality setting, so they get
+        // Software: quality-based, tuned for animation. The fast presets get crf 20, which matches medium's crf 22 for
+        // picture quality at about a quarter more file size. Hardware encoders have no quality setting, so they get
         // the 1080p bitrate scaled to the promo's size.
         int bitrate = Math.Max(1500, (int)(Math.Max(hardwareBitrateKbps, 500) * (composition.Width * (double)composition.Height) / (1920 * 1080)));
-        args.AddRange(encoding.VideoArguments(bitrate, crf: 22, profileHigh: false, tune: "animation"));
+        int crf = X264Presets.IsSlow(encoding.Preset) ? 22 : 20;
+        args.AddRange(encoding.VideoArguments(bitrate, crf: crf, profileHigh: false, tune: "animation"));
 
         args.AddRange(["-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", outputPath]);
         return args;
@@ -655,6 +662,7 @@ public sealed class PromoRenderer(string ffmpegPath = "ffmpeg")
             CreateNoWindow = true
         }.WithArguments(arguments)) ?? throw new InvalidOperationException("ffmpeg could not be started.");
         Work.Track(process, "Generated Promos", "Mixing promo audio");
+        BackgroundProcess.Lower(process);
 
         Task<string> error = process.StandardError.ReadToEndAsync(cancellationToken);
         try

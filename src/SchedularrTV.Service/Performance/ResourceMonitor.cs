@@ -776,8 +776,18 @@ public sealed class ResourceMonitor(
 
         if (alwaysOn.Channels.Count > 0)
         {
-            advice.Add(new PerformanceAdvice(AdviceLevel.Info, $"{alwaysOn.Channels.Count} channel{(alwaysOn.Channels.Count == 1 ? " plays" : "s play")} 24/7",
-                "Those are transcoded all the time, watched or not, so their cost above is constant. Every other channel only costs anything while someone's tuned in."));
+            int count = alwaysOn.Channels.Count;
+            string numbers = string.Join(", ", alwaysOn.Channels.Keys.Order().Take(8)) + (count > 8 ? ", …" : "");
+            // What they cost between them, at the per-channel rate measured above, whether anyone's watching or not.
+            double? standing = transcodes >= 0.5 && ersatzCpu > 0 ? ersatzCpu / transcodes * count : null;
+            string cost = standing is { } percent
+                ? $" Together they take about {percent:0}% CPU around the clock, before anyone tunes in to anything."
+                : string.Empty;
+            bool heavy = standing is > 25 || systemCpu is > 70;
+            advice.Add(new PerformanceAdvice(heavy ? AdviceLevel.Warning : AdviceLevel.Info,
+                $"{count} channel{(count == 1 ? " plays" : "s play")} 24/7 (channel{(count == 1 ? "" : "s")} {numbers})",
+                $"Those are transcoded all the time, watched or not.{cost} Every other channel only costs anything while someone's tuned in. "
+                + "If channels stutter, turning off Playback › Play around the clock (24/7) on the ones that don't need to start instantly frees that up."));
         }
 
         foreach (GpuUsage gpu in latest.Gpus.Where(gpu => gpu.Encoder is > 85))

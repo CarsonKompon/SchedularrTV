@@ -153,6 +153,13 @@ if (_message is not null)
     {
         <p class="hint warn" style="margin:0 0 10px;">Last problem: @error</p>
     }
+    @if (Scanner.PausedForViewers)
+    {
+        <p class="hint" style="margin:0 0 10px;">
+            Paused while someone is watching: only programmes for the channels on screen are analysed until they stop,
+            so the live encodes keep the processor.
+        </p>
+    }
     <div class="row row-wrap" style="gap:8px;">
         <button class="btn btn-sm btn-primary" type="button" disabled="@Scanner.ScanningLibrary" @onclick="QueueLibrary">
             @(Scanner.ScanningLibrary ? "Reading the library…" : "Analyse the whole library")

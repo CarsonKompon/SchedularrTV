@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using SchedularrTV.Core.Configuration;
+using SchedularrTV.Core.Platform;
 using SchedularrTV.Core.Publishing;
 using SchedularrTV.Core.Scheduling;
 using SchedularrTV.Providers.ErsatzTv;
@@ -93,6 +94,48 @@ public sealed class AlwaysOnAndPerformanceTests
         {
             Directory.Delete(root, true);
         }
+    }
+
+    [Fact]
+    public void Tuned_in_channels_are_the_fresh_heartbeats_leaving_out_always_on_channels()
+    {
+        string root = Path.Combine(Path.GetTempPath(), $"etv-tuned-in-{Guid.NewGuid():N}");
+        try
+        {
+            File.WriteAllText(Path.Combine(Directory.CreateDirectory(root).FullName, "lineup.json"), """{ "output": { "folder": "hls" } }""");
+            foreach (string channel in new[] { "5", "6", "8", "sessions" })
+            {
+                Directory.CreateDirectory(Path.Combine(root, "hls", channel));
+                File.WriteAllText(Path.Combine(root, "hls", channel, ".heartbeat"), "");
+            }
+
+            File.SetLastWriteTimeUtc(Path.Combine(root, "hls", "8", ".heartbeat"), DateTime.UtcNow.AddMinutes(-5));
+            var alwaysOn = new AlwaysOnChannels();
+            alwaysOn.Set([KeyValuePair.Create(6, true)]);
+            IChannelViewers monitor = new ErsatzTvViewerMonitor(
+                Microsoft.Extensions.Options.Options.Create(new ErsatzTvOptions { ConfigRoot = root }),
+                TimeProvider.System, NullLogger<ErsatzTvViewerMonitor>.Instance, alwaysOn);
+
+            // 6 is kept on around the clock (its heartbeat is always fresh), 8's viewer left, "sessions" isn't a channel.
+            Assert.Equal(new[] { 5 }, monitor.TunedIn()!.Order().ToArray());
+
+            IChannelViewers unknown = new ErsatzTvViewerMonitor(
+                Microsoft.Extensions.Options.Options.Create(new ErsatzTvOptions { ConfigRoot = Path.Combine(root, "missing") }),
+                TimeProvider.System, NullLogger<ErsatzTvViewerMonitor>.Instance);
+            Assert.Null(unknown.TunedIn());
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
+    public void Background_renders_get_half_the_threads_on_a_standard_computer()
+    {
+        int threads = RenderEncodingSettings.StandardThreads;
+        Assert.InRange(threads, 2, 16);
+        Assert.Equal(Math.Clamp(Environment.ProcessorCount / 2, 2, 16), threads);
     }
 
     [Fact]
