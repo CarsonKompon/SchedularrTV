@@ -3,7 +3,7 @@
   <!--
     The tray is a small Avalonia app that runs the server (SchedularrTV.Service) as a child process from a
     "server" folder beside it. Keeping them in separate processes means the tray's Avalonia/SkiaSharp and the
-    server's SkiaSharp never clash, a tray crash can't take the scheduler down, and the server can also run
+    server's SkiaSharp never clash, the tray owns its server's lifetime, and the server can also run
     on its own (headless Linux, systemd, Docker).
   -->
   <PropertyGroup>
@@ -26,6 +26,7 @@
 
   <ItemGroup>
     <Compile Include="..\Shared\*.cs" LinkBase="Shared" />
+    <Compile Include="..\SchedularrTV.Core\Platform\OwnedProcess.cs" Link="Shared\OwnedProcess.cs" />
   </ItemGroup>
 
   <!-- Development only: build the server too and put it where the tray looks for it. Releases publish it there. -->

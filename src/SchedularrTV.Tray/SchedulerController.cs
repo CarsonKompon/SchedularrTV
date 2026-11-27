@@ -158,32 +158,53 @@ public sealed class SchedulerController : IAsyncDisposable
             info.Environment[AppPaths.TrayPathVariable] = Environment.ProcessPath ?? string.Empty;
 
             OpenLog();
-            var process = new Process { StartInfo = info, EnableRaisingEvents = true };
-            process.OutputDataReceived += (_, e) => WriteLog(e.Data);
-            process.ErrorDataReceived += (_, e) => WriteLog(e.Data);
-            process.Exited += (_, _) => OnExited(process);
-
+            SchedularrTV.Core.Platform.OwnedProcess owned;
             try
             {
-                process.Start();
+                owned = SchedularrTV.Core.Platform.OwnedProcess.Start(info);
             }
             catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
             {
-                process.Dispose();
                 Fail($"Couldn't start the server: {ex.Message}");
                 return;
             }
 
-            process.BeginOutputReadLine();
-            process.BeginErrorReadLine();
+            Process process = owned.Process;
             _process = process;
             _startedAt = DateTime.UtcNow;
             SetState(ServerState.Starting);
             StartMonitor();
+            _ = ObserveServerAsync(owned);
         }
         finally
         {
             _lifecycle.Release();
+        }
+    }
+
+    private async Task ObserveServerAsync(SchedularrTV.Core.Platform.OwnedProcess owned)
+    {
+        Task output = Task.WhenAll(
+            SchedularrTV.Core.Platform.OwnedProcess.ReadLinesAsync(owned.StandardOutput, WriteLog),
+            SchedularrTV.Core.Platform.OwnedProcess.ReadLinesAsync(owned.StandardError, WriteLog));
+        try
+        {
+            await owned.Process.WaitForExitAsync().ConfigureAwait(false);
+            owned.Stop();
+            await output.ConfigureAwait(false);
+            OnExited(owned.Process);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException)
+        {
+            WriteLog($"[tray] Server monitoring failed: {ex.Message}");
+            OnExited(owned.Process);
+        }
+        finally
+        {
+            // StopAsync may still be waiting on Process. Its handle is finalized later.
+            owned.Stop();
+            owned.StandardOutput.Dispose();
+            owned.StandardError.Dispose();
         }
     }
 

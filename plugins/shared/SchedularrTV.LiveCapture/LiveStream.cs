@@ -657,6 +657,22 @@ public sealed class LiveStream : IAsyncDisposable
     /// <summary>Starts the browser, and again whenever it goes away or stops drawing, for as long as the stream runs.</summary>
     private async Task KeepBrowserAsync(CancellationToken cancellationToken)
     {
+        try
+        {
+            await BrowserLoopAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            // Also covers a startup finishing after DisposeAsync's bounded task wait.
+            if (_browser is { } browser)
+            {
+                await browser.DisposeAsync().ConfigureAwait(false);
+            }
+        }
+    }
+
+    private async Task BrowserLoopAsync(CancellationToken cancellationToken)
+    {
         while (!cancellationToken.IsCancellationRequested)
         {
             bool stalled = _browser is not null && Environment.TickCount64 - Interlocked.Read(ref _lastFrameAt) > 60_000;

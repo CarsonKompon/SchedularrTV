@@ -24,6 +24,7 @@ public sealed class LiveStreamHub(Func<string, LiveStreamSpec?> resolve, Func<Ti
     }
 
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private bool _disposed;
     private readonly Dictionary<string, LiveStream> _running = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, CancellationTokenSource> _idle = new(StringComparer.OrdinalIgnoreCase);
 
@@ -113,6 +114,7 @@ public sealed class LiveStreamHub(Func<string, LiveStreamSpec?> resolve, Func<Ti
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            ObjectDisposedException.ThrowIf(_disposed, this);
             CancelIdle(id);
             lock (_running)
             {
@@ -244,17 +246,33 @@ public sealed class LiveStreamHub(Func<string, LiveStreamSpec?> resolve, Func<Ti
     public async ValueTask DisposeAsync()
     {
         List<LiveStream> all;
-        lock (_running)
+        await _gate.WaitAsync().ConfigureAwait(false);
+        try
         {
-            all = [.. _running.Values];
-            _running.Clear();
+            if (_disposed) return;
+            _disposed = true;
+            lock (_running)
+            {
+                all = [.. _running.Values];
+                _running.Clear();
+            }
+            lock (_idle)
+            {
+                foreach (CancellationTokenSource idle in _idle.Values)
+                {
+                    idle.Cancel();
+                    idle.Dispose();
+                }
+                _idle.Clear();
+            }
+        }
+        finally
+        {
+            _gate.Release();
         }
 
-        foreach (LiveStream stream in all)
-        {
-            await stream.DisposeAsync().ConfigureAwait(false);
-        }
-
-        _gate.Dispose();
+        // Dispose every stream even if another fails. Keep the gate usable for in-flight waiters,
+        // which now fail the disposed check instead of creating a browser after shutdown.
+        await Task.WhenAll(all.Select(stream => stream.DisposeAsync().AsTask())).ConfigureAwait(false);
     }
 }

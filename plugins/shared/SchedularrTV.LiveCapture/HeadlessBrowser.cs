@@ -87,6 +87,8 @@ public static class BrowserLocator
 public sealed class HeadlessBrowser : IAsyncDisposable
 {
     private readonly Process _process;
+    private readonly OwnedProcess _owned;
+    private Task _outputReader = Task.CompletedTask;
     private readonly string _profile;
     private readonly ClientWebSocket _socket = new();
     private readonly CancellationTokenSource _life = new();
@@ -96,9 +98,10 @@ public sealed class HeadlessBrowser : IAsyncDisposable
     private Task? _receiver;
     private volatile bool _detached;
 
-    private HeadlessBrowser(Process process, string profile)
+    private HeadlessBrowser(OwnedProcess owned, string profile)
     {
-        _process = process;
+        _owned = owned;
+        _process = owned.Process;
         _profile = profile;
     }
 
@@ -177,6 +180,7 @@ public sealed class HeadlessBrowser : IAsyncDisposable
     private static async Task<HeadlessBrowser> StartAsync(string browser, string[] mode, string url, int width, int height, bool transparent,
         int maxFrameRate, bool paceAnimations, IReadOnlyList<string> scripts, bool captureSound, bool captureFrames, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         string profile = Path.Combine(BrowserProcesses.ProfilesRoot, Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(profile);
 
@@ -207,23 +211,26 @@ public sealed class HeadlessBrowser : IAsyncDisposable
             start.ArgumentList.Add(argument);
         }
 
-        Process process = Process.Start(start) ?? throw new InvalidOperationException($"Couldn't start {browser}.");
-        SchedularrTV.Plugins.Performance.Work.Track(process, "Live capture", "Hidden browser");
-
-        // Ended with the scheduler, however it stops (and swept up at the next start if it somehow isn't).
-        BrowserProcesses.Adopt(process, profile);
-        var browserProcess = new HeadlessBrowser(process, profile)
+        OwnedProcess owned;
+        try { owned = OwnedProcess.Start(start); }
+        catch
+        {
+            try { Directory.Delete(profile, recursive: true); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            throw;
+        }
+        var browserProcess = new HeadlessBrowser(owned, profile)
         {
             _transparent = transparent,
             _frameIntervalTicks = maxFrameRate > 0 ? Stopwatch.Frequency / maxFrameRate : 0
         };
-        process.OutputDataReceived += (_, e) => browserProcess.Remember(e.Data);
-        process.ErrorDataReceived += (_, e) => browserProcess.Remember(e.Data);
-        process.BeginOutputReadLine();
-        process.BeginErrorReadLine();
-
         try
         {
+            SchedularrTV.Plugins.Performance.Work.Track(owned.Process, "Live capture", "Hidden browser");
+            BrowserProcesses.Adopt(owned.Process, profile);
+            browserProcess._outputReader = Task.WhenAll(
+                OwnedProcess.ReadLinesAsync(owned.StandardOutput, browserProcess.Remember),
+                OwnedProcess.ReadLinesAsync(owned.StandardError, browserProcess.Remember));
             await browserProcess.ConnectAsync(cancellationToken).ConfigureAwait(false);
             await browserProcess.RetryAsync("Page.enable", null, cancellationToken).ConfigureAwait(false);
 
@@ -935,11 +942,11 @@ public sealed class HeadlessBrowser : IAsyncDisposable
         }
 
         _socket.Dispose();
+        _owned.Stop();
         try
         {
             if (!_process.HasExited)
             {
-                _process.Kill(entireProcessTree: true);
                 using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
                 await _process.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
             }
@@ -948,7 +955,8 @@ public sealed class HeadlessBrowser : IAsyncDisposable
         {
         }
 
-        _process.Dispose();
+        try { await _outputReader.ConfigureAwait(false); }
+        finally { _owned.Dispose(); }
         if (_receiver is not null)
         {
             await _receiver.ConfigureAwait(false);

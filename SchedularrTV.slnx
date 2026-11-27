@@ -32,5 +32,6 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/SchedularrTV.Core.Tests/SchedularrTV.Core.Tests.csproj" />
+    <Project Path="tests/SchedularrTV.ProcessChecks/SchedularrTV.ProcessChecks.csproj" />
   </Folder>
 </Solution>

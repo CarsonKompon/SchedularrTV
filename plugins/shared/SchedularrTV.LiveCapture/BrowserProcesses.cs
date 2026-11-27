@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Globalization;
-using System.Runtime.InteropServices;
 
 namespace SchedularrTV.LiveCapture;
 
@@ -19,14 +18,9 @@ public static class BrowserProcesses
 
     private static int _swept;
 
-    /// <summary>Takes charge of a browser just started: ends it with the scheduler, and notes it for the next start's sweep.</summary>
+    /// <summary>Records a browser already contained by OwnedProcess for legacy profile cleanup.</summary>
     public static void Adopt(Process process, string profile)
     {
-        if (OperatingSystem.IsWindows())
-        {
-            WindowsJob.Assign(process);
-        }
-
         try
         {
             File.WriteAllText(Path.Combine(profile, OwnerFile),
@@ -111,88 +105,4 @@ public static class BrowserProcesses
         return ended;
     }
 
-    /// <summary>A Windows job object that kills every process in it when the scheduler's handle to it closes (as it exits).</summary>
-    private static class WindowsJob
-    {
-        private static readonly Lazy<IntPtr> Handle = new(Create);
-
-        public static void Assign(Process process)
-        {
-            try
-            {
-                if (Handle.Value != IntPtr.Zero)
-                {
-                    AssignProcessToJobObject(Handle.Value, process.Handle);
-                }
-            }
-            catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
-            {
-            }
-        }
-
-        private static IntPtr Create()
-        {
-            IntPtr job = CreateJobObject(IntPtr.Zero, null);
-            if (job == IntPtr.Zero)
-            {
-                return IntPtr.Zero;
-            }
-
-            var limits = new JobObjectExtendedLimitInformation
-            {
-                BasicLimitInformation = new JobObjectBasicLimitInformation { LimitFlags = KillOnJobClose }
-            };
-            return SetInformationJobObject(job, ExtendedLimitInformation, ref limits, Marshal.SizeOf<JobObjectExtendedLimitInformation>())
-                ? job
-                : IntPtr.Zero;
-        }
-
-        private const int ExtendedLimitInformation = 9;
-        private const uint KillOnJobClose = 0x2000;
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct JobObjectBasicLimitInformation
-        {
-            public long PerProcessUserTimeLimit;
-            public long PerJobUserTimeLimit;
-            public uint LimitFlags;
-            public UIntPtr MinimumWorkingSetSize;
-            public UIntPtr MaximumWorkingSetSize;
-            public uint ActiveProcessLimit;
-            public UIntPtr Affinity;
-            public uint PriorityClass;
-            public uint SchedulingClass;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct IoCounters
-        {
-            public ulong ReadOperationCount;
-            public ulong WriteOperationCount;
-            public ulong OtherOperationCount;
-            public ulong ReadTransferCount;
-            public ulong WriteTransferCount;
-            public ulong OtherTransferCount;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct JobObjectExtendedLimitInformation
-        {
-            public JobObjectBasicLimitInformation BasicLimitInformation;
-            public IoCounters IoInfo;
-            public UIntPtr ProcessMemoryLimit;
-            public UIntPtr JobMemoryLimit;
-            public UIntPtr PeakProcessMemoryUsed;
-            public UIntPtr PeakJobMemoryUsed;
-        }
-
-        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-        private static extern IntPtr CreateJobObject(IntPtr attributes, string? name);
-
-        [DllImport("kernel32.dll", SetLastError = true)]
-        private static extern bool SetInformationJobObject(IntPtr job, int infoClass, ref JobObjectExtendedLimitInformation info, int length);
-
-        [DllImport("kernel32.dll", SetLastError = true)]
-        private static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
-    }
 }

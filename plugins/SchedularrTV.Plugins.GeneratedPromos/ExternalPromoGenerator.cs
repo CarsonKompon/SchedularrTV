@@ -34,19 +34,23 @@ public static class ExternalPromoGenerator
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(generator.Timeout);
-        using Process process = Start(info);
+        timeout.Token.ThrowIfCancellationRequested();
+        using OwnedProcess owned = Start(info);
+        Process process = owned.Process;
         var stdout = new Tail();
         var stderr = new Tail();
-        Task reading = Task.WhenAll(stdout.ReadAsync(process.StandardOutput), stderr.ReadAsync(process.StandardError));
+        Task reading = Task.WhenAll(stdout.ReadAsync(owned.StandardOutput), stderr.ReadAsync(owned.StandardError));
 
         try
         {
             await process.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
-            await reading.ConfigureAwait(false);
+            owned.Stop();
+            await reading.WaitAsync(timeout.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
-            process.Kill(entireProcessTree: true);
+            owned.Stop();
+            await reading.ConfigureAwait(false);
             if (cancellationToken.IsCancellationRequested) throw;
             throw new TimeoutException($"The generator didn't finish within {generator.Timeout.TotalSeconds:0} seconds.");
         }
@@ -86,19 +90,23 @@ public static class ExternalPromoGenerator
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(limit);
-        using Process process = Start(info);
+        timeout.Token.ThrowIfCancellationRequested();
+        using OwnedProcess owned = Start(info);
+        Process process = owned.Process;
         var stdout = new Tail();
         var stderr = new Tail();
-        Task reading = Task.WhenAll(stdout.ReadAsync(process.StandardOutput), stderr.ReadAsync(process.StandardError));
+        Task reading = Task.WhenAll(stdout.ReadAsync(owned.StandardOutput), stderr.ReadAsync(owned.StandardError));
 
         try
         {
             await process.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
-            await reading.ConfigureAwait(false);
+            owned.Stop();
+            await reading.WaitAsync(timeout.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
-            process.Kill(entireProcessTree: true);
+            owned.Stop();
+            await reading.ConfigureAwait(false);
             if (cancellationToken.IsCancellationRequested) throw;
             throw new TimeoutException($"The setup command didn't finish within {limit.TotalMinutes:0} minutes.");
         }
@@ -119,12 +127,21 @@ public static class ExternalPromoGenerator
                 ? $"\"{argument.Replace("\"", "\\\"")}\""
                 : argument));
 
-    private static Process Start(ProcessStartInfo info)
+    private static OwnedProcess Start(ProcessStartInfo info)
     {
         try
         {
-            return BackgroundProcess.Lower(Work.Track(Process.Start(info), "Generated Promos", "Running promo generator"))
-                ?? throw new InvalidOperationException($"'{info.FileName}' could not be started.");
+            OwnedProcess owned = OwnedProcess.Start(info);
+            try
+            {
+                BackgroundProcess.Lower(Work.Track(owned.Process, "Generated Promos", "Running promo generator"));
+                return owned;
+            }
+            catch
+            {
+                owned.Dispose();
+                throw;
+            }
         }
         catch (System.ComponentModel.Win32Exception ex)
         {

@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\SchedularrTV.Core\SchedularrTV.Core.csproj" />
+    <ProjectReference Include="..\..\plugins\SchedularrTV.Plugins.GeneratedPromos\SchedularrTV.Plugins.GeneratedPromos.csproj" />
+    <ProjectReference Include="..\..\plugins\shared\SchedularrTV.LiveCapture\SchedularrTV.LiveCapture.csproj" />
+  </ItemGroup>
+</Project>
