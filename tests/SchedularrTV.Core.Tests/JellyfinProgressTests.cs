@@ -33,7 +33,12 @@ public sealed class JellyfinProgressTests
 
         Assert.Null(library.Loading);
         Assert.Equal("Connecting to Jellyfin", seen[0]!.Stage);
-        Assert.Equal([2, 4, 5], seen.Where(progress => progress?.Stage == "Reading items").Select(progress => progress!.Items));
+        // The first page comes alone; the pages after it are read in parallel, so the middle count depends on which finishes first.
+        List<int> counts = [.. seen.Where(progress => progress?.Stage == "Reading items").Select(progress => progress!.Items)];
+        Assert.Equal(3, counts.Count);
+        Assert.Equal(2, counts[0]);
+        Assert.Contains(counts[1], new[] { 3, 4 });
+        Assert.Equal(5, counts[2]);
         Assert.All(seen.Where(progress => progress?.Stage == "Reading items"), progress => Assert.Equal(5, progress!.Total));
         Assert.Equal(100, seen.Last(progress => progress?.Stage == "Reading items")!.Percent);
         Assert.Contains(seen, progress => progress?.Stage == "Reading collections");

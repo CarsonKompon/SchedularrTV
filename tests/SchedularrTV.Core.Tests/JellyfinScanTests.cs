@@ -25,8 +25,12 @@ public sealed class JellyfinScanTests
             Assert.Equal("user", query["userId"]);
             Assert.NotNull(request.Headers.Authorization);
             int start = int.Parse(query["startIndex"]!);
-            starts.Add(start);
-            counts.Add(query["enableTotalRecordCount"]);
+            // Later pages are read in parallel.
+            lock (starts)
+            {
+                starts.Add(start);
+                counts.Add(query["enableTotalRecordCount"]);
+            }
             // Return less than the requested limit, as servers can cap page sizes themselves.
             string items = start < 3 ? $$"""{"Id":"item-{{start}}"}""" : "";
             int total = !suppliesTotal ? 0 : query["enableTotalRecordCount"] == "true" ? 3 : 1;
@@ -36,7 +40,9 @@ public sealed class JellyfinScanTests
         List<int> progress = [];
         var items = await Client(http).GetAllItemsAsync(default, (_, total) => progress.Add(total));
         Assert.Equal(["item-0", "item-1", "item-2"], items.Select(item => item.Id));
-        Assert.Equal(suppliesTotal ? [0, 1, 2] : new[] { 0, 1, 2, 3 }, starts);
+        // The first page is always read first; the rest can arrive in any order.
+        Assert.Equal(0, starts[0]);
+        Assert.Equal(suppliesTotal ? [0, 1, 2] : new[] { 0, 1, 2, 3 }, starts.Order());
         Assert.Equal(suppliesTotal ? ["true", "false", "false"] : new[] { "true", "true", "true", "true" }, counts);
         Assert.All(progress, total => Assert.Equal(suppliesTotal ? 3 : 0, total));
     }

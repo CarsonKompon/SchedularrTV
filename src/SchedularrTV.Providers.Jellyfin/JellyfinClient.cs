@@ -72,13 +72,19 @@ public sealed partial class JellyfinClient(IHttpClientFactory httpClientFactory,
             int[] starts = [.. Enumerable.Range(1, (total - 1) / step).Select(page => page * step).Where(start => start < total)];
             var pages = new List<JellyfinItem>?[starts.Length];
             int read = all.Count;
+            // Reported one at a time, so listeners see a count that only rises and are never called concurrently.
+            Lock reporting = new();
             await Parallel.ForEachAsync(Enumerable.Range(0, starts.Length),
                 new ParallelOptions { MaxDegreeOfParallelism = PageReaders, CancellationToken = cancellationToken },
                 async (index, token) =>
                 {
                     JellyfinItemsResponse? page = await GetAsync<JellyfinItemsResponse>(PageUrl(starts[index], count: false), token).ConfigureAwait(false);
                     pages[index] = page?.Items ?? [];
-                    progress?.Invoke(Interlocked.Add(ref read, pages[index]!.Count), total);
+                    lock (reporting)
+                    {
+                        read += pages[index]!.Count;
+                        progress?.Invoke(read, total);
+                    }
                 }).ConfigureAwait(false);
 
             foreach (List<JellyfinItem>? page in pages)
@@ -92,14 +98,14 @@ public sealed partial class JellyfinClient(IHttpClientFactory httpClientFactory,
         }
         else if (total <= 0)
         {
-            // A server that didn't say how many there are: page on until one comes back empty, as before.
-            for (int startIndex = all.Count; ; startIndex += pageSize)
+            // A server that didn't say how many there are: page on until one comes back empty. Each page starts where
+            // the last left off, and a short page isn't taken as the end, as servers can cap page sizes themselves.
+            while (true)
             {
-                JellyfinItemsResponse? page = await GetAsync<JellyfinItemsResponse>(PageUrl(startIndex, count: false), cancellationToken).ConfigureAwait(false);
+                JellyfinItemsResponse? page = await GetAsync<JellyfinItemsResponse>(PageUrl(all.Count, count: true), cancellationToken).ConfigureAwait(false);
                 if (page is null || page.Items.Count == 0) break;
                 all.AddRange(page.Items);
                 progress?.Invoke(all.Count, 0);
-                if (page.Items.Count < pageSize) break;
             }
         }
 
