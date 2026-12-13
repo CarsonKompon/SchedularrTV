@@ -147,7 +147,7 @@ public sealed class ErsatzTvEncodingOptions
 
     public string? FrameRate { get; set; }
 
-    /// <summary>scale_and_pad (fit) or crop (fill).</summary>
+    /// <summary>scale_and_pad (fit), crop (fill), or stretch (fill without preserving proportions).</summary>
     public string? ScalingMode { get; set; }
 
     public string? BitrateKbps { get; set; }

@@ -30,6 +30,9 @@ public sealed record PromoVideoLayer : PromoLayer
 
     public bool SourceCrop { get; init; }
 
+    /// <summary>Stretch to the channel shape before applying the layer's own sizing.</summary>
+    public bool SourceStretch { get; init; }
+
     public bool ChromaKey { get; init; }
     public string KeyColor { get; init; } = "#00FF00";
     public double KeyTolerance { get; init; } = 0.2;
@@ -92,13 +95,21 @@ public sealed record PromoVideoLayer : PromoLayer
         }
         if (SourceAspect is { } aspect && double.IsFinite(aspect) && aspect > 0)
         {
-            // Normalise anamorphic sources before padding/cropping to the canvas's display shape.
-            filter += ",scale=w='trunc(iw*sar/2)*2':h=ih,setsar=1";
             int sourceWidth = Math.Max(2, (int)Math.Round(height * aspect / 2) * 2);
             string sourceSize = $"{sourceWidth}:{height}";
-            filter += SourceCrop
-                ? $",scale={sourceSize}:force_original_aspect_ratio=increase,crop={sourceSize},setsar=1"
-                : $",scale={sourceSize}:force_original_aspect_ratio=decrease,pad={sourceSize}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1";
+            if (SourceStretch)
+            {
+                // A stretching layer already does this in the final scale below.
+                if (!Stretch) filter += $",scale={sourceSize},setsar=1";
+            }
+            else
+            {
+                // Normalise anamorphic sources before padding/cropping to the canvas's display shape.
+                filter += ",scale=w='trunc(iw*sar/2)*2':h=ih,setsar=1";
+                filter += SourceCrop
+                    ? $",scale={sourceSize}:force_original_aspect_ratio=increase,crop={sourceSize},setsar=1"
+                    : $",scale={sourceSize}:force_original_aspect_ratio=decrease,pad={sourceSize}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1";
+            }
         }
         return filter + (Stretch ? $",scale={size},setsar=1,format=bgra" : Fill
             ? $",scale={size}:force_original_aspect_ratio=increase,crop={size},format=bgra"

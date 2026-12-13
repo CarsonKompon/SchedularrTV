@@ -52,7 +52,7 @@ Choose **Design the squeeze with → Preset layout** for the controls below, or 
 
 Each look can have **16:9**, **4:3**, **16:10**, **1:1**, **21:9**, and **9:16** canvases. At render time the show's display aspect ratio (including anamorphic pixels) selects the closest canvas. A single canvas is always used, even if the show or channel output has a different shape. Unknown source shapes are treated as 16:9.
 
-Before squeezing, the source is fitted to the canvas shape using the channel's **encoding scaling mode**, inheriting the app-wide setting when unset: fit keeps the whole picture with black bars; crop fills the picture. Those bars are part of the source layer and resize with it. The canvas keeps its authored aspect ratio; the playout encoder handles conversion to the channel's final output shape. For example, a sole 4:3 canvas still renders for a 16:9 channel.
+Before squeezing, the source is sized to the canvas using the channel's **Media sizing** setting, inheriting the app default when unset. **Fit** keeps the whole picture with black bars, **Fill** crops the edges, and **Stretch to fill** changes proportions to fill the canvas. Any bars are part of the source layer and resize with it. The canvas keeps its authored aspect ratio; the playout encoder handles conversion to the channel's final output shape. For example, a sole 4:3 canvas still renders for a 16:9 channel.
 
 The editor shows labelled stand-in videos, with a selectable stand-in source ratio to check bars. **Render a preview video** uses actual credits and panel content. Text supports `{show}`, `{next}`, `{time}`, `{channel}`, and `{heading}`.
 

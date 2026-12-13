@@ -81,6 +81,23 @@ public sealed class SqueezeCanvasTests
     }
 
     [Fact]
+    public void Channel_stretch_uses_the_full_canvas_before_the_layers_own_sizing()
+    {
+        using var services = new ServiceCollection().AddSingleton<IOptions<ErsatzTvOptions>>(Options.Create(
+            new ErsatzTvOptions { Encoding = new ErsatzTvEncodingOptions { ScalingMode = "stretch" } })).BuildServiceProvider();
+        using var renderer = new SqueezeRenderer(null!, services, TimeProvider.System, NullLogger<SqueezeRenderer>.Instance);
+        var canvas = SqueezeCanvas.Create("16:9");
+        var job = Job() with { Canvases = [canvas] };
+        var stretched = renderer.ForChannel(job, new ChannelConfig { Id = "test", Name = "Test" });
+        Assert.NotEqual(SqueezeRenderer.Key(job), SqueezeRenderer.Key(stretched));
+        var layer = Assert.Single(canvas.Compose(stretched).Layers.OfType<PromoVideoLayer>());
+        Assert.Contains("scale=1280:720,setsar=1", layer.SizeFilter(30));
+        Assert.DoesNotContain("force_original_aspect_ratio", layer.SizeFilter(30));
+        var fitLayer = layer with { Stretch = false, Bounds = SKRect.Create(0, 0, 720, 720) };
+        Assert.Contains("scale=1280:720,setsar=1,scale=720:720:force_original_aspect_ratio=decrease", fitLayer.SizeFilter(30));
+    }
+
+    [Fact]
     public void Stretch_differs_from_fit_and_crop_and_is_shared_with_generated_promos()
     {
         var video = new PromoVideoLayer { Path = "file.mp4", Bounds = SKRect.Create(0, 0, 320, 720), Stretch = true };

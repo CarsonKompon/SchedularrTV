@@ -11,6 +11,7 @@ Set defaults in **App settings → ErsatzTV channels**, or override them in a ch
   in Custom mode, so their shape is preserved.
 - **Fit:** preserve the entire image and add black bars where the shapes differ.
 - **Fill:** preserve image proportions, enlarge to cover the frame, and crop the overflow.
+- **Stretch to fill:** resize the entire image to the channel's output shape without cropping or adding bars. For example, choose **16:9** and **Stretch to fill** to widen 4:3 programmes. This changes proportions and also works with custom dimensions. Bars already encoded into the video stretch with the picture.
 - **Frame rate:** defaults to **Match source**. Each video keeps its own rate, so
   the channel can change rate between videos; this does not force every source to
   become variable-frame-rate video. Fixed presets are 23.976, 24, 25, 29.97, 30,
@@ -37,7 +38,7 @@ encoding:
   height: 480
   aspect_ratio: '4:3' # or width: 640 for custom dimensions
   frame_rate: source # or '30000/1001' for fixed 29.97 fps
-  scaling_mode: crop # scale_and_pad for Fit
+  scaling_mode: stretch # scale_and_pad for Fit, crop for Fill
 ```
 
 ## Diagnosing a green picture

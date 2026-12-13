@@ -150,9 +150,12 @@ public class ErsatzTvPublishingTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Explicit_picture_settings_override_video_passthrough_in_the_published_lineup(bool explicitSettings)
+    [InlineData(null, 1920, 1080, 1920, 1080)]
+    [InlineData("crop", 1920, 1080, 640, 480)]
+    [InlineData("stretch", 640, 480, 1280, 720)]
+    [InlineData("stretch", 1920, 1080, 720, 720)]
+    public async Task Explicit_picture_settings_override_video_passthrough_in_the_published_lineup(
+        string? scaling, int sourceWidth, int sourceHeight, int width, int height)
     {
         string root = Path.Combine(Path.GetTempPath(), $"encoding-lineup-{Guid.NewGuid():N}");
         var options = Microsoft.Extensions.Options.Options.Create(new ErsatzTvOptions
@@ -167,13 +170,13 @@ public class ErsatzTvPublishingTests
         var annotations = new Dictionary<string, string>
         {
             [LineupPublisher.CopyAnnotation] = "true",
-            [ErsatzTvEncoding.PictureAnnotation] = "1920x1080"
+            [ErsatzTvEncoding.PictureAnnotation] = ErsatzTvEncoding.Picture(sourceWidth, sourceHeight)
         };
-        if (explicitSettings)
+        if (scaling is not null)
         {
             annotations[ErsatzTvEncoding.Annotation] = ErsatzTvEncoding.ToAnnotation(new()
             {
-                Width = 640, Height = 480, ScalingMode = "crop"
+                Width = width, Height = height, ScalingMode = scaling
             })!;
         }
 
@@ -186,10 +189,10 @@ public class ErsatzTvPublishingTests
             Assert.Equal("copy", copy.RootElement.GetProperty("normalization").GetProperty("audio").GetProperty("mode").GetString());
             using JsonDocument encoding = JsonDocument.Parse(await File.ReadAllTextAsync(overlays[1].GetString()!));
             JsonElement video = encoding.RootElement.GetProperty("normalization").GetProperty("video");
-            Assert.Equal(explicitSettings ? "transcode" : "copy", video.GetProperty("mode").GetString());
-            Assert.Equal(explicitSettings ? 480 : 1080, video.GetProperty("height").GetInt32());
-            Assert.Equal(explicitSettings ? 640 : 1920, video.GetProperty("width").GetInt32());
-            Assert.Equal(explicitSettings ? "crop" : "scale_and_pad", video.GetProperty("scaling_mode").GetString());
+            Assert.Equal(scaling is not null ? "transcode" : "copy", video.GetProperty("mode").GetString());
+            Assert.Equal(height, video.GetProperty("height").GetInt32());
+            Assert.Equal(width, video.GetProperty("width").GetInt32());
+            Assert.Equal(scaling ?? "scale_and_pad", video.GetProperty("scaling_mode").GetString());
         }
         finally
         {

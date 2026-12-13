@@ -1,0 +1,21 @@
+<label class="field">
+    <span>Media sizing</span>
+    <select value="@(Value ?? "")" @onchange="Change">
+        @if (Inherited is not null)
+        {
+            <option value="">App default (@(Inherited switch { "crop" => "Fill", "stretch" => "Stretch to fill", _ => "Fit" }))</option>
+        }
+        <option value="scale_and_pad">Fit — entire image, black bars if needed</option>
+        <option value="crop">Fill — crop edges to fill the frame</option>
+        <option value="stretch">Stretch to fill — resize the entire image to the frame</option>
+    </select>
+</label>
+
+@code {
+    [Parameter] public string? Value { get; set; }
+    [Parameter] public string? Inherited { get; set; }
+    [Parameter] public EventCallback<string?> ValueChanged { get; set; }
+
+    private Task Change(ChangeEventArgs e) =>
+        ValueChanged.InvokeAsync(e.Value is string { Length: > 0 } mode ? mode : null);
+}

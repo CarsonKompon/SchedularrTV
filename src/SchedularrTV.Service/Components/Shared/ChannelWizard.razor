@@ -280,14 +280,7 @@
                         </select>
                     </label>
                     <EncodingPictureSettings Value="WizardPicture" Inherited="ErsatzTvEncoding.Defaults(ErsatzOptions.Value.Encoding)" Changed="SetWizardPicture" />
-                    <label class="field">
-                        <span>Media sizing</span>
-                        <select @bind="_scalingMode">
-                            <option value="">App default</option>
-                            <option value="scale_and_pad">Fit — entire image, black bars if needed</option>
-                            <option value="crop">Fill — crop edges to fill the frame</option>
-                        </select>
-                    </label>
+                    <MediaSizingPicker @bind-Value="_scalingMode" Inherited="@ErsatzTvEncoding.Defaults(ErsatzOptions.Value.Encoding).ScalingMode" />
                     <label class="field"><span>Bitrate (kbps)</span><input type="number" min="300" max="100000" @bind="_bitrate" placeholder="App default" /></label>
                 </div>
                 <p class="hint">Use 640×480 for 4:3 or 854×480 for widescreen. Dimensions are rounded down to even pixels. Encoding changes may restart ErsatzTV and briefly interrupt viewers.</p>

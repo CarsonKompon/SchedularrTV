@@ -309,7 +309,7 @@ public static class ErsatzTvEncoding
 
     private static int? ValidWidth(int? width) => width is >= 160 and <= 7680 ? width / 2 * 2 : null;
 
-    private static string? Scaling(string? value) => Clean(value) is "scale_and_pad" or "crop" ? Clean(value) : null;
+    private static string? Scaling(string? value) => Clean(value) is "scale_and_pad" or "crop" or "stretch" ? Clean(value) : null;
 
     private static int? Bitrate(int? kbps) => kbps is >= 300 and <= 100_000 ? kbps : null;
 }

@@ -47,13 +47,7 @@
         </select>
     </label>
     <EncodingPictureSettings Value="EtvPicture" Inherited="EtvDefaults" AllowInheritance="false" Changed="SetEtvPicture" />
-    <label class="field">
-        <span>Media sizing</span>
-        <select value="@EtvDefaults.ScalingMode" @onchange="e => Edit(EtvScalingKey, e.Value?.ToString())">
-            <option value="scale_and_pad">Fit — entire image, black bars if needed</option>
-            <option value="crop">Fill — crop edges to fill the frame</option>
-        </select>
-    </label>
+    <MediaSizingPicker Value="@EtvDefaults.ScalingMode" ValueChanged="mode => Edit(EtvScalingKey, mode)" />
     <label class="field">
         <span>Bitrate (kbps)</span>
         <input type="number" min="300" max="100000" value="@EtvDefaults.BitrateKbps"

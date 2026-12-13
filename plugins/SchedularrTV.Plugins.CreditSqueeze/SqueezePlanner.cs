@@ -82,6 +82,8 @@ public sealed record SqueezeJob(
     public bool DetectedCredits { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool CanvasCrop { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CanvasStretch { get; init; }
 
     /// <summary>
     /// The look's set number of panel clips (<see cref="SqueezeLook.PanelClips"/>); 0 for the usual. When set,

@@ -23,7 +23,7 @@ public sealed class ChannelEncodingConfig
     /// <summary>source, or a positive frame rate (N or N/D). Null inherits.</summary>
     public string? FrameRate { get; set; }
 
-    /// <summary>scale_and_pad (fit) or crop (fill). Null inherits.</summary>
+    /// <summary>scale_and_pad (fit), crop (fill), or stretch (fill without preserving proportions). Null inherits.</summary>
     public string? ScalingMode { get; set; }
 
     /// <summary>Video bitrate in kbps. Null inherits.</summary>

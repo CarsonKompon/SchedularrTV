@@ -229,14 +229,8 @@ else
                 </label>
                 <EncodingPictureSettings @key="_channel.Id" Value="@(_channel.Encoding ?? new ChannelEncodingConfig())"
                                          Inherited="Inherited" Changed="SetEncodingPicture" />
-                <label class="field">
-                    <span>Media sizing</span>
-                    <select value="@(_channel.Encoding?.ScalingMode ?? string.Empty)" @onchange="SetEncodingScaling">
-                        <option value="">Default (@(Inherited.ScalingMode == "crop" ? "Fill" : "Fit"))</option>
-                        <option value="scale_and_pad">Fit — entire image, black bars if needed</option>
-                        <option value="crop">Fill — crop edges to fill the frame</option>
-                    </select>
-                </label>
+                <MediaSizingPicker Value="@_channel.Encoding?.ScalingMode" Inherited="@Inherited.ScalingMode"
+                                   ValueChanged="mode => EditEncoding(encoding => encoding.ScalingMode = mode)" />
                 <label class="field">
                     <span>Bitrate (kbps)</span>
                     <input type="number" min="300" max="100000" value="@(_channel.Encoding?.BitrateKbps)" placeholder="@InheritedBitrate"
@@ -622,9 +616,6 @@ else
         encoding.AspectRatio = value.AspectRatio;
         encoding.FrameRate = value.FrameRate;
     });
-
-    private void SetEncodingScaling(ChangeEventArgs e) =>
-        EditEncoding(encoding => encoding.ScalingMode = string.IsNullOrWhiteSpace(e.Value?.ToString()) ? null : e.Value!.ToString());
 
     private void SetEncodingBitrate(ChangeEventArgs e) =>
         EditEncoding(encoding => encoding.BitrateKbps = int.TryParse(e.Value?.ToString(), out int kbps) && kbps > 0 ? Math.Clamp(kbps, 300, 100_000) : null);

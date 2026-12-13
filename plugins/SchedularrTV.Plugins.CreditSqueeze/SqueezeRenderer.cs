@@ -73,10 +73,12 @@ public sealed class SqueezeRenderer(CreditSqueezeSettings settings, IServiceProv
     {
         if (job.Canvases is null) return job.DetectedCredits ? job with { CreditsOcrSourceStamp = CreditsOcr.SourceStamp(job.SourcePath) } : job;
         var global = services.GetService<IOptions<ErsatzTvOptions>>()?.Value.Encoding ?? new ErsatzTvEncodingOptions();
+        string scaling = ErsatzTvEncoding.Resolve(global, channel.Encoding).ScalingMode;
         bool readsCredits = job.Canvases.Any(canvas => canvas.UsesCreditsText);
         return job with
         {
-            CanvasCrop = ErsatzTvEncoding.Resolve(global, channel.Encoding).ScalingMode == "crop",
+            CanvasCrop = scaling == "crop",
+            CanvasStretch = scaling == "stretch",
             // Resolved now, so the squeeze's name says which reader read its credits: once a vision model is ready, a
             // squeeze made from Tesseract's reading is made again rather than reused.
             CreditsOcr = readsCredits ? ResolveReader(settings.Ocr with { Recognition = job.Recognition.Normalized(), SampleSeconds = job.DetectedCredits ? 1 : settings.Ocr.SampleSeconds }) : null,

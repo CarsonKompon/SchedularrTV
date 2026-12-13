@@ -162,7 +162,8 @@ public sealed class SqueezeCanvas
                     StartsWithLayer = options.Episode != Credits,
                     Loop = options.Episode is not (Credits or Panel) && options.Loop,
                     Fill = options.Fill, Stretch = options.Stretch,
-                    SourceAspect = options.Episode == Credits ? Aspect : null, SourceCrop = job.CanvasCrop,
+                    SourceAspect = options.Episode == Credits ? Aspect : null,
+                    SourceCrop = job.CanvasCrop, SourceStretch = job.CanvasStretch,
                     ChromaKey = options.ChromaKey, KeyColor = options.KeyColor, KeyTolerance = options.KeyTolerance, KeySoftness = options.KeySoftness
                 },
                 _ => null
