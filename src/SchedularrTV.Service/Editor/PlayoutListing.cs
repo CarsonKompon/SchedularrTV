@@ -198,7 +198,14 @@ public static class PlayoutListing
                 (null, { } t) => t,
                 _ => null
             };
-            return (item.SeriesName!, subtitle);
+            return entry.UmbrellaTitle is { Length: > 0 } umbrella
+                ? (umbrella, subtitle is null ? item.SeriesName : $"{item.SeriesName} · {subtitle}")
+                : (item.SeriesName!, subtitle);
+        }
+
+        if (entry.UmbrellaTitle is { Length: > 0 } wheel)
+        {
+            return (wheel, item.Title);
         }
 
         if (item.Kind == MediaKind.Movie)

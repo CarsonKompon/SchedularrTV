@@ -397,12 +397,22 @@ public sealed class SchedulingEngine(
         }
 
         int count = Math.Max(1, anchor.Anchor.Count);
+        string scope = "shared";
+        PlaybackState? turn = null;
+        if (anchor.Anchor.Wheel)
+        {
+            (scope, turn, _) = await session.WheelAsync(anchor, cancellationToken).ConfigureAwait(false);
+        }
+        string? umbrella = anchor.Anchor.UmbrellaTitle?.Trim();
         bool anchorBlock = anchor.Block is { IsAnchorSlot: true };
         bool opened = false;
-        for (int i = 0; i < count; i++)
+        int wheelIndex = (turn?.Cursor ?? 0) % selectors.Count;
+        int skipped = 0;
+        for (int i = 0; i < count;)
         {
-            ContentSelector selector = selectors[i % selectors.Count];
-            MediaSequence? sequence = await session.GetSequenceAsync(selector, "shared", cancellationToken).ConfigureAwait(false);
+            int index = turn is null ? i % selectors.Count : wheelIndex;
+            ContentSelector selector = selectors[index];
+            MediaSequence? sequence = await session.GetSequenceAsync(selector, scope, cancellationToken).ConfigureAwait(false);
 
             if (sequence is not null)
             {
@@ -414,7 +424,20 @@ public sealed class SchedulingEngine(
                 diagnostics.Add(new ScheduleDiagnostic(
                     DiagnosticLevel.Warning,
                     anchor.Start,
-                    $"Anchor '{anchor.Name}' selector resolved to an empty pool."));
+                    $"Anchor '{anchor.Name}' selector {index + 1} resolved to an empty pool."));
+                if (turn is not null)
+                {
+                    // Try each member at most once, and never switch partway through a double bill.
+                    if (i > 0 || ++skipped == selectors.Count)
+                    {
+                        break;
+                    }
+                    wheelIndex = (index + 1) % selectors.Count;
+                }
+                else
+                {
+                    i++;
+                }
                 continue;
             }
 
@@ -438,10 +461,16 @@ public sealed class SchedulingEngine(
                 ProgramOrigin = ProgramOrigin.Anchor,
                 IsPremiere = sequence.LastTakeWasPremiere,
                 Source = anchor.Name,
+                UmbrellaTitle = turn is not null && umbrella?.Length > 0 ? umbrella : null,
                 BlockName = anchor.Block?.Name
             });
 
             cursor += item.Duration;
+            i++;
+            if (turn is not null)
+            {
+                turn.Cursor = (index + 1) % selectors.Count;
+            }
         }
 
         if (anchorBlock && opened

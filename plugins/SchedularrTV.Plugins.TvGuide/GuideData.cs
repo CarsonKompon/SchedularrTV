@@ -43,11 +43,8 @@ public sealed class GuideData(IServiceProvider services, GuideSettings settings)
                     continue;
                 }
 
-                MediaItem? item = entry.Entry.Item;
-                bool series = item?.SeriesName is { Length: > 0 };
-                string title = series ? item!.SeriesName! : item?.Title ?? entry.Entry.Source;
-                string? subtitle = series && entry.Titles.Count > 0 ? string.Join(" / ", entry.Titles) : null;
-                listings.Add(new GuideListing(entry.Start, entry.Stop, title, subtitle, item?.Kind == MediaKind.Movie));
+                var (title, subtitle) = entry.Describe();
+                listings.Add(new GuideListing(entry.Start, entry.Stop, title, subtitle, entry.Entry.Item?.Kind == MediaKind.Movie));
             }
 
             rows.Add(new GuideRow(schedule.ChannelNumber, schedule.ChannelName, Logo(schedule.ChannelLogo), listings));

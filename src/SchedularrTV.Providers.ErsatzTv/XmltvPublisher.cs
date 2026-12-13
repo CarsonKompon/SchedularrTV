@@ -228,21 +228,11 @@ public sealed class XmltvPublisher(IOptions<ErsatzTvOptions> options, ILogger<Xm
         // Jellyfin's guide expects to group episodes.
         bool isSeries = item?.SeriesName is { Length: > 0 };
 
-        if (isSeries)
+        var (title, subtitle) = guide.Describe();
+        WriteText(writer, "title", title);
+        if (subtitle is { Length: > 0 })
         {
-            WriteText(writer, "title", item!.SeriesName!);
-
-            // A stacked slot is one listing covering several episodes, so it is named after all of
-            // them; picking the first would claim the slot is a single episode it is not.
-            string subTitle = string.Join(" / ", guide.Titles);
-            if (subTitle.Length > 0)
-            {
-                WriteText(writer, "sub-title", subTitle);
-            }
-        }
-        else
-        {
-            WriteText(writer, "title", item?.Title ?? entry.Source);
+            WriteText(writer, "sub-title", subtitle);
         }
 
         if (!string.IsNullOrWhiteSpace(item?.Overview) && guide.Episodes == 1)
@@ -417,6 +407,19 @@ public sealed record GuideEntry(
     }
 
     public int Episodes => Math.Max(Items.Count, 1);
+
+    public (string Title, string? Subtitle) Describe()
+    {
+        MediaItem? item = Entry.Item;
+        bool series = item?.SeriesName is { Length: > 0 };
+        string title = series ? item!.SeriesName! : item?.Title ?? Entry.Source;
+        string? subtitle = series ? string.Join(" / ", Titles) : null;
+        if (Entry.UmbrellaTitle is { Length: > 0 } umbrella)
+        {
+            return (umbrella, string.IsNullOrEmpty(subtitle) ? title : $"{title}: {subtitle}");
+        }
+        return (title, string.IsNullOrEmpty(subtitle) ? null : subtitle);
+    }
 
     /// <summary>Episode names in running order, so a stacked slot lists all of them.</summary>
     public IReadOnlyList<string> Titles => [.. Items.Select(i => i.Title).Where(t => !string.IsNullOrWhiteSpace(t))];

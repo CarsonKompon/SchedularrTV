@@ -4,17 +4,27 @@
     <div class="card-head">
         <h2 style="font-size:14px;">@Label (@Anchors.Count)</h2>
         <div class="spacer"></div>
+        <button class="btn btn-sm" @onclick="AddWheel">Add wheel show</button>
         <button class="btn btn-sm" @onclick="Add">Add anchor</button>
     </div>
 
     @if (Anchors.Count == 0)
     {
-        <p class="hint">No anchors. Add one to pin a show to a wall-clock time.</p>
+        <p class="hint">Pin a show to a time or add a wheel show to rotate programs in the same slot.</p>
     }
 
     @foreach (AnchorConfig anchor in Anchors)
     {
-        <div class="card" style="background:var(--panel);margin-bottom:10px;">
+        <div @key="anchor" class="card" style="background:var(--panel);margin-bottom:10px;">
+            @if (anchor.Wheel)
+            {
+                <div class="card-head"><h2>Wheel show</h2></div>
+                <p class="hint">Each airing takes the next program in order, then wraps back to the first. Back-to-back episodes come from that airing's program.</p>
+                <label class="field">
+                    <span>Umbrella title in the guide (optional)</span>
+                    <input type="text" placeholder="Leave blank to list individual shows" @bind="anchor.UmbrellaTitle" @bind:after="Changed.InvokeAsync" />
+                </label>
+            }
             <div class="grid grid-3">
                 <label class="field">
                     <span>Name</span>
@@ -36,10 +46,32 @@
             <DayOfWeekPicker Days="anchor.Days" Changed="Changed"
                              Label="Days (none selected = every day this scope is active)" />
 
-            @{ ContentSelector selector = EnsureSelector(anchor); }
-            <SelectorEditor Selector="selector" Label="What plays" Changed="Changed" />
+            @if (anchor.Wheel)
+            {
+                List<ContentSelector> programs = anchor.AllSelectors().ToList();
+                @for (int i = 0; i < programs.Count; i++)
+                {
+                    int index = i;
+                    ContentSelector program = programs[index];
+                    <div @key="program">
+                        <div class="card-head">
+                            <strong>Program @(index + 1) of @programs.Count</strong>
+                            <div class="spacer"></div>
+                            <button class="btn btn-sm" disabled="@(index == 0)" @onclick="() => Move(anchor, index, -1)">Move up</button>
+                            <button class="btn btn-sm" disabled="@(index == programs.Count - 1)" @onclick="() => Move(anchor, index, 1)">Move down</button>
+                            <button class="btn btn-sm btn-danger" disabled="@(programs.Count <= 2)" @onclick="() => RemoveProgram(anchor, index)">Remove program</button>
+                        </div>
+                        <SelectorEditor Selector="program" Label="What plays" Changed="Changed" />
+                    </div>
+                }
+                <button class="btn btn-sm" @onclick="() => AddProgram(anchor)">Add program</button>
+            }
+            else
+            {
+                <SelectorEditor Selector="EnsureSelector(anchor)" Label="What plays" Changed="Changed" />
+            }
 
-            <button class="btn btn-sm btn-danger" @onclick="() => Remove(anchor)">Remove anchor</button>
+            <button class="btn btn-sm btn-danger" @onclick="() => Remove(anchor)">@(anchor.Wheel ? "Remove wheel show" : "Remove anchor")</button>
         </div>
     }
 </div>
@@ -48,6 +80,40 @@
     [Parameter, EditorRequired] public List<AnchorConfig> Anchors { get; set; } = [];
     [Parameter] public string Label { get; set; } = "Anchors";
     [Parameter] public EventCallback Changed { get; set; }
+
+    private static ContentSelector NewProgram() => new() { Order = PlaybackOrder.SeasonEpisode };
+
+    private Task AddWheel()
+    {
+        Anchors.Add(new AnchorConfig
+        {
+            Time = TimeSpan.FromHours(20), Wheel = true, Shows = [NewProgram(), NewProgram()]
+        });
+        return Changed.InvokeAsync();
+    }
+
+    private Task AddProgram(AnchorConfig anchor)
+    {
+        anchor.Shows.Add(NewProgram());
+        return Changed.InvokeAsync();
+    }
+
+    private Task Move(AnchorConfig anchor, int index, int delta)
+    {
+        anchor.Shows = anchor.AllSelectors().ToList();
+        anchor.Show = null;
+        int target = index + delta;
+        (anchor.Shows[index], anchor.Shows[target]) = (anchor.Shows[target], anchor.Shows[index]);
+        return Changed.InvokeAsync();
+    }
+
+    private Task RemoveProgram(AnchorConfig anchor, int index)
+    {
+        anchor.Shows = anchor.AllSelectors().ToList();
+        anchor.Show = null;
+        anchor.Shows.RemoveAt(index);
+        return Changed.InvokeAsync();
+    }
 
     private async Task Add()
     {

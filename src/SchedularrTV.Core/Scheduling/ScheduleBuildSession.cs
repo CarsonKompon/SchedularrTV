@@ -22,6 +22,51 @@ internal sealed class ScheduleBuildSession(
     private const int MaxCollectionDepth = 8;
 
     private readonly Dictionary<string, MediaSequence> _sequences = new(StringComparer.Ordinal);
+    internal sealed record WheelState(string Scope, PlaybackState Turn, int InitialCursor);
+    private readonly Dictionary<string, WheelState> _wheels = new(StringComparer.Ordinal);
+
+    // The slot owns both its next turn and its members' episode sequences. A guide rename
+    // or an airing of the same show elsewhere on the channel must not move either.
+    public async ValueTask<WheelState> WheelAsync(AnchorOccurrence occurrence, CancellationToken cancellationToken)
+    {
+        AnchorConfig anchor = occurrence.Anchor;
+        string parent = occurrence.Block?.Uid ?? occurrence.Block?.Name ?? "";
+        string slot = Fingerprint($"{parent}|{anchor.Time.Ticks}|{string.Join(",", anchor.Days.Order())}|{anchor.Name}");
+        string key = $"{channel.Id}|wheel|{slot}";
+        if (!_wheels.TryGetValue(key, out WheelState? wheel))
+        {
+            PlaybackState? saved = await stateStore.GetAsync(key, cancellationToken).ConfigureAwait(false);
+            var turn = new PlaybackState { Key = key, Cursor = saved?.Cursor ?? 0 };
+            wheel = new WheelState($"wheel:{slot}", turn, turn.Cursor);
+            _wheels.Add(key, wheel);
+        }
+        return wheel;
+    }
+
+    // Forecast one firing without consuming the wheel or any episodes. The caller walks
+    // occurrences in time order, starting at either plan start or the current break.
+    public async ValueTask<ContentSelector?> PreviewWheelAsync(AnchorOccurrence occurrence, WheelState wheel,
+        Dictionary<string, int> cursors, int start, CancellationToken cancellationToken)
+    {
+        var programs = occurrence.Anchor.AllSelectors().ToList();
+        int next = cursors.GetValueOrDefault(wheel.Scope, start);
+        for (int offset = 0; offset < programs.Count; offset++)
+        {
+            int index = (next + offset) % programs.Count;
+            var sequence = await GetSequenceAsync(programs[index], wheel.Scope, cancellationToken).ConfigureAwait(false);
+            if (sequence is null || sequence.IsEmpty) continue;
+            DateTimeOffset? previous = sequence.At;
+            sequence.At = occurrence.Start;
+            bool available = sequence.PreviewOrder(1).Count > 0;
+            sequence.At = previous;
+            if (available)
+            {
+                cursors[wheel.Scope] = (index + 1) % programs.Count;
+                return programs[index];
+            }
+        }
+        return null;
+    }
     // Configuration is stable within a build. Keep the identity cache too: even a sequence-cache
     // hit otherwise parses collection queries and fingerprints their full text on every programme.
     private readonly Dictionary<ContentSelector, Dictionary<string, MediaSequence>> _selectorSequences = new(ReferenceEqualityComparer.Instance);
@@ -219,10 +264,19 @@ internal sealed class ScheduleBuildSession(
         IReadOnlyList<AnchorOccurrence> anchors = timeline.Anchors;
 
         List<UpcomingAiring> airings = [];
+        Dictionary<string, int> wheelCursors = [];
 
         foreach (AnchorOccurrence anchor in anchors)
         {
-            await AddAiringAsync(airings, anchor.Start, anchor.Anchor.AllSelectors(), cancellationToken).ConfigureAwait(false);
+            IEnumerable<ContentSelector> selectors = anchor.Anchor.AllSelectors();
+            if (anchor.Anchor.Wheel)
+            {
+                var wheel = await WheelAsync(anchor, cancellationToken).ConfigureAwait(false);
+                var program = await PreviewWheelAsync(anchor, wheel, wheelCursors, wheel.InitialCursor, cancellationToken).ConfigureAwait(false);
+                if (program is null) continue;
+                selectors = [program];
+            }
+            await AddAiringAsync(airings, anchor.Start, selectors, cancellationToken, anchor.Anchor.UmbrellaTitle).ConfigureAwait(false);
         }
 
         foreach (BlockOccurrence block in blocks)
@@ -247,10 +301,12 @@ internal sealed class ScheduleBuildSession(
         List<UpcomingAiring> airings,
         DateTimeOffset at,
         IEnumerable<ContentSelector> selectors,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? umbrella = null)
     {
         HashSet<string> titles = new(StringComparer.OrdinalIgnoreCase);
         HashSet<string> promoNames = new(StringComparer.OrdinalIgnoreCase);
+        if (!string.IsNullOrWhiteSpace(umbrella)) promoNames.Add(umbrella.Trim());
 
         foreach (ContentSelector selector in selectors)
         {
@@ -414,6 +470,7 @@ internal sealed class ScheduleBuildSession(
     public async ValueTask FlushAsync(CancellationToken cancellationToken)
     {
         List<PlaybackState> states = [.. _sequences.Values.Select(sequence => sequence.ToState())];
+        states.AddRange(_wheels.Values.Select(wheel => wheel.Turn));
         if (_airLog?.Aired is { Count: > 0 } aired)
         {
             // Only what's still inside the window from the end of what was planned is worth keeping.

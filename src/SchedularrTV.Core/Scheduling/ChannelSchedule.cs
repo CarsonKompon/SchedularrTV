@@ -90,6 +90,8 @@ public sealed record ScheduleEntry
     /// <summary>Human-readable origin: block name, anchor name, or <c>base rotation</c>.</summary>
     public string Source { get; init; } = string.Empty;
 
+    public string? UmbrellaTitle { get; init; }
+
     /// <summary>Set when the entry belongs to a block window.</summary>
     public string? BlockName { get; init; }
 

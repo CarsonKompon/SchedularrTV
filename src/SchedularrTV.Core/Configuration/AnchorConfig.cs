@@ -43,6 +43,12 @@ public sealed class AnchorConfig
     /// <summary>Multiple selectors are drawn from in order, one item each, per firing.</summary>
     public List<ContentSelector> Shows { get; set; } = [];
 
+    /// <summary>Take turns across firings, keeping all episodes of one firing on the same selector.</summary>
+    public bool Wheel { get; set; }
+
+    /// <summary>Optional guide title for the wheel, independent of the anchor's internal name.</summary>
+    public string? UmbrellaTitle { get; set; }
+
     /// <summary>How many consecutive items to schedule when the anchor fires.</summary>
     public int Count { get; set; } = 1;
 

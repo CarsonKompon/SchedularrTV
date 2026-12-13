@@ -23,6 +23,16 @@ An end time earlier than the start crosses midnight, such as **21:00–03:00**. 
 
 A channel anchor applies independently of a block; a block anchor applies within its active block. Base rotation fills unclaimed time.
 
+## Create a wheel show
+
+1. In **Schedule**, select **Add wheel show** under **Channel anchors** or **Anchors inside this block**.
+2. Set the time and days. For a weekly wheel, select one weekday.
+3. In each program, choose **Picked titles** and pick one series, or use a collection or search rule. Use **Add program**, **Move up** and **Move down** to set the running order.
+4. Optionally set **Umbrella title in the guide**. For example, viewers could see *Mystery Night* with *Columbo: Murder by the Book* beneath it. Leave it blank to list each series under its own name.
+5. Save changes.
+
+Each airing takes one turn. With three shows on Sundays, the first returns on the fourth Sunday with its next episode. **Episodes back to back** sets how many episodes to take from that turn's program. A program with no available media is skipped. See the [YAML example](yaml.md#wheel-shows).
+
 ## Schedule a holiday or marathon
 
 1. Add a block with its start and end times.

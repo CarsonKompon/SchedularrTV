@@ -2,6 +2,7 @@ using SchedularrTV.Core.Configuration;
 using SchedularrTV.Core.Media;
 using SchedularrTV.Core.Ordering;
 using SchedularrTV.Core.Scheduling;
+using SchedularrTV.Providers.ErsatzTv;
 using Xunit;
 
 namespace SchedularrTV.Core.Tests;
@@ -177,6 +178,66 @@ public class SchedulingEngineTests
         Assert.NotEmpty(inBlock);
         Assert.All(inBlock, e => Assert.Equal("Aqua Teen", e.Item?.SeriesName));
         Assert.All(inBlock, e => Assert.Equal("Teletoon at Night", e.BlockName));
+    }
+
+    [Fact]
+    public async Task Wheel_resumes_across_builds_and_keeps_double_bills_and_guide_titles_together()
+    {
+        ChannelConfig channel = BaseChannel();
+        channel.Anchors = [new AnchorConfig
+        {
+            Time = TimeSpan.Zero, Wheel = true, Count = 2, UmbrellaTitle = "Late Night",
+            Shows = [
+                new() { Query = "show:'Clone High'", Order = PlaybackOrder.SeasonEpisode },
+                new() { Query = "show:'Missing'" },
+                new() { Query = "show:'Aqua Teen'", Order = PlaybackOrder.SeasonEpisode }
+            ]
+        }];
+        var store = new InMemoryPlaybackStateStore();
+        var config = SchedulerConfigLoader.Parse(SchedulerConfigLoader.Serialize(Config(channel)));
+        var episodes = new List<string>();
+        for (int day = 0; day < 3; day++)
+        {
+            var engine = new SchedulingEngine(new FakeMediaLibrary(Library()), store);
+            DateTimeOffset start = Day.AddDays(day);
+            var schedule = await engine.BuildAsync(config, config.Channels.Single(), start, start.AddHours(1));
+            var entries = schedule.Entries.Where(e => e.ProgramOrigin == ProgramOrigin.Anchor).ToList();
+            Assert.Equal(start, entries.First().Start);
+            episodes.AddRange(entries.Select(e => $"{e.Item!.SeriesName} {e.Item.EpisodeNumber}"));
+            string xml = XmltvPublisher.BuildFragment(schedule, GuideMode.Programs);
+            Assert.Contains(">Late Night</title>", xml);
+            Assert.Contains($">{entries[0].Item!.SeriesName}: {entries[0].Item!.Title}</sub-title>", xml);
+        }
+        Assert.Equal(["Clone High 1", "Clone High 2", "Aqua Teen 1", "Aqua Teen 2", "Clone High 3", "Clone High 4"], episodes);
+    }
+
+    [Fact]
+    public async Task Wheel_outlook_predicts_one_program_per_airing_without_spending_turns()
+    {
+        ChannelConfig channel = BaseChannel();
+        channel.Anchors = [new AnchorConfig
+        {
+            Time = TimeSpan.FromHours(20), Days = [DayOfWeek.Monday], Wheel = true, UmbrellaTitle = "Monday Mix",
+            Shows = [new() { Query = "show:'Clone High'" }, new() { Query = "show:'Aqua Teen'" }]
+        }];
+        var store = new InMemoryPlaybackStateStore();
+        var library = new FakeMediaLibrary(Library());
+        var config = Config(channel);
+        var session = new ScheduleBuildSession(config, library, store, channel, TimeZoneInfo.Utc, Day);
+        var outlook = await session.GetOutlookAsync(TimeSpan.FromDays(14), default);
+        Assert.Equal(["Clone High", "Aqua Teen"], outlook.Airings.Select(a => Assert.Single(a.Titles)));
+        Assert.All(outlook.Airings, a => Assert.Contains("Monday Mix", a.PromoNames!));
+        await session.FlushAsync(default);
+        var schedule = await new SchedulingEngine(library, store).BuildAsync(config, channel, Day.AddHours(20), Day.AddHours(21));
+        Assert.Equal("Clone High", schedule.Entries.First().Item?.SeriesName);
+    }
+
+    [Fact]
+    public void Wheel_requires_multiple_programs()
+    {
+        ChannelConfig channel = BaseChannel();
+        channel.Anchors = [new AnchorConfig { Time = TimeSpan.Zero, Wheel = true, Show = new() { Query = "*" } }];
+        Assert.Contains(SchedulerConfigLoader.Validate(Config(channel)).Errors, error => error.Contains("at least two shows"));
     }
 
     [Fact]

@@ -43,7 +43,8 @@ public sealed record ScheduleEntryDto(
     int SegmentNumber,
     int SegmentCount,
     string? PromoTargetId,
-    string? GeneratedTemplate = null);
+    string? GeneratedTemplate = null,
+    string? UmbrellaTitle = null);
 
 public sealed record ChannelScheduleDto(
     string ChannelId,
@@ -94,7 +95,8 @@ public static class ApiMappings
         entry.SegmentNumber,
         entry.SegmentCount,
         entry.PromoTargetId,
-        entry.GeneratedTemplate);
+        entry.GeneratedTemplate,
+        entry.UmbrellaTitle);
 
     public static ChannelScheduleDto ToDto(this ChannelSchedule schedule) => new(
         schedule.ChannelId,

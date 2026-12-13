@@ -171,6 +171,28 @@ blocks:
 
 **`time`** without **`end_time`** creates an anchor slot. A window can cross midnight, and **`blocks[].anchors`** adds fixed starts inside it; see [Layer precedence](scheduling.md#layer-precedence).
 
+### Wheel shows
+
+Set `wheel: true` on a channel or nested block anchor with at least two selectors. This example rotates through three series on successive Sundays:
+
+```yaml
+anchors:
+  - name: Sunday detectives
+    time: "20:00"
+    days: [Sunday]
+    wheel: true
+    umbrella_title: Mystery Night
+    shows:
+      - include: [{show: Columbo}]
+        order: season_episode
+      - include: [{show: McCloud}]
+        order: season_episode
+      - include: [{show: McMillan & Wife}]
+        order: season_episode
+```
+
+Each entry in `shows` gets one turn, even if it selects a whole collection. `count` defaults to 1; larger values take consecutive items from the same selector. Empty selectors are skipped. The next turn and episode progress are saved per slot (parent, anchor name, time and days). `umbrella_title` is optional and changes the guide listing without changing the underlying media.
+
 ## Holidays
 
 A channel's **`holidays`** narrow what its blocks and base rotation play to holiday episodes on certain days of the year (see [Play holiday episodes for a season](web-ui-scheduling.md#play-holiday-episodes-for-a-season)):

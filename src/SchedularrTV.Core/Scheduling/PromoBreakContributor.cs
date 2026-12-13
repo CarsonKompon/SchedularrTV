@@ -51,11 +51,12 @@ internal sealed class PromoBreakContributor(IPromoSpotSubstitute? generated) : I
         IEnumerable<ContentSelector> selectors,
         DateTimeOffset at,
         string fallbackName,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string scope = "shared")
     {
         foreach (ContentSelector selector in selectors)
         {
-            MediaSequence? sequence = await session.GetSequenceAsync(selector, "shared", cancellationToken).ConfigureAwait(false);
+            MediaSequence? sequence = await session.GetSequenceAsync(selector, scope, cancellationToken).ConfigureAwait(false);
             if (sequence is null)
             {
                 continue;
@@ -753,6 +754,7 @@ internal sealed class PromoBreakPlan(
         IReadOnlyList<AnchorOccurrence> anchors = context.Build.Anchors;
         PromoTargetCache cache = context.Build.State<PromoTargetCache>();
         List<PromoTarget> targets = [];
+        Dictionary<string, int>? wheelCursors = null;
 
         for (int i = context.Build.AnchorIndex; i < anchors.Count; i++)
         {
@@ -767,7 +769,12 @@ internal sealed class PromoBreakPlan(
                 break;
             }
 
-            if (!cache.TryGetValue(anchor, out PromoTarget? target))
+            PromoTarget? target;
+            if (anchor.Anchor.Wheel)
+            {
+                target = await BuildTargetAsync(anchor, cancellationToken, wheelCursors ??= []).ConfigureAwait(false);
+            }
+            else if (!cache.TryGetValue(anchor, out target))
             {
                 target = await BuildTargetAsync(anchor, cancellationToken).ConfigureAwait(false);
                 cache[anchor] = target;
@@ -782,6 +789,22 @@ internal sealed class PromoBreakPlan(
         return targets;
     }
 
-    private ValueTask<PromoTarget?> BuildTargetAsync(AnchorOccurrence anchor, CancellationToken cancellationToken) =>
-        PromoBreakContributor.SampleTargetAsync(Session, anchor.Anchor.AllSelectors(), anchor.Start, anchor.Name, cancellationToken);
+    private async ValueTask<PromoTarget?> BuildTargetAsync(AnchorOccurrence anchor, CancellationToken cancellationToken,
+        Dictionary<string, int>? wheelCursors = null)
+    {
+        if (!anchor.Anchor.Wheel)
+        {
+            return await PromoBreakContributor.SampleTargetAsync(Session, anchor.Anchor.AllSelectors(), anchor.Start, anchor.Name, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        var wheel = await Session.WheelAsync(anchor, cancellationToken).ConfigureAwait(false);
+        var program = await Session.PreviewWheelAsync(anchor, wheel, wheelCursors ?? [], wheel.Turn.Cursor, cancellationToken).ConfigureAwait(false);
+        if (program is null) return null;
+        var target = await PromoBreakContributor.SampleTargetAsync(Session, [program], anchor.Start, anchor.Name, cancellationToken, wheel.Scope)
+            .ConfigureAwait(false);
+        return target is not null && anchor.Anchor.UmbrellaTitle?.Trim() is { Length: > 0 } title
+            ? target with { DisplayName = title, ShowIds = [title, .. target.ShowIds] }
+            : target;
+    }
 }

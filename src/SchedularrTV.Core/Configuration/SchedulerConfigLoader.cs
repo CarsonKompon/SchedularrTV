@@ -850,6 +850,16 @@ public static class SchedulerConfigLoader
             return;
         }
 
+        if (anchor.Wheel && selectors.Count < 2)
+        {
+            errors.Add($"{scope}: a wheel needs at least two shows.");
+        }
+
+        if (!anchor.Wheel && !string.IsNullOrWhiteSpace(anchor.UmbrellaTitle))
+        {
+            errors.Add($"{scope}: 'umbrella_title' requires 'wheel: true'.");
+        }
+
         foreach (ContentSelector selector in selectors)
         {
             ValidateSelector(selector, scope, config, errors);
