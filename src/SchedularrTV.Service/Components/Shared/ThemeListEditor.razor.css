@@ -1,0 +1,11 @@
+.event { margin-top: 10px; background: var(--panel-2); }
+.event-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 12px 16px; }
+.event-head .heading-toggle { flex: 1 1 210px; min-width: 0; text-align: left; }
+.event-label { display: grid; gap: 4px; overflow-wrap: anywhere; }
+.event-label strong { font-size: 14px; }
+.event-label small { color: var(--muted); font-weight: 400; font-size: 12px; }
+.event-head .check { margin: 0 0 0 6px; }
+.event-body { padding: 16px; border-top: 1px solid var(--line); }
+.event-body input[type=month] { width: 100%; color-scheme: dark; color: var(--text); background: var(--bg-elev); padding: 9px 12px; font: inherit; border: 1px solid var(--line); }
+.event-body .hint { margin-bottom: 12px; }
+.event-body ::deep .card { background: var(--panel) !important; }

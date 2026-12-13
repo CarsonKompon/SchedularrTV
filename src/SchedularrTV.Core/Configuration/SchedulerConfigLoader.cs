@@ -289,9 +289,10 @@ public static class SchedulerConfigLoader
 
             ValidateTimeZone(channel.TimeZone, $"{scope}.time_zone", errors);
 
-            if (channel.BaseRotation is null && !channel.Blocks.Any(block => !block.FollowOnly) && channel.Anchors.Count == 0 && channel.Follow is not { Enabled: true })
+            if (channel.BaseRotation is null && !channel.Blocks.Any(block => !block.FollowOnly) && channel.Anchors.Count == 0
+                && !channel.Themes.Any(t => t.Enabled) && channel.Follow is not { Enabled: true })
             {
-                errors.Add($"{scope}: define at least a base_rotation, a block or an anchor.");
+                errors.Add($"{scope}: define at least a base_rotation, a block, a theme or an anchor.");
             }
 
             if (channel.BaseRotation is null)
@@ -337,6 +338,17 @@ public static class SchedulerConfigLoader
             foreach (AnchorConfig anchor in channel.Anchors)
             {
                 ValidateAnchor(anchor, $"{scope}.anchors[{anchor.Name ?? anchor.Time.ToString()}]", config, errors);
+            }
+
+            HashSet<string> themeNames = new(StringComparer.OrdinalIgnoreCase);
+            foreach (ChannelTheme theme in channel.Themes.Where(t => t.Enabled))
+            {
+                string themeScope = $"{scope}.themes[{theme.Name}]";
+                if (string.IsNullOrWhiteSpace(theme.Name) || !themeNames.Add(theme.Name.Trim()))
+                    errors.Add($"{themeScope}: give each theme a unique name.");
+                if (theme.DateProblem() is { } problem)
+                    errors.Add($"{themeScope}: {problem}");
+                ValidateSelector(theme.Programming, $"{themeScope}.programming", config, errors);
             }
 
             foreach (ChannelHoliday holiday in channel.Holidays ?? [])
@@ -1175,6 +1187,16 @@ public static class SchedulerConfigLoader
             foreach (AnchorConfig anchor in channel.Anchors)
             {
                 NormalizeSelector(anchor.Show);
+            }
+
+            channel.Themes ??= [];
+            foreach (ChannelTheme theme in channel.Themes)
+            {
+                theme.Name = theme.Name?.Trim() ?? "";
+                theme.Start = theme.Start?.Trim() ?? "";
+                theme.End = theme.End?.Trim();
+                theme.Programming ??= new ContentSelector();
+                NormalizeSelector(theme.Programming);
             }
 
             channel.Holidays ??= [];

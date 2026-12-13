@@ -694,7 +694,8 @@ public sealed class SchedulingEngine(
         string rotationKey = activeBlock?.Block.Name ?? "__base__";
 
         // A holiday narrows what plays to its episodes (or fills in for them); without a pick, the usual programming.
-        if (ChannelHolidays.At(session.Config, channel, at, session.TimeZone) is { } holiday && (selectors.Count > 0 || holiday.Global))
+        if (activeBlock?.Theme is null && ChannelHolidays.At(session.Config, channel, at, session.TimeZone) is { } holiday
+            && (selectors.Count > 0 || holiday.Global))
         {
             ProgramPick? holidayPick = await HolidayProgramming.TakeAsync(session, holiday, rotationKey, selectors, at, gap, cancellationToken)
                 .ConfigureAwait(false);
@@ -730,7 +731,7 @@ public sealed class SchedulingEngine(
             for (int i = 0; i < selectors.Count; i++)
             {
                 ContentSelector selector = selectors[(offset + i) % selectors.Count];
-                MediaSequence? sequence = await session.GetSequenceAsync(selector, "shared", cancellationToken).ConfigureAwait(false);
+                MediaSequence? sequence = await session.GetSequenceAsync(selector, ThemedProgramming.Scope(activeBlock?.Theme), cancellationToken).ConfigureAwait(false);
 
                 if (sequence is null || sequence.IsEmpty)
                 {

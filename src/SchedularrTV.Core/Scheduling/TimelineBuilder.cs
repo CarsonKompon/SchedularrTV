@@ -6,6 +6,8 @@ namespace SchedularrTV.Core.Scheduling;
 /// <summary>One concrete occurrence of a block window on the timeline.</summary>
 public sealed record BlockOccurrence(BlockConfig Block, DateTimeOffset Start, DateTimeOffset End, int Priority)
 {
+    internal ChannelTheme? Theme { get; init; }
+
     /// <summary>False when the build window cuts into an already-running block.</summary>
     public bool StartsBlock { get; init; } = true;
 

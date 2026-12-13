@@ -745,7 +745,8 @@ internal sealed class PromoBreakPlan(
             ? active.Block.Shows
             : context.Channel.BaseRotation is not null ? [context.Channel.BaseRotation] : [];
 
-        return await PromoBreakContributor.SampleTargetAsync(Session, selectors, boundary, active?.Block.Name ?? "up next", cancellationToken)
+        return await PromoBreakContributor.SampleTargetAsync(Session, selectors, boundary, active?.Block.Name ?? "up next", cancellationToken,
+                ThemedProgramming.Scope(active?.Theme))
             .ConfigureAwait(false);
     }
 

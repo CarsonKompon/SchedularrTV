@@ -23,6 +23,20 @@ An end time earlier than the start crosses midnight, such as **21:00–03:00**. 
 
 A channel anchor applies independently of a block; a block anchor applies within its active block. Base rotation fills unclaimed time.
 
+## Themed programming
+
+Use a theme to replace a channel's lineup with a dedicated selection of shows and movies. To narrow the usual lineup to special episodes instead, use **Holidays**.
+
+1. Open a channel's **Schedule → Themed programming → Add theme**.
+2. Name the theme and choose **One day**, **Week**, **Calendar month**, **Number of days** or **Date range**. For **Week**, pick **The week of** a date to cover the Sunday through Saturday containing it, or choose a numbered or last week of a month. Numbered weeks start on the corresponding Sunday. For seven days starting on any weekday, use **Number of days** and enter `7`. Date ranges include both selected dates.
+3. **Repeat** defaults to **Every year**. Choose **Once** for a one-time event. Dates use the channel's time zone.
+4. Under **What plays during this theme**, choose picked shows and movies, a collection, a package show or a search rule. The eye beside a query previews the matching media.
+5. To keep fixed-time shows and wheels, tick **Keep fixed-time anchors and wheel shows**. Select **Done**, then **Save changes**.
+
+Themes run from local midnight through the end of the final day. Regular blocks, rotation and holiday rules resume afterward. Archive Follow takes priority. Use the arrows to order overlapping themes: the first enabled theme with playable media wins. A theme with no matches produces a warning and falls through to the next theme or normal lineup.
+
+The guide keeps each title and lists the theme as an XMLTV category. See [YAML examples](yaml.md#themed-programming).
+
 ## Create a wheel show
 
 1. In **Schedule**, select **Add wheel show** under **Channel anchors** or **Anchors inside this block**.
@@ -131,7 +145,7 @@ See [Breaks and promos](web-ui-breaks.md) for break controls and the relevant pl
 
 ## Resolve overlaps
 
-**Archive Follow** slots take precedence, followed by block anchors, channel anchors, block windows, base rotation, and gap packing. Overlapping windows use priorities; lower-priority windows are clipped.
+**Archive Follow** slots take precedence, followed by themed programming, block anchors, channel anchors, block windows, base rotation, and gap packing. A theme can keep anchors. Overlapping windows use priorities; lower-priority windows are clipped.
 
 Check **Day at a glance** for configured timing and **Dashboard → Guide** for the published result. See [Layer precedence](scheduling.md#layer-precedence) for default priorities.
 

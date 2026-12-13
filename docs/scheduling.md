@@ -7,10 +7,11 @@ The scheduler combines fixed starts, programming windows, and a fallback rotatio
 | Priority | Layer |
 | --- | --- |
 | Highest | Enabled **Archive Follow** slots |
-| 2 | **Block anchors** inside an active block |
-| 3 | **Channel anchors**, including blocks with no end time |
-| 4 | **Block windows** with start and end times |
-| 5 | **Base rotation** |
+| 2 | [**Themed programming**](web-ui-scheduling.md#themed-programming), except anchors the theme keeps |
+| 3 | **Block anchors** inside an active block |
+| 4 | **Channel anchors**, including blocks with no end time |
+| 5 | **Block windows** with start and end times |
+| 6 | **Base rotation** |
 | Lowest | **Gap packing** |
 
 Overlapping windows use priority: specific-date rules default to `100`, anchor slots to `50`, and windows to `10`. Lower-priority windows are clipped.

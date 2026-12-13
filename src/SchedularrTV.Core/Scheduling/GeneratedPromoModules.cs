@@ -42,19 +42,20 @@ internal sealed class GeneratedPromoSubstitute : IPromoSpotSubstitute
         {
             // Worked out once per build: every drop cadence on the channel's programming.
             List<DropPlan> found = [];
-            IEnumerable<ContentSelector> selectors = context.Build.Blocks.SelectMany(block => block.Block.Shows)
-                .Concat(context.Build.Anchors.SelectMany(anchor => anchor.Anchor.AllSelectors()));
+            IEnumerable<(ContentSelector Selector, string Scope)> selectors = context.Build.Blocks
+                .SelectMany(block => block.Block.Shows.Select(selector => (selector, ThemedProgramming.Scope(block.Theme))))
+                .Concat(context.Build.Anchors.SelectMany(anchor => anchor.Anchor.AllSelectors()).Select(selector => (selector, "shared")));
             if (context.Channel.BaseRotation is { } rotation)
             {
-                selectors = selectors.Append(rotation);
+                selectors = selectors.Append((rotation, "shared"));
             }
 
-            foreach (ContentSelector selector in selectors.Distinct())
+            foreach (var (selector, scope) in selectors.Distinct())
             {
                 MediaSequence? sequence;
                 try
                 {
-                    sequence = await context.Session.GetSequenceAsync(selector, "shared", cancellationToken).ConfigureAwait(false);
+                    sequence = await context.Session.GetSequenceAsync(selector, scope, cancellationToken).ConfigureAwait(false);
                 }
                 catch (SchedulerConfigurationException)
                 {
@@ -106,7 +107,8 @@ internal sealed class GeneratedPromoSubstitute : IPromoSpotSubstitute
                 continue;
             }
 
-            if (await PromoBreakContributor.SampleTargetAsync(context.Session, block.Block.Shows, block.Start, block.Block.Name, cancellationToken).ConfigureAwait(false) is { } target)
+            if (await PromoBreakContributor.SampleTargetAsync(context.Session, block.Block.Shows, block.Start, block.Block.Name,
+                    cancellationToken, ThemedProgramming.Scope(block.Theme)).ConfigureAwait(false) is { } target)
             {
                 targets.Add(target);
             }

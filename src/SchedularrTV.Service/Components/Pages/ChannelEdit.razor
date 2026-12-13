@@ -399,9 +399,11 @@ else
     else if (_tab == "schedule")
     {
         <div class="card">
-            <div class="card-head"><h2>Day at a glance</h2></div>
+            <div class="card-head"><h2>@(_channel.Themes.Count > 0 ? "Regular day at a glance" : "Day at a glance")</h2></div>
             <DayTimeline Blocks="_channel.Blocks" AnchorTimes="AnchorTimes" />
         </div>
+
+        <ThemeListEditor Channel="_channel" />
 
         <ChannelBlockList Blocks="_channel.Blocks" Changed="Editor.MarkDirty" />
 

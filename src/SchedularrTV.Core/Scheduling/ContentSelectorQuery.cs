@@ -93,6 +93,11 @@ public static class ContentSelectorQuery
             yield return rotation;
         }
 
+        foreach (var theme in channel.Themes.Where(t => t.Enabled))
+        {
+            yield return theme.Programming;
+        }
+
         foreach (ContentSelector selector in channel.Anchors.SelectMany(anchor => anchor.AllSelectors()))
         {
             yield return selector;

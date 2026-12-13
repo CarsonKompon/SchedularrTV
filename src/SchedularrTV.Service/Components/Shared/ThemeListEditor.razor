@@ -1,0 +1,243 @@
+@inject ConfigEditor Editor
+@inject TimeProvider Clock
+
+<section class="card">
+    <div class="card-head">
+        <h2>Themed programming</h2>
+        <div class="spacer"></div>
+        <button class="btn btn-sm" @onclick="Add">
+            <Icon Name="plus" Size="15" />Add theme
+        </button>
+    </div>
+    <p class="hint">Choose what plays on special dates. The regular schedule resumes automatically.</p>
+    @if (Channel.Themes.Count > 1)
+    {
+        <p class="hint">If dates overlap, the first enabled theme with playable media wins. Use the arrows to change the order.</p>
+    }
+    @for (int i = 0; i < Channel.Themes.Count; i++)
+    {
+        int index = i;
+        var theme = Channel.Themes[i];
+        var title = string.IsNullOrWhiteSpace(theme.Name) ? "Untitled theme" : theme.Name;
+        <div class="event" @key="theme">
+            <div class="event-head">
+                <button class="heading-toggle" aria-expanded="@(_editing == theme ? "true" : "false")" @onclick="() => Toggle(theme)">
+                    <Icon Name="@(_editing == theme ? "chevron-down" : "chevron-right")" Size="16" />
+                    <span class="event-label">
+                        <strong>@title</strong>
+                        <small>@Describe(theme)@(theme.Yearly ? " · Every year" : " · Once")</small>
+                    </span>
+                </button>
+                @if (Channel.Themes.Count > 1)
+                {
+                    <button class="btn btn-sm btn-icon" title="Higher priority" aria-label="@($"Move {title} up")" disabled="@(index == 0)" @onclick="() => Move(index, -1)"><Icon Name="arrow-up" Size="14" /></button>
+                    <button class="btn btn-sm btn-icon" title="Lower priority" aria-label="@($"Move {title} down")" disabled="@(index + 1 == Channel.Themes.Count)" @onclick="() => Move(index, 1)"><Icon Name="arrow-down" Size="14" /></button>
+                }
+                <label class="check"><input type="checkbox" @bind="theme.Enabled" @bind:after="Editor.MarkDirty" />Enabled</label>
+            </div>
+            @if (_editing == theme)
+            {
+                <div class="event-body">
+                    <label class="field">
+                        <span>Theme name</span>
+                        <input type="text" @bind="theme.Name" @bind:after="Editor.MarkDirty" placeholder="e.g. Space Week" />
+                    </label>
+                    <div class="grid @(theme.Period is ThemePeriod.Range or ThemePeriod.Days or ThemePeriod.Week ? "grid-4" : "grid-3")">
+                        <label class="field">
+                            <span>Duration</span>
+                            <select value="@theme.Period" @onchange="e => ChangePeriod(theme, e)">
+                                <option value="Day">One day</option>
+                                <option value="Week">Week</option>
+                                <option value="Month">Calendar month</option>
+                                <option value="Days">Number of days</option>
+                                <option value="Range">Date range</option>
+                            </select>
+                        </label>
+                        @if (theme.Period == ThemePeriod.Week)
+                        {
+                            <label class="field">
+                                <span>Which week?</span>
+                                <select value="@(theme.WeekOfMonth?.ToString() ?? "")" @onchange="e => ChangeWeek(theme, e)">
+                                    <option value="">Week containing a date</option>
+                                    <option value="1">1st week of the month</option>
+                                    <option value="2">2nd week of the month</option>
+                                    <option value="3">3rd week of the month</option>
+                                    <option value="4">4th week of the month</option>
+                                    <option value="5">5th week (when present)</option>
+                                    <option value="-1">Last week of the month</option>
+                                </select>
+                            </label>
+                        }
+                        <label class="field">
+                            @if (theme.Period == ThemePeriod.Month || theme.WeekOfMonth.HasValue)
+                            {
+                                <span>Month</span>
+                                <input type="month" value="@(theme.FirstDay()?.ToString("yyyy-MM"))" @onchange="e => SetDate(theme, e)" />
+                            }
+                            else
+                            {
+                                <span>@(theme.Period switch { ThemePeriod.Day => "Date", ThemePeriod.Week => "The week of", _ => "First day" })</span>
+                                <input type="date" value="@theme.Start" @onchange="e => SetDate(theme, e)" />
+                            }
+                        </label>
+                        @if (theme.Period == ThemePeriod.Range)
+                        {
+                            <label class="field">
+                                <span>Last day (inclusive)</span>
+                                <input type="date" min="@theme.Start" value="@theme.End" @onchange="e => { theme.End = e.Value?.ToString(); Editor.MarkDirty(); }" />
+                            </label>
+                        }
+                        else if (theme.Period == ThemePeriod.Days)
+                        {
+                            <label class="field">
+                                <span>Days</span>
+                                <input type="number" min="1" max="365" @bind="theme.Days" @bind:after="Editor.MarkDirty" />
+                            </label>
+                        }
+                        <label class="field">
+                            <span>Repeat</span>
+                            <select value="@(theme.Yearly ? "yearly" : "once")" @onchange="e => SetRepeat(theme, e)">
+                                <option value="yearly">Every year</option>
+                                <option value="once">Once</option>
+                            </select>
+                        </label>
+                    </div>
+                    @if (theme.DateProblem() is { } problem)
+                    {
+                        <p class="field-error" role="alert">@problem</p>
+                    }
+                    else if (theme.Period == ThemePeriod.Week)
+                    {
+                        <p class="hint">
+                            @(theme.WeekOfMonth.HasValue
+                                ? "Weeks run Sunday to Saturday, counted from the first Sunday in the month."
+                                : "The Sunday through Saturday containing the selected date.")
+                            @if (theme.WeekOfMonth == 5) { <text>Years without a fifth Sunday are skipped.</text> }
+                            <strong>@Describe(theme)</strong>
+                        </p>
+                    }
+                    <p class="hint">Runs from midnight through the last day in @Zone.Id. Replaces blocks, base rotation and holiday programming. Archive Follow still takes priority.</p>
+                    <label class="check">
+                        <input type="checkbox" @bind="theme.KeepAnchors" @bind:after="Editor.MarkDirty" />
+                        Keep fixed-time anchors and wheel shows during this theme
+                    </label>
+                    <SelectorEditor Selector="theme.Programming" Label="What plays during this theme" DefaultMode="include" Changed="Editor.MarkDirty" />
+                    <p class="hint">If nothing matches, the next theme or the usual schedule plays instead.</p>
+                    <div class="row row-wrap">
+                        @if (_confirm)
+                        {
+                            <button class="btn btn-sm btn-danger" @onclick="() => Remove(theme)">Confirm removal</button>
+                            <button class="btn btn-sm" @onclick="() => _confirm = false">Cancel</button>
+                        }
+                        else
+                        {
+                            <button class="btn btn-sm btn-danger" @onclick="() => _confirm = true">Remove theme</button>
+                        }
+                        <div class="spacer"></div>
+                        <button class="btn btn-sm btn-primary" @onclick="() => Toggle(theme)">Done</button>
+                    </div>
+                </div>
+            }
+        </div>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public ChannelConfig Channel { get; set; } = default!;
+    private bool _confirm;
+    private ChannelTheme? _editing;
+    private TimeZoneInfo Zone => SchedulingEngine.ResolveTimeZone(string.IsNullOrWhiteSpace(Channel.TimeZone)
+        ? Editor.Working.Settings.TimeZone : Channel.TimeZone);
+    private DateOnly Today => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(Clock.GetUtcNow(), Zone).DateTime);
+
+    private void Add()
+    {
+        string name = "New theme";
+        for (int n = 2; Channel.Themes.Any(t => string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase)); n++)
+            name = $"New theme {n}";
+        var theme = new ChannelTheme { Name = name, Start = FormatDate(Today, ThemePeriod.Day) };
+        Channel.Themes.Add(theme);
+        Toggle(theme);
+        Editor.MarkDirty();
+    }
+
+    private static string FormatDate(DateOnly date, ThemePeriod period) =>
+        date.ToString(period == ThemePeriod.Month ? "yyyy-MM" : "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+
+    private void ChangePeriod(ChannelTheme theme, ChangeEventArgs args)
+    {
+        var date = theme.FirstDay() ?? Today;
+        var previous = theme.In(date.Year);
+        theme.Period = Enum.Parse<ThemePeriod>(args.Value!.ToString()!);
+        if (theme.Period is ThemePeriod.Days or ThemePeriod.Range) date = previous?.Start ?? date;
+        var last = previous?.End ?? date;
+        theme.WeekOfMonth = null;
+        theme.Start = FormatDate(date, theme.Period);
+        theme.End = theme.Period == ThemePeriod.Range ? FormatDate(last, ThemePeriod.Range) : null;
+        theme.Days = theme.Period == ThemePeriod.Days ? Math.Min(365, last.DayNumber - date.DayNumber + 1) : null;
+        Editor.MarkDirty();
+    }
+
+    private void ChangeWeek(ChannelTheme theme, ChangeEventArgs args)
+    {
+        var date = theme.FirstDay() ?? Today;
+        theme.WeekOfMonth = int.TryParse(args.Value?.ToString(), out int week) ? week : null;
+        theme.Start = FormatDate(date, theme.WeekOfMonth.HasValue ? ThemePeriod.Month : ThemePeriod.Day);
+        Editor.MarkDirty();
+    }
+
+    private void SetDate(ChannelTheme theme, ChangeEventArgs args)
+    {
+        theme.Start = args.Value?.ToString() ?? "";
+        if (theme.Period == ThemePeriod.Range && string.CompareOrdinal(theme.Start, theme.End) > 0)
+            theme.End = theme.Start;
+        Editor.MarkDirty();
+    }
+
+    private void SetRepeat(ChannelTheme theme, ChangeEventArgs args)
+    {
+        theme.Yearly = args.Value?.ToString() == "yearly";
+        Editor.MarkDirty();
+    }
+
+    private string Describe(ChannelTheme theme)
+    {
+        if (theme.FirstDay() is not { } first || theme.DateProblem() is not null) return "Check dates";
+        DateOnly today = Today;
+        int year = theme.Yearly ? Math.Max(first.Year, today.Year - 1) : first.Year;
+        // A fifth Sunday in February may be decades away.
+        int years = theme.Yearly ? (theme.WeekOfMonth == 5 && first.Month == 2 ? 400 : 9) : 0;
+        for (int i = 0; i <= years; i++)
+        {
+            if (theme.In(year + i) is not { } dates || theme.Yearly && dates.End < today) continue;
+            string status = dates.End < today ? "Ended · " : theme.Enabled && today >= dates.Start ? "In progress · " : "";
+            return status + (theme.Period switch
+            {
+                ThemePeriod.Day => $"{dates.Start:ddd, MMM d, yyyy}",
+                ThemePeriod.Week or ThemePeriod.Days or ThemePeriod.Range => $"{dates.Start:MMM d, yyyy} – {dates.End:MMM d, yyyy}",
+                _ => $"{dates.Start:MMMM yyyy}"
+            });
+        }
+        return "Choose a date";
+    }
+
+    private void Toggle(ChannelTheme theme)
+    {
+        _editing = _editing == theme ? null : theme;
+        _confirm = false;
+    }
+
+    private void Move(int index, int delta)
+    {
+        var list = Channel.Themes;
+        (list[index], list[index + delta]) = (list[index + delta], list[index]);
+        Editor.MarkDirty();
+    }
+
+    private void Remove(ChannelTheme theme)
+    {
+        Channel.Themes.Remove(theme);
+        _editing = null;
+        Editor.MarkDirty();
+    }
+}

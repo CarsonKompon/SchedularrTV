@@ -53,12 +53,12 @@ public static class DropStatusReader
 
         Dictionary<string, (List<string> Where, MediaSequence Sequence)> found = new(StringComparer.Ordinal);
         List<string> order = [];
-        foreach ((string where, ContentSelector selector) in Programming(channel))
+        foreach ((string where, ContentSelector selector, ChannelTheme? theme) in Programming(channel))
         {
             MediaSequence? sequence;
             try
             {
-                sequence = await session.GetSequenceAsync(selector, "shared", cancellationToken).ConfigureAwait(false);
+                sequence = await session.GetSequenceAsync(selector, ThemedProgramming.Scope(theme), cancellationToken).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is SchedulerConfigurationException or QueryParseException)
             {
@@ -153,18 +153,23 @@ public static class DropStatusReader
             released, scheduled, status.Cycle, status.LatestDrop, next, onBreak, finished, plan.Reset);
     }
 
-    private static IEnumerable<(string Where, ContentSelector Selector)> Programming(ChannelConfig channel)
+    private static IEnumerable<(string Where, ContentSelector Selector, ChannelTheme? Theme)> Programming(ChannelConfig channel)
     {
         if (channel.BaseRotation is { } rotation)
         {
-            yield return ("Base rotation", rotation);
+            yield return ("Base rotation", rotation, null);
+        }
+
+        foreach (var theme in channel.Themes.Where(t => t.Enabled))
+        {
+            yield return (theme.Name, theme.Programming, theme);
         }
 
         foreach (AnchorConfig anchor in channel.Anchors)
         {
             foreach (ContentSelector selector in anchor.AllSelectors())
             {
-                yield return (AnchorName(anchor), selector);
+                yield return (AnchorName(anchor), selector, null);
             }
         }
 
@@ -172,14 +177,14 @@ public static class DropStatusReader
         {
             foreach (ContentSelector selector in block.Shows)
             {
-                yield return (block.Name, selector);
+                yield return (block.Name, selector, null);
             }
 
             foreach (AnchorConfig anchor in block.Anchors)
             {
                 foreach (ContentSelector selector in anchor.AllSelectors())
                 {
-                    yield return ($"{block.Name}: {AnchorName(anchor)}", selector);
+                    yield return ($"{block.Name}: {AnchorName(anchor)}", selector, null);
                 }
             }
         }

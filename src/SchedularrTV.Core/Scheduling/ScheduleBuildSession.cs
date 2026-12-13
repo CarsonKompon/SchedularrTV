@@ -109,7 +109,7 @@ internal sealed class ScheduleBuildSession(
 
     public async Task<Timeline> BuildTimelineAsync(DateTimeOffset start, DateTimeOffset end, CancellationToken cancellationToken)
     {
-        Timeline timeline = await Timeline.BuildAsync(config, channel, library, timeZone, start, end, Overlays, cancellationToken).ConfigureAwait(false);
+        Timeline timeline = await Timeline.BuildAsync(this, library, start, end, cancellationToken).ConfigureAwait(false);
         OverlaySlots = timeline.Slots;
         return timeline;
     }
@@ -278,7 +278,7 @@ internal sealed class ScheduleBuildSession(
 
         DateTimeOffset end = planStart + horizon;
         // Built with the same overlays as the schedule, so trailers can name what an overlay slot will air.
-        Timeline timeline = await Timeline.BuildAsync(config, channel, library, timeZone, planStart, end, Overlays, cancellationToken).ConfigureAwait(false);
+        Timeline timeline = await Timeline.BuildAsync(this, library, planStart, end, cancellationToken).ConfigureAwait(false);
         IReadOnlyList<BlockOccurrence> blocks = timeline.Blocks;
         IReadOnlyList<AnchorOccurrence> anchors = timeline.Anchors;
 
@@ -300,7 +300,7 @@ internal sealed class ScheduleBuildSession(
 
         foreach (BlockOccurrence block in blocks)
         {
-            await AddAiringAsync(airings, block.Start, block.Block.Shows, cancellationToken).ConfigureAwait(false);
+            await AddAiringAsync(airings, block.Start, block.Block.Shows, cancellationToken, block.Theme?.Name).ConfigureAwait(false);
         }
 
         HashSet<string> rotation = new(StringComparer.OrdinalIgnoreCase);

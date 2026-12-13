@@ -63,6 +63,7 @@ Keys use **snake_case**. Durations use units such as **`500ms`**, **`10s`**, **`
 | **`auto_temporal_tags`** | Seasonal commercial matching |
 | **`interstitials`**, **`mid_roll`** | Break content and placement |
 | **`anchors`**, **`blocks`** | Fixed starts and programming windows |
+| **`themes`** | Annual or one-off programming for a day, week, month, custom number of days or date range |
 | **`always_on`** | Continuous playback rather than on-demand streaming |
 | **`always_on_counts_as_watched`** | Watched-only plugin behavior for a continuous channel; defaults to true |
 | **`encoding`** | Per-channel ErsatzTV hardware, height, and bitrate overrides |
@@ -258,6 +259,48 @@ anchors:
 ```
 
 Each entry in `shows` gets one turn, even if it selects a whole collection. `count` defaults to 1; larger values take consecutive items from the same selector. Empty selectors are skipped. The next turn and episode progress are saved per slot (parent, anchor name, time and days). `umbrella_title` is optional and changes the guide listing without changing the underlying media.
+
+## Themed programming
+
+Add `themes` to a channel. Each `programming` entry is a standard selector and can use a collection, picked titles, a package or a query.
+
+```yaml
+themes:
+  - name: Shark Week
+    period: week
+    start: "2027-07-11"
+    yearly: false
+    programming:
+      query: "(kind == 'Episode' OR kind == 'Movie') AND (title:'shark' OR plot:'shark' OR show CONTAINS 'shark' OR tag:'shark')"
+  - name: Movie Month
+    period: month
+    start: "2027-11"
+    yearly: true
+    programming:
+      query: "kind == 'Movie'"
+      order: shuffle
+  - name: Action Day
+    period: day
+    start: "2027-03-24"
+    yearly: true
+    keep_anchors: true
+    programming:
+      query: "(kind == 'Episode' OR kind == 'Movie') AND genre:'Action'"
+  - name: Winter break
+    period: range
+    start: "2027-12-26"
+    end: "2028-01-02"
+    programming:
+      query: "genre:'Family'"
+```
+
+`period` defaults to `day`. `week` covers the Sunday through Saturday containing `start`, recalculated each year. To choose a week of a month, use `period: week`, `start: "2027-11"` and `week_of_month: 2` for the week starting on November's second Sunday. Use 1–5 or `-1` for the last Sunday. Annual fifth-week themes skip years without a fifth Sunday in that month.
+
+`month` covers the whole calendar month. Use `period: days` with `days: 7` for seven days starting on the specified date (1–365 days supported), or `period: range` with `start` and `end` for inclusive calendar dates.
+
+`yearly` defaults to true. Repeats begin with the chosen year and can cross New Year. An annual range must finish before the next anniversary. A February 29 start only occurs in leap years. Set `yearly: false` for a one-off event, including a longer multi-year range.
+
+Give enabled themes unique names. The first playable theme in list order wins an overlap. `enabled: false` pauses a theme. `keep_anchors` defaults to false and applies to channel and nested anchors, including wheels. A theme has separate playback progress and replaces ordinary blocks, base rotation and holiday rules, below Archive Follow. The guide lists the theme name as a category.
 
 ## Holidays
 

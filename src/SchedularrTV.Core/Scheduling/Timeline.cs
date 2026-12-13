@@ -12,21 +12,30 @@ internal sealed record Timeline(
     IReadOnlyList<ArchiveGuideDay> GuideDays)
 {
     public static async Task<Timeline> BuildAsync(
-        SchedulerConfig config,
-        ChannelConfig channel,
+        ScheduleBuildSession session,
         IMediaLibrary library,
-        TimeZoneInfo timeZone,
         DateTimeOffset start,
         DateTimeOffset end,
-        IReadOnlyList<ITimelineContributor> contributors,
         CancellationToken cancellationToken)
     {
+        ChannelConfig channel = session.Channel;
+        TimeZoneInfo timeZone = session.TimeZone;
         IReadOnlyList<BlockOccurrence> regular = TimelineBuilder.BuildBlockOccurrences(channel, timeZone, start, end);
         IReadOnlyList<AnchorOccurrence> anchors = TimelineBuilder.BuildAnchorOccurrences(channel, regular, timeZone, start, end);
+        List<ScheduleDiagnostic> diagnostics = [];
+        var themes = await ThemedProgramming.WindowsAsync(session, start, end, diagnostics, cancellationToken).ConfigureAwait(false);
+        if (themes.Count > 0)
+        {
+            // Resolve overlapping events before deciding which fixed slots may air, including
+            // anchors nested in the original block windows.
+            regular = TimelineBuilder.Flatten([.. themes, .. regular], start, end);
+            anchors = anchors.Where(a => !regular.Any(b => b.Theme is { KeepAnchors: false }
+                && b.Start <= a.Start && a.Start < b.End)).ToList();
+        }
 
         List<TimelineOverlay> overlays = [];
-        var context = new TimelineContext(config, channel, library, timeZone, start, end, regular);
-        foreach (ITimelineContributor contributor in contributors)
+        var context = new TimelineContext(session.Config, channel, library, timeZone, start, end, regular);
+        foreach (ITimelineContributor contributor in session.Overlays)
         {
             if (await contributor.OverlayAsync(context, cancellationToken).ConfigureAwait(false) is { } overlay)
             {
@@ -36,7 +45,7 @@ internal sealed record Timeline(
 
         if (overlays.Count == 0)
         {
-            return new Timeline(regular, anchors, new Dictionary<BlockConfig, IOverlaySlot>(), [], []);
+            return new Timeline(regular, anchors, new Dictionary<BlockConfig, IOverlaySlot>(), diagnostics, []);
         }
 
         // Overlay slots outrank everything regular they cover, and the anchors inside them don't air.
@@ -54,7 +63,7 @@ internal sealed record Timeline(
             blocks,
             anchors,
             slots,
-            [.. overlays.SelectMany(overlay => overlay.Diagnostics)],
+            [.. diagnostics, .. overlays.SelectMany(overlay => overlay.Diagnostics)],
             [.. overlays.SelectMany(overlay => overlay.GuideDays)]);
     }
 }

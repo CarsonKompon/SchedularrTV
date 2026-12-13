@@ -311,6 +311,9 @@ public sealed class ChannelConfig
     /// <summary>Channel-level fixed slots. Equivalent to a block with a time and no end time.</summary>
     public List<AnchorConfig> Anchors { get; set; } = [];
 
+    /// <summary>Full-day programming takeovers, highest precedence first.</summary>
+    public List<ChannelTheme> Themes { get; set; } = [];
+
     /// <summary>
     /// Days of the year when what plays is narrowed to holiday episodes (see <see cref="ChannelHoliday"/>). The first
     /// one whose days include a programme's start applies to it.
