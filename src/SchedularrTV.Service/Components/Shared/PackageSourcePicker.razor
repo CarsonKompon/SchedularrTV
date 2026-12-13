@@ -1,0 +1,53 @@
+<div class="field">
+    <span>@Label</span>
+    <div class="row">
+        <button type="button" class="btn btn-sm" @onclick="() => _open = !_open" title="@(Catalog.Find(Value)?.Path ?? Value)">
+            @(Catalog.Find(Value) is { } item ? Describe(item) : string.IsNullOrEmpty(Value) ? "Choose media…" : $"Missing: {Value}")
+        </button>
+        @if (!string.IsNullOrEmpty(Value))
+        {
+            <button type="button" class="btn btn-sm" @onclick="() => Select(null)">Clear</button>
+        }
+    </div>
+    @if (_open)
+    {
+        <input type="search" aria-label="Search @Label" placeholder="Series, episode, clip, path or ID" @bind="_search" @bind:event="oninput" />
+        <div style="max-height:220px;overflow:auto">
+            @{ var matches = Items.Where(Matches).Take(40).ToList(); }
+            @foreach (var match in matches)
+            {
+                <button type="button" class="btn btn-sm" style="display:block;width:100%;text-align:left;white-space:normal"
+                        title="@(match.Path ?? match.Id)" @onclick="() => Select(match.Id)">@Describe(match)</button>
+            }
+            @if (matches.Count == 0) { <p class="hint">No matching media in the library.</p> }
+            @if (matches.Count == 40) { <p class="hint">Showing 40 results. Type more to narrow the list.</p> }
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public PackageLibrary Catalog { get; set; } = default!;
+    [Parameter, EditorRequired] public IReadOnlyList<MediaItem> Items { get; set; } = [];
+    [Parameter] public string Label { get; set; } = "Source";
+    [Parameter] public string? Value { get; set; }
+    [Parameter] public EventCallback<string?> ValueChanged { get; set; }
+    private string _search = "";
+    private bool _open;
+
+    private static string Describe(MediaItem item) =>
+        (item.SeriesName is null ? "" : $"{item.SeriesName} · S{item.SeasonNumber:D2}E{item.EpisodeNumber:D2} · ")
+        + $"{item.Title} · {item.Duration:g}";
+
+    private bool Matches(MediaItem item) => _search.Length == 0
+        || item.Title.Contains(_search, StringComparison.OrdinalIgnoreCase)
+        || item.SeriesName?.Contains(_search, StringComparison.OrdinalIgnoreCase) == true
+        || item.Path?.Contains(_search, StringComparison.OrdinalIgnoreCase) == true
+        || item.Id.Contains(_search, StringComparison.OrdinalIgnoreCase);
+
+    private Task Select(string? value)
+    {
+        _open = false;
+        _search = "";
+        return ValueChanged.InvokeAsync(value);
+    }
+}

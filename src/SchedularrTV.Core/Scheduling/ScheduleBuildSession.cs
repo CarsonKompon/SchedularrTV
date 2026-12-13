@@ -73,6 +73,9 @@ internal sealed class ScheduleBuildSession(
     private readonly Dictionary<string, IReadOnlySet<string>> _titles = new(StringComparer.Ordinal);
     private readonly Dictionary<TimeSpan, ChannelOutlook> _outlooks = [];
     private readonly Dictionary<string, IReadOnlyList<MediaItem>> _queryResults = new(StringComparer.Ordinal);
+    private PackageLibrary? _packageLibrary;
+    private readonly Dictionary<(string, bool), IReadOnlyList<MediaItem>> _packages = [];
+    public List<ScheduleDiagnostic> PackageDiagnostics { get; } = [];
 
     public ChannelConfig Channel => channel;
 
@@ -241,6 +244,22 @@ internal sealed class ScheduleBuildSession(
         string key = expression.ToQueryString();
         if (_queryResults.TryGetValue(key, out var cached)) return cached;
         var items = await library.SearchAsync(expression, cancellationToken).ConfigureAwait(false);
+        if (config.Packages.Count > 0)
+        {
+            foreach (var request in PackageLibrary.Requests(expression))
+            {
+                if (!config.Packages.TryGetValue(request.Value, out var show)) continue;
+                bool segments = request.Field == "package_segments";
+                if (!_packages.TryGetValue((request.Value, segments), out var virtualItems))
+                {
+                    _packageLibrary ??= new PackageLibrary(await library.SearchAsync(QueryExpression.All, cancellationToken).ConfigureAwait(false));
+                    virtualItems = _packageLibrary.Build(request.Value, show, segments,
+                        message => PackageDiagnostics.Add(new(DiagnosticLevel.Warning, planStart, message)));
+                    _packages.Add((request.Value, segments), virtualItems);
+                }
+                items = items.Concat(QueryEvaluator.Filter(virtualItems, expression)).DistinctBy(item => item.Id).ToList();
+            }
+        }
         _queryResults[key] = items;
         return items;
     }
@@ -507,7 +526,7 @@ internal sealed class ScheduleBuildSession(
             return ResolveOrder(global, depth + 1);
         }
 
-        return PlaybackOrder.Shuffle;
+        return selector.Package is not null ? PlaybackOrder.SeasonEpisode : PlaybackOrder.Shuffle;
     }
 
     private TitleOrder? ResolveTitleOrder(ContentSelector selector, int depth)
@@ -662,6 +681,11 @@ internal sealed class ScheduleBuildSession(
     /// <summary>Whether an include entry is the title <paramref name="item"/> belongs to (its show, or the movie itself).</summary>
     private static bool Names(ContentInclude include, MediaItem item)
     {
+        if (!string.IsNullOrWhiteSpace(include.Package))
+        {
+            return string.Equals($"package:{include.Package}", item.SeriesId, StringComparison.OrdinalIgnoreCase);
+        }
+
         if (!string.IsNullOrWhiteSpace(include.ShowId))
         {
             return string.Equals(include.ShowId, item.SeriesId, StringComparison.Ordinal);
@@ -720,7 +744,8 @@ internal sealed class ScheduleBuildSession(
     /// selector (a query or titles of its own, which are its identity).
     /// </summary>
     private static string? CollectionIdentity(ContentSelector selector) =>
-        !string.IsNullOrWhiteSpace(selector.Collection) && string.IsNullOrWhiteSpace(selector.Query) && selector.Include.Count == 0
+        !string.IsNullOrWhiteSpace(selector.Collection) && string.IsNullOrWhiteSpace(selector.Package)
+            && string.IsNullOrWhiteSpace(selector.Query) && selector.Include.Count == 0
             ? $"collection:{selector.Collection.Trim().ToLowerInvariant()}|filter:{selector.Filter}|{selector.FilterScope}"
               + $"|exclude:{string.Join(',', selector.ExcludeSeasons)}|{selector.MinDuration}|{selector.MaxDuration}"
             : null;

@@ -140,6 +140,24 @@ public static class SchedulerConfigLoader
         List<string> errors = [];
         List<string> warnings = [];
 
+        foreach ((string name, PackageShow package) in config.Packages)
+        {
+            if (string.IsNullOrWhiteSpace(name) || package.Episodes.Count == 0)
+                errors.Add($"packages.{name}: supply a name and at least one episode.");
+            HashSet<(int, int)> numbers = [];
+            foreach (PackageEpisode episode in package.Episodes)
+            {
+                string scope = $"packages.{name} S{episode.Season}E{episode.Number}";
+                if (episode.Season < 1 || episode.Number < 1 || !numbers.Add((episode.Season, episode.Number)))
+                    errors.Add($"{scope}: season and episode numbers must be positive and unique within the show.");
+                if (!episode.Parts.Any(part => !part.Link)) errors.Add($"{scope}: add at least one feature segment.");
+                for (int i = 0; i < episode.Parts.Count; i++)
+                {
+                    if (episode.Parts[i].Problem() is { } problem) errors.Add($"{scope} part {i + 1}: {problem}");
+                }
+            }
+        }
+
         foreach ((string name, TitleDefaults title) in config.Titles)
         {
             ValidateAliases(title.Aliases, $"titles.{name}.aliases", errors);
@@ -150,6 +168,11 @@ public static class SchedulerConfigLoader
                 if (season.Episodes.Keys.Any(episode => episode < 0))
                     errors.Add($"titles.{name}.seasons.{number}.episodes: episode numbers must be zero or greater.");
             }
+        }
+
+        if (config.Settings.Interstitials?.Shows is { } shorts)
+        {
+            ValidateSelector(shorts, "settings.interstitials.shows", config, errors);
         }
 
         if (config.Settings.Interstitials?.MaxShowsPerSlot < 0)
@@ -1004,7 +1027,16 @@ public static class SchedulerConfigLoader
         bool hasQuery = !string.IsNullOrWhiteSpace(selector.Query);
         bool hasInclude = selector.Include.Count > 0;
 
-        if (!hasCollection && !hasQuery && !hasInclude)
+        if (!string.IsNullOrWhiteSpace(selector.Package))
+        {
+            if (!config.Packages.ContainsKey(selector.Package))
+                errors.Add($"{scope}: unknown package '{selector.Package}'.");
+        }
+        else if (selector.Segments == true)
+        {
+            errors.Add($"{scope}: 'segments' requires a package.");
+        }
+        else if (!hasCollection && !hasQuery && !hasInclude)
         {
             errors.Add($"{scope} is empty: add titles with 'include', a 'query', or name a 'collection'.");
         }
@@ -1018,7 +1050,11 @@ public static class SchedulerConfigLoader
         {
             if (include.IsEmpty)
             {
-                errors.Add($"{scope}.include: an entry needs 'show', 'movie', 'collection' or 'query'.");
+                errors.Add($"{scope}.include: an entry needs 'show', 'package', 'movie', 'collection' or 'query'.");
+            }
+            if (!string.IsNullOrWhiteSpace(include.Package) && !config.Packages.ContainsKey(include.Package))
+            {
+                errors.Add($"{scope}.include: unknown package '{include.Package}'.");
             }
 
             ValidateQuery(include.Query, $"{scope}.include.query", errors);
@@ -1068,6 +1104,7 @@ public static class SchedulerConfigLoader
     {
         // Rebuild with a case-insensitive comparer; YamlDotNet constructs an ordinal dictionary.
         config.GlobalCollections = new Dictionary<string, ContentSelector>(config.GlobalCollections, StringComparer.OrdinalIgnoreCase);
+        config.Packages = new Dictionary<string, PackageShow>(config.Packages ?? [], StringComparer.OrdinalIgnoreCase);
         config.Titles = new Dictionary<string, TitleDefaults>(config.Titles, StringComparer.OrdinalIgnoreCase);
         config.AdBreaks = new Dictionary<string, AdBreakConfig>(config.AdBreaks ?? new Dictionary<string, AdBreakConfig>(), StringComparer.OrdinalIgnoreCase);
 

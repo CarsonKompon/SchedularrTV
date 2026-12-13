@@ -738,7 +738,8 @@
 
     /// <summary>A pool that picks something: titles, a query or a saved collection.</summary>
     private static bool HasContent(ContentSelector selector) =>
-        selector.Include.Count > 0 || !string.IsNullOrWhiteSpace(selector.Query) || !string.IsNullOrWhiteSpace(selector.Collection);
+        selector.Include.Count > 0 || !string.IsNullOrWhiteSpace(selector.Query) || !string.IsNullOrWhiteSpace(selector.Collection)
+        || !string.IsNullOrWhiteSpace(selector.Package);
 
     private static string Clock(TimeSpan time) => $"{(int)time.TotalHours % 24:00}:{time.Minutes:00}";
 

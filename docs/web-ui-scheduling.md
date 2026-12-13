@@ -33,6 +33,37 @@ A channel anchor applies independently of a block; a block anchor applies within
 
 Each airing takes one turn. With three shows on Sundays, the first returns on the fourth Sunday with its next episode. **Episodes back to back** sets how many episodes to take from that turn's program. A program with no available media is skipped. See the [YAML example](yaml.md#wheel-shows).
 
+## Build a package or wrapper show
+
+Open **Library → TV shows → Package shows** and select **New package show**. A **segment** is a featured short or show that can also air on its own. An **interlude** is an extra clip, such as a host introducing the next cartoon, that only makes sense inside the episode.
+
+### Easy mode
+
+1. **Choose shows.** Name the package and select shows from the library. The arrows change the rotation order. Each source episode becomes one segment.
+2. **Episode format.** Choose how to group the segments, set the number of episodes per season and optionally pick an opening and closing clip.
+   - **Segment count** takes a fixed number per episode. With three shows and three segments, the first episode plays A1, B1, C1; the next plays A2, B2, C2. When a show runs out the others continue.
+   - **Episode length** aims for a runtime in minutes, including the opening and closing clips. For example, a 22-minute episode could contain three 7-minute cartoons and a minute of wrapper clips. If the next segment is too long, a shorter one from another series can take its turn. The generator can go over when that gets closer. It never cuts a segment or skips ahead within a series. A long segment can get an episode to itself.
+3. **Review.** Expand an episode to see its segments and their runtimes. Use **Back** to adjust the settings or **Create package show** to keep the lineup. The last episode may be shorter when the library runs out.
+
+To rebuild from the current library, open the show and choose **Regenerate in Easy mode**. Selecting **Replace episodes** on the review screen replaces the existing episodes, including any manual cuts. Saving or rescanning alone does not regenerate them.
+
+### Advanced mode
+
+1. To start from scratch, choose **Advanced mode**, name the show and select **Create package show**. The first episode of season 1 opens automatically.
+2. Optionally choose an opening clip and closing credits. Use the episode override for a different opening or credit reel on a particular episode.
+3. Choose the first segment's source from the library. Leave both positions blank for a whole file, or set **Start** and **End** measured from the beginning of the file. For three seven-minute cartoons, set the first end to `7m`, choose **Continue file as next segment**, set the second end to `14m` and continue once more. Give each cut its own title.
+4. Choose whether to keep, shorten, replace or skip the original intro. For example, for a segment beginning at `7m` with a 30-second intro, enter `450s` as the intro end. To shorten it to five seconds, select **Keep a shorter opening** and enter `5s` under **Keep first**.
+5. To collect the original credits at the end, enter where each segment's credits begin. Those tails play together in segment order before the wrapper's closing clip. Use **Add interlude** for host clips, bumpers or skits between features, and move them into position.
+6. Check the episode runtime and **Playback order**, then add more episodes or seasons. Save changes.
+
+### Put the package on air
+
+Open the package, choose a collection under **Use this show** and select **Add to collection**, or create a new collection there. In **Collections → Picked titles** you can also select **Package show**, add it alongside other shows and choose specific seasons or episodes. Select the collection in your channel's rotation or block and save changes.
+
+In a channel, block, collection or wheel, choose **Package show → Complete episodes** to air a single guide listing with a season and episode number. **Individual segments** plays only the features, each with its own intro edits and credits. For ad-free gap filling, open the channel's **Breaks** tab, **Add a shorts pool**, choose **Package show → Individual segments**, and set the chance to **100%**. Only whole segments that fit are selected.
+
+The files stay intact. An unavailable source or invalid range skips the affected episode with a schedule warning. Other usable segments can still play independently. See [Package show YAML](yaml.md#package-shows).
+
 ## Schedule a holiday or marathon
 
 1. Add a block with its start and end times.

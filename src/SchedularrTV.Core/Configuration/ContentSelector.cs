@@ -5,6 +5,11 @@ namespace SchedularrTV.Core.Configuration;
 /// <summary>Which media a rule draws from. Exactly one of <see cref="Collection"/> or <see cref="Query"/> is required.</summary>
 public sealed class ContentSelector
 {
+    public string? Package { get; set; }
+
+    /// <summary>Select the individual features instead of assembled package episodes.</summary>
+    public bool? Segments { get; set; }
+
     /// <summary>Key into <see cref="SchedulerConfig.GlobalCollections"/>.</summary>
     public string? Collection { get; set; }
 

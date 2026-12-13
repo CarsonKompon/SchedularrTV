@@ -1,0 +1,8 @@
+<nav class="tabs channel-tabs" aria-label="TV shows">
+    <a class="tab @(!Packages ? "active" : "")" aria-current="@(!Packages ? "page" : null)" href="library/shows">Library shows</a>
+    <a class="tab @(Packages ? "active" : "")" aria-current="@(Packages ? "page" : null)" href="library/shows/packages">Package shows</a>
+</nav>
+
+@code {
+    [Parameter] public bool Packages { get; set; }
+}

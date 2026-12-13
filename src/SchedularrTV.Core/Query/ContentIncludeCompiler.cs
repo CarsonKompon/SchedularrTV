@@ -82,14 +82,16 @@ public static partial class ContentIncludeCompiler
             ]);
         }
 
-        if (string.IsNullOrWhiteSpace(include.Show) && string.IsNullOrWhiteSpace(include.ShowId))
+        if (string.IsNullOrWhiteSpace(include.Package) && string.IsNullOrWhiteSpace(include.Show) && string.IsNullOrWhiteSpace(include.ShowId))
         {
             return QueryExpression.None;
         }
 
         // The id wins when present: matching the name as well would re-admit the same-named series
         // the id was chosen to exclude.
-        List<QueryExpression> clauses = string.IsNullOrWhiteSpace(include.ShowId)
+        List<QueryExpression> clauses = !string.IsNullOrWhiteSpace(include.Package)
+            ? [new FieldExpression("package", ComparisonOperator.Equals, [include.Package])]
+            : string.IsNullOrWhiteSpace(include.ShowId)
             ? [new FieldExpression("show", ComparisonOperator.Match, [include.Show!])]
             : [new FieldExpression("show_id", ComparisonOperator.Equals, [include.ShowId])];
 

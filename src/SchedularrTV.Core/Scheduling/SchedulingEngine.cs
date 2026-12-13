@@ -306,6 +306,7 @@ public sealed class SchedulingEngine(
         }
 
         progress?.Invoke(new ScheduleBuildProgress("Saving playback state", 99));
+        diagnostics.AddRange(session.PackageDiagnostics);
         await session.FlushAsync(cancellationToken).ConfigureAwait(false);
         progress?.Invoke(new ScheduleBuildProgress("Complete", 100));
 
@@ -955,7 +956,7 @@ public sealed class SchedulingEngine(
                     Duration = shortItem.Duration,
                     Kind = ScheduleEntryKind.Interstitial,
                     Item = shortItem,
-                    Source = interstitialSelector.Collection ?? interstitialSelector.Query ?? "interstitial",
+                    Source = interstitialSelector.Package ?? interstitialSelector.Collection ?? interstitialSelector.Query ?? "interstitial",
                     BlockName = block?.Name
                 });
 

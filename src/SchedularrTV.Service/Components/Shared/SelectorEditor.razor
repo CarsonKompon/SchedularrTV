@@ -17,6 +17,7 @@
             <span>Source</span>
             <select value="@_mode" @onchange="OnModeChanged">
                 <option value="collection">Collection</option>
+                <option value="package">Package show</option>
                 <option value="query">Search rule (advanced)</option>
                 <option value="include">Picked titles</option>
             </select>
@@ -25,7 +26,7 @@
         <label class="field">
             <span>Order</span>
             <select value="@(Selector.Order?.ToString() ?? "")" @onchange="OnOrderChanged">
-                <option value="">@(Inherits ? "Inherit from collection" : "Default (shuffle)")</option>
+                <option value="">@(Inherits ? "Inherit from collection" : _mode == "package" ? "Default (season, episode)" : "Default (shuffle)")</option>
                 @foreach (PlaybackOrder order in Enum.GetValues<PlaybackOrder>())
                 {
                     <option value="@order">@Describe(order)</option>
@@ -82,7 +83,30 @@
 
     <p class="hint">@TitleOrderHint()</p>
 
-    @if (_mode == "collection")
+    @if (_mode == "package")
+    {
+        <div class="grid grid-2">
+            <label class="field">
+                <span>Package show</span>
+                <select @bind="Selector.Package" @bind:after="Changed.InvokeAsync">
+                    <option value="">Choose a show</option>
+                    @foreach (string name in Editor.Working.Packages.Keys.Order())
+                    {
+                        <option value="@name">@name</option>
+                    }
+                </select>
+            </label>
+            <label class="field">
+                <span>Play as</span>
+                <select value="@(Selector.Segments == true ? "segments" : "episodes")" @onchange="SetPackageMode">
+                    <option value="episodes">Complete episodes</option>
+                    <option value="segments">Individual segments</option>
+                </select>
+            </label>
+        </div>
+        <p class="hint"><a href="library/shows/packages">Edit package shows</a>. Individual segments omit wrapper intros, interludes and closing clips.</p>
+    }
+    else if (_mode == "collection")
     {
         <label class="field">
             <span>Collection</span>
@@ -108,8 +132,12 @@
         </label>
         <p class="hint">e.g. <code>show:'Rugrats'</code> &middot; <code>network:'Teletoon'</code> &middot; <code>kind == 'Movie' AND year &lt; 1990</code></p>
     }
-    else
+    @if (_mode == "include" || Selector.Include.Count > 0)
     {
+        @if (_mode != "include")
+        {
+            <p class="hint">These picked titles play alongside the source above.</p>
+        }
         <IncludeListEditor Includes="Selector.Include" Changed="Changed" />
     }
 
@@ -213,19 +241,29 @@
 
     private string DetectMode()
     {
-        if (Selector.Include.Count > 0) return "include";
+        if (!string.IsNullOrWhiteSpace(Selector.Package)) return "package";
         if (!string.IsNullOrWhiteSpace(Selector.Query)) return "query";
         if (!string.IsNullOrWhiteSpace(Selector.Collection)) return "collection";
+        if (Selector.Include.Count > 0) return "include";
         return DefaultMode;
+    }
+
+    private Task SetPackageMode(ChangeEventArgs e)
+    {
+        Selector.Segments = e.Value?.ToString() == "segments" ? true : null;
+        return Changed.InvokeAsync();
     }
 
     private async Task OnModeChanged(ChangeEventArgs e)
     {
         _mode = e.Value?.ToString() ?? DefaultMode;
 
-        // Only one source should survive a mode switch, otherwise they would silently union.
+        // Retain existing picked titles when adding a package alongside them.
+        Selector.Package = null;
+        Selector.Segments = null;
         switch (_mode)
         {
+            case "package": Selector.Query = null; Selector.Collection = null; break;
             case "collection": Selector.Query = null; Selector.Include.Clear(); break;
             case "query": Selector.Collection = null; Selector.Include.Clear(); break;
             default: Selector.Collection = null; Selector.Query = null; break;

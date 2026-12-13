@@ -10,7 +10,7 @@
     @if (Includes.Count == 0)
     {
         <div class="empty" style="padding:14px;">
-            Nothing picked yet. Add titles from the TV Shows or Movies pages, or add one below.
+            Nothing picked yet. Add a show, package show or movie below.
         </div>
     }
 
@@ -20,7 +20,7 @@
             <Artwork Id="@ArtId(include)" Title="@(include.Show ?? include.Describe())" Class="art-sm" Width="80" />
             <div style="flex:1;min-width:0;">
                 <div class="title">@include.Describe()</div>
-                @if (!string.IsNullOrWhiteSpace(include.Show))
+                @if (!string.IsNullOrWhiteSpace(include.Show ?? include.Package))
                 {
                     <div class="meta">
                         @if (include.IsWholeShow)
@@ -88,9 +88,12 @@
             @if (!string.IsNullOrWhiteSpace(include.Show))
             {
                 <button class="btn btn-sm" @onclick="() => EditBumpers(include)">Intros/outros…</button>
+            }
+            @if (!string.IsNullOrWhiteSpace(include.Show ?? include.Package))
+            {
                 <button class="btn btn-sm" @onclick="() => Edit(include)">Seasons…</button>
             }
-            @if (!string.IsNullOrWhiteSpace(include.Show) || !string.IsNullOrWhiteSpace(include.Movie))
+            @if (!string.IsNullOrWhiteSpace(include.Show ?? include.Package ?? include.Movie))
             {
                 <button class="btn btn-sm" title="When this title may be scheduled" @onclick="() => OpenSlots(include)">Timeslots…</button>
             }
@@ -101,17 +104,31 @@
     <div class="row include-add-row" style="margin-top:8px;">
         <select class="include-add-kind" @onchange="OnPickerChanged" value="@_pickerKind">
             <option value="show">Show</option>
+            <option value="package">Package show</option>
             <option value="movie">Movie</option>
             @if (_hasCollections || _pickerKind == CollectionKind)
             {
                 <option value="collection">Collection from your library</option>
             }
         </select>
-        @* Picking a suggestion adds it straight away; a name typed out is added with the button (or Enter). *@
+        @if (_pickerKind == "package")
+        {
+            <select style="flex:2;min-width:0" aria-label="Choose package show" @bind="_pending">
+                <option value="">Choose a package show…</option>
+                @foreach (string name in Editor.Working.Packages.Keys.Order())
+                {
+                    <option value="@name" disabled="@HasPackage(name)">@name</option>
+                }
+            </select>
+            <a href="library/shows/packages">Manage packages</a>
+        }
+        else
+        {
         <TitlePicker @key="_pickerKind" Class="include-add-picker" Options="_options" Value="@_pending" ValueChanged="v => _pending = v" OnPicked="AddPicked"
                      Thumbnails="@(_pickerKind != CollectionKind)" AriaLabel="@($"Add a {_pickerKind}")"
                      Placeholder="@(_pickerKind == CollectionKind ? SearchCollections : SearchTitles)" />
-        <button class="btn btn-sm" @onclick="Add">Add</button>
+        }
+        <button class="btn btn-sm" disabled="@(_pickerKind == "package" && (_pending.Length == 0 || HasPackage(_pending)))" @onclick="Add">Add</button>
     </div>
 </div>
 
@@ -126,7 +143,7 @@
 {
     <div class="modal-backdrop" @onclick="() => _editing = null">
         <div class="modal" @onclick:stopPropagation="true">
-            <h2 style="margin-top:0;">@_editing.Show</h2>
+            <h2 style="margin-top:0;">@(_editing.Package ?? _editing.Show)</h2>
             <p class="hint">Leave everything unticked to include the whole show.</p>
 
             <div class="row" style="align-items:center;gap:12px;">
@@ -378,20 +395,26 @@
 
     private async Task LoadOptions() => _options = _pickerKind switch
     {
+        "package" => [],
         "movie" => (await Library.GetMoviesAsync()).Select(m => m.Title).ToList(),
         "collection" => (await Library.GetLibraryCollectionsAsync()).ToList(),
-        _ => (await Library.GetShowsAsync()).Select(s => s.Name).ToList()
+        _ => _showsByName.Keys.Union(Editor.Working.Packages.Keys, StringComparer.OrdinalIgnoreCase).ToList()
     };
+
+    private bool HasPackage(string name) => Includes.Any(i => string.Equals(i.Package, name, StringComparison.OrdinalIgnoreCase));
 
     private async Task Add()
     {
         string value = _pending.Trim();
-        if (value.Length == 0)
+        // A real series and a package can share a name. The explicit package picker disambiguates them.
+        bool package = _pickerKind == "package" || _pickerKind == "show"
+            && !_showsByName.ContainsKey(value) && Editor.Working.Packages.ContainsKey(value);
+        if (value.Length == 0 || package && HasPackage(value))
         {
             return;
         }
 
-        Includes.Add(_pickerKind switch
+        Includes.Add(package ? new ContentInclude { Package = value } : _pickerKind switch
         {
             "movie" => new ContentInclude { Movie = value },
             "collection" => new ContentInclude { Collection = value },
@@ -559,6 +582,14 @@
     {
         _editing = include;
         _excludeSeasons = include.Seasons.Count == 0 && include.ExcludeSeasons.Count > 0;
+
+        if (include.Package is { } name && Editor.Working.Packages.TryGetValue(name, out var package))
+        {
+            _editSeasons = [.. package.Episodes.Select(e => e.Season).Distinct().Order()];
+            _editEpisodes = [.. package.Episodes.OrderBy(e => e.Season).ThenBy(e => e.Number)
+                .Select(e => new LibraryEpisode(e.Title ?? $"Episode {e.Number}", e.Season, e.Number, TimeSpan.Zero))];
+            return;
+        }
 
         // Episodes are kept by series id, not name: the show as this entry means it (its pinned id, else its name).
         LibraryShow? show = Find(include);

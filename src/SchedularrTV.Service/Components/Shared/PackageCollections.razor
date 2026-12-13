@@ -1,0 +1,68 @@
+@inject ConfigEditor Editor
+
+<div class="card" style="background:var(--panel-2)">
+    <div class="card-head"><h3>Use this show</h3></div>
+    @if (Membership.Count > 0)
+    {
+        <p>In collections: <strong>@string.Join(", ", Membership)</strong></p>
+    }
+    <div class="row row-wrap">
+        @if (Collections.Count > 0)
+        {
+            <select aria-label="Target collection" style="flex:1" @bind="_target">
+                <option value="">Choose a collection…</option>
+                @foreach (var (key, selector) in Collections.OrderBy(p => p.Key))
+                {
+                    <option value="@key" disabled="@(Contains(selector) || IgnoresPicks(selector))">
+                        @key@(Contains(selector) ? " (already added)" : IgnoresPicks(selector) ? " (library filter only)" : "")
+                    </option>
+                }
+            </select>
+            <button class="btn btn-primary" disabled="@(!CanAdd)" @onclick="Add">Add to collection</button>
+        }
+        @if (_creating || Collections.Count == 0)
+        {
+            <input type="text" placeholder="New collection name" aria-label="New collection name" style="flex:1" @bind="_newName" @bind:event="oninput" />
+            <button class="btn btn-sm" disabled="@(!CanCreate)" @onclick="Create">Create and add</button>
+        }
+        else
+        {
+            <button class="btn btn-sm" @onclick="() => _creating = true">New collection</button>
+        }
+    </div>
+    @if (_newName.Trim().Length > 0 && !CanCreate) { <p class="field-error">That collection already exists.</p> }
+    <p class="hint">Add complete episodes alongside other titles in <a href="collections">Collections</a>, then choose that collection on a <a href="channels">channel</a>. Or choose <strong>Package show</strong> directly as the source for a rotation, anchor, wheel or shorts pool.</p>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+    private Dictionary<string, ContentSelector> Collections => Editor.Working.GlobalCollections;
+    private string _target = "", _newName = "";
+    private bool _creating;
+    private bool CanCreate => _newName.Trim().Length > 0 && !Collections.ContainsKey(_newName.Trim());
+    private bool CanAdd => Collections.TryGetValue(_target, out var selector) && !Contains(selector) && !IgnoresPicks(selector);
+    private List<string> Membership => [.. Collections.Where(p => Contains(p.Value)).Select(p => p.Key).Order()];
+    private bool Contains(ContentSelector selector) =>
+        selector.Segments != true && string.Equals(selector.Package, Name, StringComparison.OrdinalIgnoreCase)
+        || selector.Include.Any(i => string.Equals(i.Package, Name, StringComparison.OrdinalIgnoreCase));
+    private static bool IgnoresPicks(ContentSelector selector) =>
+        selector.FilterScope == FilterScope.Library && !string.IsNullOrWhiteSpace(selector.Filter);
+
+    private void Create()
+    {
+        if (!CanCreate) return;
+        _target = _newName.Trim();
+        Collections.Add(_target, new ContentSelector { Order = PlaybackOrder.SeasonEpisode, TitleOrder = TitleOrder.Shuffle });
+        _newName = "";
+        _creating = false;
+        Add();
+    }
+
+    private void Add()
+    {
+        if (!CanAdd) return;
+        Collections[_target].Include.Add(new ContentInclude { Package = Name });
+        _target = "";
+        Editor.MarkDirty();
+    }
+}

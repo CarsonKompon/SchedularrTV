@@ -9,6 +9,8 @@ public sealed class SchedulerConfig
 
     public Dictionary<string, ContentSelector> GlobalCollections { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
+    public Dictionary<string, PackageShow> Packages { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>
     /// Per-show settings that apply wherever the show is scheduled, keyed by series name. A collection
     /// naming its own blocks for a title overrides what is here rather than adding to it.

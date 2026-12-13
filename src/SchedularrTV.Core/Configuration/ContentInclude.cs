@@ -9,10 +9,13 @@ namespace SchedularrTV.Core.Configuration;
 /// <remarks>
 /// Exists so a visual editor can build collections by picking shows rather than composing query
 /// strings, while the YAML stays readable. Exactly one of <see cref="Show"/>, <see cref="Movie"/>,
-/// <see cref="Collection"/> or <see cref="Query"/> should be set.
+/// <see cref="Package"/>, <see cref="Collection"/> or <see cref="Query"/> should be set.
 /// </remarks>
 public sealed class ContentInclude
 {
+    /// <summary>Complete episodes of a named package, alongside ordinary library titles.</summary>
+    public string? Package { get; set; }
+
     /// <summary>Series name, exactly as Jellyfin reports it.</summary>
     public string? Show { get; set; }
 
@@ -94,7 +97,8 @@ public sealed class ContentInclude
 
     [YamlIgnore]
     public bool IsEmpty =>
-        string.IsNullOrWhiteSpace(Show)
+        string.IsNullOrWhiteSpace(Package)
+        && string.IsNullOrWhiteSpace(Show)
         && string.IsNullOrWhiteSpace(ShowId)
         && string.IsNullOrWhiteSpace(Movie)
         && string.IsNullOrWhiteSpace(Collection)
@@ -103,9 +107,9 @@ public sealed class ContentInclude
     /// <summary>Short human-readable summary for list views.</summary>
     public string Describe()
     {
-        if (!string.IsNullOrWhiteSpace(Show) || !string.IsNullOrWhiteSpace(ShowId))
+        if (!string.IsNullOrWhiteSpace(Package) || !string.IsNullOrWhiteSpace(Show) || !string.IsNullOrWhiteSpace(ShowId))
         {
-            string label = Show ?? ShowId!;
+            string label = Package is not null ? $"{Package} · package" : Show ?? ShowId!;
 
             if (Episodes.Count > 0)
             {

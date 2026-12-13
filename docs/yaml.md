@@ -38,6 +38,7 @@ This channel plays matching movies back to back. It needs matching media in an e
 | --- | --- |
 | **`settings`** | Global time zone, horizon, seed, excluded libraries, break defaults, and plugin settings |
 | **`global_collections`** | Named selectors reused by channels and blocks |
+| **`packages`** | Wrapper shows assembled from library clips or time ranges |
 | **`titles`** | Per-show intro and outro defaults, keyed by series name |
 | **`channels`** | Channel definitions |
 
@@ -93,6 +94,7 @@ channels:
 | Selector field | Behavior |
 | --- | --- |
 | **`collection`** | Reference to a key in `global_collections` |
+| **`package`**, **`segments`** | Named package show; set `segments: true` for individual features |
 | **`query`** | Inline library query |
 | **`include`** | Explicit show, movie, season, or episode picks; the visual editor generates these |
 | **`filter`** | Additional query |
@@ -136,6 +138,70 @@ include:
   - show: Rugrats
     exclude_seasons: [0, 9]   # no specials, no season 9; everything else, including new seasons
 ``` See [Query language](scheduling.md#query-language) for fields and operators.
+
+## Package shows
+
+Define reusable `packages` at the top level. Use a library item ID or an exact library path for every source, including opening, replacement and closing clips. All positions are absolute offsets within the original file. `end` is exclusive and defaults to the end of the file.
+
+```yaml
+packages:
+  Cartoon Club:
+    intro: /media/club/open.mp4
+    credits: /media/club/close.mp4
+    episodes:
+      - season: 1
+        number: 1
+        title: Three adventures
+        parts:
+          - source: /media/cartoons/one.mp4
+            title: The chase
+            end: 7m
+            intro: condensed
+            intro_end: 30s
+            keep_intro: 5s
+            credits_start: 410s
+          - source: /media/club/host.mp4
+            link: true
+          - source: /media/cartoons/one.mp4
+            title: At the beach
+            start: 7m
+            end: 14m
+          - source: /media/cartoons/two.mp4
+            intro: replace
+            intro_end: 25s
+            replacement: /media/club/sting.mp4
+channels:
+  - id: cartoons
+    name: Cartoons
+    number: 2
+    base_rotation:
+      package: Cartoon Club
+    interstitials:
+      show_chance: 100
+      shows:
+        package: Cartoon Club
+        segments: true
+        order: shuffle
+```
+
+`season` and `number` are positive and unique as a pair. An episode can override `intro` and `credits` with its own clips. Without `title`, its guide title uses the feature names. Package selectors default to `season_episode`.
+
+To mix a package with other titles, use `package` inside `include`. As with a library series, you can pick `seasons` or `episodes`, or omit both for the whole show:
+
+```yaml
+global_collections:
+  Saturday:
+    title_order: ordered
+    order: season_episode
+    include:
+      - package: Cartoon Club
+        seasons: [1]
+      - show: Another Show
+```
+
+The editor saves Easy mode choices in `recipe`. A `target_duration` such as `22m` sets a soft runtime target including opening and closing clips. When omitted, `segments_per_episode` controls the count instead. These choices apply when generating episodes in the editor. The scheduler plays the explicit `episodes` list so manual edits survive rescans. An **interlude** in the editor is stored as `link: true`.
+
+Part `intro` modes: `full` (default), `skip`, `condensed` (keep the first `keep_intro` of the selected range) and `replace` (play `replacement`). All except `full` require `intro_end`. `credits_start` moves the tail through `end` to the collected credits before the closing clip. With `segments: true`, those credits stay with the individual feature and `link: true` material is excluded.
 
 ## Blocks and anchors
 

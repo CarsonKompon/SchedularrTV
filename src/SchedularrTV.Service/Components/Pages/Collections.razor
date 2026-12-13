@@ -225,6 +225,11 @@
 
     private static string Summarise(ContentSelector selector)
     {
+        if (selector.Package is { Length: > 0 } package)
+        {
+            return $"{package} · {(selector.Segments == true ? "segments" : "episodes")}";
+        }
+
         if (selector.Include.Count > 0)
         {
             return $"{selector.Include.Count} title(s)";

@@ -1,0 +1,354 @@
+@inject ConfigEditor Editor
+
+<section class="builder" aria-label="Package show builder">
+    <header>
+        <h2>@(Existing is null ? "New package show" : $"Regenerate {ExistingName}")</h2>
+        @if (Editor.Working.Packages.Count > 0)
+        {
+            <button class="btn btn-sm btn-ghost" @onclick="Cancelled">Cancel</button>
+        }
+    </header>
+    @if (!_manual)
+    {
+        <nav aria-label="Package setup">
+            @for (int i = 0; i < Steps.Length; i++)
+            {
+                int step = i;
+                <button disabled="@(step >= _step)" aria-current="@(step == _step ? "step" : null)"
+                        class="@(step <= _step ? "reached" : "")" @onclick="() => Go(step)">
+                    <span>@if (step < _step) { <Icon Name="check" Size="14" /> } else { @(step + 1) }</span>
+                    @Steps[step]
+                </button>
+            }
+        </nav>
+    }
+
+    <div class="workspace">
+        @if (_step == 0)
+        {
+            @if (Existing is null)
+            {
+                <div class="identity">
+                    <label class="field">
+                        <span>Package show name</span>
+                        <input type="text" @bind="_name" @bind:event="oninput" placeholder="e.g. Saturday Cartoon Club" />
+                    </label>
+                    <div class="segmented" aria-label="Creation mode">
+                        <button class="@(!_manual ? "on" : "")" aria-pressed="@(!_manual ? "true" : "false")" @onclick="() => _manual = false">Easy mode</button>
+                        <button class="@(_manual ? "on" : "")" aria-pressed="@(_manual ? "true" : "false")" @onclick="() => _manual = true">Advanced mode</button>
+                    </div>
+                </div>
+                @if (Duplicate) { <p role="alert" class="field-error">This name is in use. Choose a different name.</p> }
+            }
+            @if (_manual)
+            {
+                <h3>Build one episode at a time</h3>
+                <p>Start with a blank episode. Choose files, set cut points and insert host clips or bumpers between segments.</p>
+            }
+            else
+            {
+                <div class="columns">
+                    <section>
+                        <h3>Library</h3>
+                        <div class="search-field">
+                            <Icon Name="search" Size="15" />
+                            <input type="text" aria-label="Search TV shows" placeholder="Search TV shows…" @bind="_search" @bind:event="oninput" @bind:after="ResetSearch" />
+                        </div>
+                        @{ var matches = Matches; }
+                        <div class="choices">
+                            @if (matches.Count == 0)
+                            {
+                                <p>@(Generator.Shows.Count == 0 ? "No TV shows found. Use Advanced mode to pick individual files." : "No more matches. Try a different search.")</p>
+                            }
+                            @foreach (var series in matches.Take(_limit))
+                            {
+                                <button class="pick" @key="series.Id" aria-label="@($"Add {DisplayName(series)}")" @onclick="() => Add(series.Id)">
+                                    <Artwork Id="@series.Id" Title="@series.Name" Width="80" />
+                                    <span class="caption">
+                                        <strong>@DisplayName(series)</strong>
+                                        <small>@Count(series.Episodes.Count, "episode") · @Runtime(series.AverageDuration) avg</small>
+                                    </span>
+                                    <Icon Name="plus" Size="18" />
+                                </button>
+                            }
+                            @if (matches.Count > _limit)
+                            {
+                                <button class="btn btn-sm" @onclick="() => _limit += 40">Show more</button>
+                            }
+                        </div>
+                    </section>
+                    <section>
+                        <h3>Your rotation <span class="pill pill-muted">@_recipe.SeriesIds.Count</span></h3>
+                        <p>Each show contributes one full episode at a time, in season order.</p>
+                        @if (_recipe.SeriesIds.Count == 0)
+                        {
+                            <div class="blank"><Icon Name="layers" Size="26" />Select a show from the library to start.</div>
+                        }
+                        <div class="queue">
+                            @for (int i = 0; i < _recipe.SeriesIds.Count; i++)
+                            {
+                                int index = i;
+                                string id = _recipe.SeriesIds[i];
+                                var series = Generator.Shows.GetValueOrDefault(id);
+                                string title = series is null ? $"Missing: {id}" : DisplayName(series);
+                                <div class="picked" @key="id">
+                                    <span class="index">@(index + 1)</span>
+                                    <strong class="caption">@title</strong>
+                                    <button class="btn btn-icon btn-sm" title="Move up" aria-label="@($"Move {title} up")" disabled="@(index == 0)" @onclick="() => Move(index, -1)"><Icon Name="arrow-up" Size="14" /></button>
+                                    <button class="btn btn-icon btn-sm" title="Move down" aria-label="@($"Move {title} down")" disabled="@(index == _recipe.SeriesIds.Count - 1)" @onclick="() => Move(index, 1)"><Icon Name="arrow-down" Size="14" /></button>
+                                    <button class="btn btn-icon btn-sm" title="Remove" aria-label="@($"Remove {title}")" @onclick="() => Remove(id)"><Icon Name="x" Size="15" /></button>
+                                </div>
+                            }
+                        </div>
+                        <label class="check"><input type="checkbox" @bind="_recipe.IncludeSpecials" />Include season 0 specials</label>
+                    </section>
+                </div>
+            }
+        }
+        else if (_step == 1)
+        {
+            <h3>How should we group the segments?</h3>
+            <div class="formats">
+                <button class="@(!_timed ? "chosen" : "")" aria-pressed="@(!_timed ? "true" : "false")" @onclick="() => SetTimed(false)">
+                    <Icon Name="layers" Size="21" />
+                    <span><strong>Segment count</strong><small>Use a fixed number of segments.</small></span>
+                </button>
+                <button class="@(_timed ? "chosen" : "")" aria-pressed="@(_timed ? "true" : "false")" @onclick="() => SetTimed(true)">
+                    <Icon Name="clock" Size="21" />
+                    <span><strong>Episode length</strong><small>Fit whole segments near a target time.</small></span>
+                </button>
+            </div>
+            <div class="settings">
+                @if (_timed)
+                {
+                    <label class="field">
+                        <span>Target length (minutes)</span>
+                        <input type="number" min="1" max="1440" @bind="_minutes" @bind:event="oninput" @bind:after="Preview" />
+                    </label>
+                }
+                else
+                {
+                    <label class="field">
+                        <span>Segments per episode</span>
+                        <input type="number" min="1" max="100" @bind="_segments" @bind:event="oninput" @bind:after="Preview" />
+                    </label>
+                }
+                <label class="field">
+                    <span>Episodes per season</span>
+                    <input type="number" min="1" max="1000" @bind="_perSeason" @bind:event="oninput" @bind:after="Preview" />
+                </label>
+            </div>
+            @if (_timed)
+            {
+                <div class="presets">
+                    @foreach (int minutes in new[] { 11, 22, 30, 45, 60 })
+                    {
+                        <button class="btn btn-sm" aria-pressed="@(_minutes == minutes ? "true" : "false")" @onclick="() => { _minutes = minutes; Preview(); }">@minutes min</button>
+                    }
+                </div>
+                <p>Includes the opening and credits. A shorter segment can take an earlier turn to fit. Episodes may run over if that’s closer. Nothing gets cut.</p>
+            }
+            else
+            {
+                <p>Shows take turns until they run out. The final episode may have fewer segments.</p>
+            }
+            <details open="@(_intro is not null || _credits is not null)">
+                <summary>Opening and closing clips <span>Optional</span></summary>
+                <div class="settings">
+                    <PackageSourcePicker Catalog="Catalog" Items="Items" Label="Opening clip" @bind-Value="_intro" @bind-Value:after="Preview" />
+                    <PackageSourcePicker Catalog="Catalog" Items="Items" Label="Closing credits" @bind-Value="_credits" @bind-Value:after="Preview" />
+                </div>
+            </details>
+            @if (_episodes.Count > 0)
+            {
+                <div class="sample">
+                    <h3>First episode <span>@Runtime(Duration(_episodes[0]))</span></h3>
+                    @Breakdown(_episodes[0])
+                </div>
+            }
+        }
+        else
+        {
+            <h3>@_name</h3>
+            <p>@Count(_episodes[^1].Season, "season") · @Count(_episodes.Count, "episode") ·
+                @(_timed ? $"{_minutes} min target" : $"{Count(_segments!.Value, "segment")} per episode")</p>
+            <div class="review">
+                @foreach (var episode in _episodes.Skip(_page * PageSize).Take(PageSize))
+                {
+                    var duration = Duration(episode);
+                    <details @key="episode">
+                        <summary>
+                            <strong>@($"S{episode.Season:D2}E{episode.Number:D2}")</strong>
+                            <span class="caption">@string.Join(" / ", episode.Parts.Select(p => Catalog.Find(p.Source)?.Title))</span>
+                            <span class="runtime">@Runtime(duration)</span>
+                            @if (_recipe.TargetDuration is { } target)
+                            {
+                                <span class="delta">@(duration == target ? "On target" : $"{(duration > target ? "+" : "−")}{Runtime((duration - target).Duration())}")</span>
+                            }
+                        </summary>
+                        @Breakdown(episode)
+                    </details>
+                }
+            </div>
+            @if (_episodes.Count > PageSize)
+            {
+                <div class="pages">
+                    <button class="btn btn-sm" disabled="@(_page == 0)" @onclick="() => _page--">Previous</button>
+                    <small>Page @(_page + 1) of @((_episodes.Count + PageSize - 1) / PageSize)</small>
+                    <button class="btn btn-sm" disabled="@((_page + 1) * PageSize >= _episodes.Count)" @onclick="() => _page++">Next</button>
+                </div>
+            }
+            @if (Existing is null)
+            {
+                <p>Expand an episode to see its segments. After creation you can edit individual cuts and add the show to a collection.</p>
+            }
+            else
+            {
+                <p class="hint warn">Replacing episodes removes the previous lineup, including manual edits and interludes.</p>
+            }
+        }
+        @if (Problem is { } message) { <p role="alert" class="field-error">@message</p> }
+    </div>
+    <footer>
+        @if (_step > 0)
+        {
+            <button class="btn" @onclick="() => Go(_step - 1)">Back</button>
+        }
+        <small aria-live="polite">@Status</small>
+        @if (_manual || _step == 2)
+        {
+            <button class="btn @(Existing is null ? "btn-primary" : "btn-danger")" disabled="@(!CanContinue)" @onclick="Apply">
+                @(Existing is null ? "Create package show" : "Replace episodes")
+            </button>
+        }
+        else
+        {
+            <button class="btn btn-primary" disabled="@(!CanContinue)" @onclick="() => Go(_step + 1)">
+                @(_step == 0 ? "Set episode format" : "Review episodes") <Icon Name="arrow-right" Size="15" />
+            </button>
+        }
+    </footer>
+</section>
+
+@code {
+    [Parameter, EditorRequired] public PackageGenerator Generator { get; set; } = default!;
+    [Parameter, EditorRequired] public PackageLibrary Catalog { get; set; } = default!;
+    [Parameter, EditorRequired] public IReadOnlyList<MediaItem> Items { get; set; } = [];
+    [Parameter] public PackageShow? Existing { get; set; }
+    [Parameter] public string? ExistingName { get; set; }
+    [Parameter] public EventCallback<(string Name, PackageShow Show)> Generated { get; set; }
+    [Parameter] public EventCallback Cancelled { get; set; }
+
+    private static readonly string[] Steps = ["Choose shows", "Episode format", "Review"];
+    private const int PageSize = 6;
+    private readonly PackageRecipe _recipe = new();
+    private string _name = "", _search = "";
+    private string? _intro, _credits;
+    private int _step, _page, _limit = 40;
+    private int? _minutes = 22, _segments, _perSeason;
+    private bool _timed, _manual;
+    private List<PackageEpisode> _episodes = [];
+    private TimeSpan _wrapper;
+
+    protected override void OnInitialized()
+    {
+        _name = ExistingName ?? "";
+        _intro = Existing?.Intro;
+        _credits = Existing?.Credits;
+        var saved = Existing?.Recipe ?? new PackageRecipe();
+        _recipe.SeriesIds = [.. saved.SeriesIds.Distinct()];
+        _recipe.IncludeSpecials = saved.IncludeSpecials;
+        _segments = saved.SegmentsPerEpisode;
+        _perSeason = saved.EpisodesPerSeason;
+        if (saved.TargetDuration is { } duration)
+        {
+            _minutes = (int)Math.Round(duration.TotalMinutes);
+            _timed = true;
+        }
+    }
+
+    private bool Duplicate => Existing is null && Editor.Working.Packages.ContainsKey(_name.Trim());
+    private bool CanContinue => _name.Trim().Length > 0 && !Duplicate && Problem is null
+        && (_manual || (_step == 0 ? _recipe.SeriesIds.Count > 0 : _episodes.Count > 0));
+    private string Status => _name.Trim().Length == 0 ? "Enter a show name to continue."
+        : _manual ? "Start with a blank episode."
+        : _step == 0 ? $"{Count(_recipe.SeriesIds.Count, "show")} selected"
+        : _episodes.Count == 0 ? "" : $"{Count(_episodes.Count, "episode")} · {Count(_episodes[^1].Season, "season")}";
+
+    private string? Problem
+    {
+        get
+        {
+            if (_manual) return null;
+            foreach (var id in _recipe.SeriesIds)
+            {
+                if (!Generator.Shows.TryGetValue(id, out var show)) return "Remove missing shows from your rotation.";
+                if (!_recipe.IncludeSpecials && show.Episodes.All(e => e.SeasonNumber == 0))
+                    return $"{show.Name} only has specials. Include specials or remove it from the rotation.";
+            }
+            if (_step == 0) return null;
+            if (_timed && _minutes is null or < 1 or > 1440) return "Choose a length from 1 to 1,440 minutes.";
+            if (!_timed && _segments is null or < 1 or > 100) return "Choose 1–100 segments per episode.";
+            if (_perSeason is null or < 1 or > 1000) return "Choose 1–1,000 episodes per season.";
+            if (_intro is not null && Catalog.Find(_intro) is not { Duration.Ticks: > 0 }
+                || _credits is not null && Catalog.Find(_credits) is not { Duration.Ticks: > 0 })
+                return "Choose available opening and closing clips with a known runtime, or clear them.";
+            return null;
+        }
+    }
+
+    private List<PackageGenerator.Series> Matches => Generator.Shows.Values
+        .Where(s => s.Name.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase) && !_recipe.SeriesIds.Contains(s.Id))
+        .Take(_limit + 1).ToList();
+    private void ResetSearch() => _limit = 40;
+    private static string Count(int count, string unit) => $"{count} {unit}{(count == 1 ? "" : "s")}";
+    private static string DisplayName(PackageGenerator.Series series) =>
+        series.Episodes[0].SeriesYear is { } year ? $"{series.Name} ({year})" : series.Name;
+    private static string Runtime(TimeSpan value) => $"{(int)value.TotalMinutes}:{value.Seconds:D2}";
+    private void Add(string id) => _recipe.SeriesIds.Add(id);
+    private void Remove(string id) => _recipe.SeriesIds.Remove(id);
+    private void Move(int i, int delta)
+    {
+        var ids = _recipe.SeriesIds;
+        (ids[i], ids[i + delta]) = (ids[i + delta], ids[i]);
+    }
+
+    private void Go(int step)
+    {
+        _step = step;
+        if (step == 1) Preview();
+        _page = 0;
+    }
+
+    private void SetTimed(bool timed) { _timed = timed; Preview(); }
+
+    private void Preview()
+    {
+        _episodes = [];
+        if (Problem is not null) return;
+        _recipe.SegmentsPerEpisode = _segments is >= 1 and <= 100 ? _segments.Value : 3;
+        _recipe.TargetDuration = _timed ? TimeSpan.FromMinutes(_minutes!.Value) : null;
+        _recipe.EpisodesPerSeason = _perSeason!.Value;
+        _wrapper = (Catalog.Find(_intro)?.Duration ?? TimeSpan.Zero) + (Catalog.Find(_credits)?.Duration ?? TimeSpan.Zero);
+        _episodes = Generator.Generate(_recipe, _wrapper);
+    }
+
+    private TimeSpan Duration(PackageEpisode episode) =>
+        _wrapper + TimeSpan.FromTicks(episode.Parts.Sum(p => Catalog.Find(p.Source)!.Duration.Ticks));
+
+    private RenderFragment Breakdown(PackageEpisode episode) => @<div class="breakdown">
+        @if (Catalog.Find(_intro) is { } opening) { <div>Opening · @opening.Title <small>@Runtime(opening.Duration)</small></div> }
+        @foreach (var part in episode.Parts)
+        {
+            var item = Catalog.Find(part.Source)!;
+            <div>
+                <span><strong>@item.SeriesName</strong> · @item.Title</span>
+                <small>@Runtime(item.Duration)</small>
+            </div>
+        }
+        @if (Catalog.Find(_credits) is { } closing) { <div>Credits · @closing.Title <small>@Runtime(closing.Duration)</small></div> }
+    </div>;
+
+    private Task Apply() => Generated.InvokeAsync((_name.Trim(), _manual ? new PackageShow()
+        : new PackageShow { Intro = _intro, Credits = _credits, Recipe = _recipe, Episodes = _episodes }));
+}

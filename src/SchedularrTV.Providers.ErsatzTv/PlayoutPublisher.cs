@@ -302,6 +302,32 @@ public sealed class PlayoutPublisher(
     /// <summary>A generated promo with no render yet airs its stand-in break, cut to the slot, instead of black.</summary>
     internal static IEnumerable<ScheduleEntry> Playable(ScheduleEntry entry)
     {
+        if (entry.Item?.Slices is { Count: > 0 } slices)
+        {
+            // A mid-roll, timeline cut or resume can land anywhere inside a virtual episode.
+            // Intersect the scheduled window with each cut before translating to source time.
+            TimeSpan offset = TimeSpan.Zero;
+            foreach (var slice in slices)
+            {
+                TimeSpan end = offset + slice.Duration;
+                TimeSpan from = entry.InPoint > offset ? entry.InPoint : offset;
+                TimeSpan to = entry.InPoint + entry.Duration;
+                if (to > end) to = end;
+                if (to > from)
+                {
+                    yield return entry with
+                    {
+                        Item = slice.Source, Start = entry.Start + (from - entry.InPoint), Duration = to - from,
+                        InPoint = slice.InPoint + (from - offset), IsTrimmed = to - from < slice.Source.Duration,
+                        SourceDuration = slice.Source.Duration
+                    };
+                }
+                offset = end;
+                if (offset >= entry.InPoint + entry.Duration) break;
+            }
+            yield break;
+        }
+
         if (entry.GeneratedTemplate is null || entry.Item?.Path is { Length: > 0 } || entry.Fallback is not { Count: > 0 } fallback)
         {
             yield return entry;

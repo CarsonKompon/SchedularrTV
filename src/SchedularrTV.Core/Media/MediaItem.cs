@@ -2,6 +2,9 @@ using System.Collections.Frozen;
 
 namespace SchedularrTV.Core.Media;
 
+/// <summary>A continuous cut from one original asset in a virtual programme.</summary>
+public sealed record MediaSlice(MediaItem Source, TimeSpan InPoint, TimeSpan Duration);
+
 /// <summary>
 /// Source-agnostic representation of a playable item. Everything the scheduling engine reasons about
 /// is projected into this shape so the engine can be unit tested without a live Jellyfin server.
@@ -69,6 +72,12 @@ public sealed class MediaItem
     /// <summary>Absolute or provider-relative path handed to ErsatzTV for playback.</summary>
     public string? Path { get; init; }
 
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<MediaSlice>? Slices { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? PackagePartNumber { get; init; }
+
     /// <summary>
     /// Identifies the set of alternate versions of one episode/movie (e.g. a web rip and a DVD rip
     /// merged in Jellyfin). Every member of the set carries the same value; null when the item has
@@ -89,7 +98,7 @@ public sealed class MediaItem
     public bool? StopBeforeEnd => ReadFlag("stop_before_end");
 
     /// <summary>Stable ordering key so equal-sorting items never shuffle between deterministic runs.</summary>
-    public string SortKey => $"{SeriesName}|{SeasonNumber:D4}|{EpisodeNumber:D5}|{Title}|{Id}";
+    public string SortKey => $"{SeriesName}|{SeasonNumber:D4}|{EpisodeNumber:D5}|{PackagePartNumber:D5}{Title}|{Id}";
 
     public override string ToString() => $"{Title} ({Duration:hh\\:mm\\:ss})";
 
@@ -137,6 +146,8 @@ public sealed class MediaItem
             Chapters = chapters,
             Attributes = attributes,
             Path = Path,
+            Slices = Slices,
+            PackagePartNumber = PackagePartNumber,
             VersionGroupId = VersionGroupId,
             VersionName = VersionName
         };

@@ -1,0 +1,18 @@
+.season-bar, .cut-row { display: flex; align-items: center; gap: 8px; }
+.season-bar { margin: 18px 0 12px; flex-wrap: wrap; }
+.season-bar select { width: auto; }
+.bookends summary { cursor: pointer; color: var(--muted); font-size: 13px; margin-bottom: 12px; }
+.cut { background: var(--bg-elev); margin: 8px 0; }
+.cut-row { padding: 8px 12px; }
+.cut-row .heading-toggle { min-width: 0; flex: 1; text-align: left; }
+.cut-info { display: grid; gap: 3px; min-width: 0; }
+.cut-info small { color: var(--muted); font-size: 12px; font-weight: 400; }
+.cut-info strong, .cut-info small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cut-info strong { font-size: 14px; }
+.cut-body { padding: 16px; border-top: 1px solid var(--line); }
+.cut-body ::deep .btn { white-space: normal; height: auto; overflow-wrap: anywhere; }
+.cut-body ::deep .row { flex-wrap: wrap; }
+@media (max-width: 540px) {
+    .cut-row { gap: 3px; padding: 8px 4px; }
+    .cut-body { padding: 10px; }
+}

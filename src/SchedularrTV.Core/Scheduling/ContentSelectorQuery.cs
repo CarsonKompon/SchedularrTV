@@ -26,6 +26,15 @@ public static class ContentSelectorQuery
 
         List<QueryExpression> pool = [];
 
+        if (!string.IsNullOrWhiteSpace(selector.Package))
+        {
+            var package = new FieldExpression(selector.Segments == true ? "package_segments" : "package",
+                ComparisonOperator.Equals, [selector.Package]);
+            pool.Add(selector.ExcludeSeasons.Count > 0
+                ? QueryExpression.And([package, ContentIncludeCompiler.ExcludingSeasons(selector.ExcludeSeasons)])
+                : package);
+        }
+
         if (!string.IsNullOrWhiteSpace(selector.Collection))
         {
             if (!config.GlobalCollections.TryGetValue(selector.Collection, out ContentSelector? global))
@@ -53,11 +62,14 @@ public static class ContentSelectorQuery
 
         if (pool.Count == 0)
         {
-            throw new SchedulerConfigurationException("A content selector requires 'collection', 'query' or 'include'.");
+            throw new SchedulerConfigurationException("A content selector requires 'collection', 'package', 'query' or 'include'.");
         }
 
         // Several sources union together: a collection is everything it names plus anything it matches.
-        QueryExpression baseExpression = QueryExpression.Or(pool);
+        // A wildcard covers the physical library only. Keep explicit virtual sources visible
+        // to the build session rather than simplifying '* OR package' to '*'.
+        QueryExpression baseExpression = pool.Count > 1 && pool.Any(p => p is AllExpression)
+            && pool.Any(p => PackageLibrary.Requests(p).Any()) ? new OrExpression(pool) : QueryExpression.Or(pool);
 
         if (!string.IsNullOrWhiteSpace(selector.Filter))
         {

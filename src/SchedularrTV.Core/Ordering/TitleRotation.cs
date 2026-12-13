@@ -142,7 +142,7 @@ public static class TitleRotation
 
         foreach (ContentInclude include in includes)
         {
-            string? title = include.Show ?? include.Movie;
+            string? title = include.Package ?? include.Show ?? include.Movie;
             if (string.IsNullOrWhiteSpace(title))
             {
                 continue;

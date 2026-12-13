@@ -1,0 +1,319 @@
+@page "/packages"
+@page "/library/shows/packages"
+@inherits EditorPage
+@inject IMediaLibrary Library
+
+<PageHeader Title="TV shows" Eyebrow="Library">
+    <ChildContent>Build a package from multiple shows, shorts or clips. Air it as a series or use its segments to fill gaps.</ChildContent>
+    <Actions>
+        @if (!_creating && !_easy && Editor.Working.Packages.Count > 0)
+        {
+            <button class="btn btn-primary" @onclick="NewShow"><Icon Name="plus" Size="15" />New package show</button>
+        }
+    </Actions>
+</PageHeader>
+
+<ShowLibraryTabs Packages="true" />
+
+@if (_catalog is null || _generator is null)
+{
+    <p class="hint">Loading library…</p>
+}
+else if (_creating || Editor.Working.Packages.Count == 0 || _easy && Current is not null)
+{
+    <EasyPackageEditor @key="Current" Generator="_generator" Catalog="_catalog" Items="_items"
+                       Existing="@Current" ExistingName="@_selected" Generated="SavePackage" Cancelled="Cancel" />
+}
+else
+{
+    @foreach ((string name, PackageShow show) in Editor.Working.Packages.OrderBy(p => p.Key))
+    {
+        <div class="card" @key="show">
+            <div class="card-head">
+                <button class="heading-toggle" @onclick="() => Toggle(name)" aria-expanded="@(_selected == name)">
+                    <Icon Name="@(_selected == name ? "chevron-down" : "chevron-right")" />
+                    <strong>@name</strong>
+                    <span class="pill pill-muted">@show.Episodes.Count @(show.Episodes.Count == 1 ? "episode" : "episodes")</span>
+                </button>
+                <div class="spacer"></div>
+                @if (_delete == show)
+                {
+                    <button class="btn btn-sm btn-danger" @onclick="() => Remove(name)">Delete entire show?</button>
+                    <button class="btn btn-sm" @onclick="() => _delete = null">Cancel</button>
+                }
+                else
+                {
+                    <button class="btn btn-sm btn-danger" @onclick="() => _delete = show">Delete</button>
+                }
+            </div>
+            @if (_selected == name)
+            {
+                @if (_episode is null)
+                {
+                    <PackageCollections Name="@name" />
+                }
+                <div class="card-head">
+                    <h3>Episode editor</h3>
+                    <div class="spacer"></div>
+                    @if (_episode is not null)
+                    {
+                        <button class="btn btn-sm" @onclick="() => Edit(null)">Done editing</button>
+                    }
+                    else
+                    {
+                        <button class="btn btn-sm" @onclick="() => _easy = true"><Icon Name="refresh" Size="14" />Regenerate in Easy mode</button>
+                    }
+                </div>
+                <details class="bookends">
+                    <summary>Opening and closing clips for the whole show</summary>
+                    <div class="grid grid-2">
+                        <PackageSourcePicker Catalog="_catalog" Items="_items" Label="Opening clip (optional)" @bind-Value="show.Intro" @bind-Value:after="Editor.MarkDirty" />
+                        <PackageSourcePicker Catalog="_catalog" Items="_items" Label="Closing credits (optional)" @bind-Value="show.Credits" @bind-Value:after="Editor.MarkDirty" />
+                    </div>
+                </details>
+                var seasons = show.Episodes.Select(e => e.Season).Distinct().Order().ToList();
+                int currentSeason = _episode?.Season ?? (seasons.Contains(_season) ? _season : seasons.FirstOrDefault());
+                <div class="season-bar">
+                    @if (seasons.Count > 1)
+                    {
+                        <select aria-label="Select season" value="@currentSeason" @onchange="ChangeSeason">
+                            @foreach (var season in seasons) { <option value="@season">Season @season</option> }
+                        </select>
+                    }
+                    else if (seasons.Count == 1) { <strong>Season @currentSeason</strong> }
+                    <div class="spacer"></div>
+                    @if (seasons.Count > 0)
+                    {
+                        <button class="btn btn-sm" @onclick="() => AddEpisode(show, currentSeason)">Add episode</button>
+                    }
+                    <button class="btn btn-sm" @onclick="() => AddEpisode(show, seasons.LastOrDefault() + 1)">Add season</button>
+                </div>
+                @foreach (var episode in show.Episodes.Where(e => e.Season == currentSeason).OrderBy(e => e.Number))
+                {
+                        var preview = Preview(name, show, episode);
+                        <div class="card" @key="episode" style="background:var(--panel-2)">
+                            <div class="card-head">
+                                <button class="heading-toggle" @onclick="() => Edit(_episode == episode ? null : episode)">
+                                    <Icon Name="@(_episode == episode ? "chevron-down" : "chevron-right")" />
+                                    <strong>@($"S{episode.Season:D2}E{episode.Number:D2}")</strong>
+                                    @(preview.Item?.Title ?? episode.Title ?? "Untitled")
+                                </button>
+                                <div class="spacer"></div>
+                                @if (preview.Item is { } item) { <span class="pill pill-muted">@item.Duration.ToString("g")</span> }
+                            </div>
+                            @if (preview.Error is not null) { <p class="field-error">@preview.Error</p> }
+                            @if (_episode == episode)
+                            {
+                                <div class="grid grid-3">
+                                    <label class="field"><span>Season</span><input type="number" min="1" @bind="episode.Season" @bind:after="() => { _season = episode.Season; Editor.MarkDirty(); }" /></label>
+                                    <label class="field"><span>Episode</span><input type="number" min="1" @bind="episode.Number" @bind:after="Editor.MarkDirty" /></label>
+                                    <label class="field"><span>Title</span><input type="text" @bind="episode.Title" @bind:after="Editor.MarkDirty" placeholder="Use segment titles" /></label>
+                                </div>
+                                <details>
+                                    <summary>Override opening or credits for this episode</summary>
+                                    <div class="grid grid-2">
+                                        <PackageSourcePicker Catalog="_catalog" Items="_items" Label="Episode opening" @bind-Value="episode.Intro" @bind-Value:after="Editor.MarkDirty" />
+                                        <PackageSourcePicker Catalog="_catalog" Items="_items" Label="Episode credits" @bind-Value="episode.Credits" @bind-Value:after="Editor.MarkDirty" />
+                                    </div>
+                                </details>
+                                <h3>Running order</h3>
+                                <p class="hint"><strong>Segments</strong> can also air on their own. <strong>Interludes</strong> are host clips, skits or bumpers that only play inside this episode.</p>
+                                @for (int i = 0; i < episode.Parts.Count; i++)
+                                {
+                                    int index = i;
+                                    PackagePart part = episode.Parts[index];
+                                    var source = _catalog.Find(part.Source);
+                                    <div class="cut" @key="part">
+                                        <div class="cut-row">
+                                            <button class="heading-toggle" @onclick="() => _openPart = _openPart == part ? null : part" aria-expanded="@(_openPart == part ? "true" : "false")">
+                                                <Icon Name="@(_openPart == part ? "chevron-down" : "chevron-right")" />
+                                                <span class="cut-info">
+                                                    <small>@(index + 1) · @(part.Link ? "Interlude" : "Segment") @source?.SeriesName</small>
+                                                    <strong>@(string.IsNullOrWhiteSpace(part.Title) ? source?.Title ?? "Choose media…" : part.Title)</strong>
+                                                </span>
+                                            </button>
+                                            <button class="btn btn-sm btn-icon" aria-label="Move part @(index + 1) up" title="Move up" disabled="@(index == 0)" @onclick="() => Move(episode, index, -1)"><Icon Name="arrow-up" /></button>
+                                            <button class="btn btn-sm btn-icon" aria-label="Move part @(index + 1) down" title="Move down" disabled="@(index + 1 == episode.Parts.Count)" @onclick="() => Move(episode, index, 1)"><Icon Name="arrow-down" /></button>
+                                            <button class="btn btn-sm btn-icon btn-danger" aria-label="Remove part @(index + 1)" title="Remove" @onclick="() => { episode.Parts.Remove(part); Editor.MarkDirty(); }"><Icon Name="trash" /></button>
+                                        </div>
+                                        @if (_openPart == part)
+                                        {
+                                        <div class="cut-body">
+                                        <div class="grid grid-2">
+                                            <PackageSourcePicker Catalog="_catalog" Items="_items" Value="@part.Source" ValueChanged="v => { part.Source = v ?? string.Empty; Editor.MarkDirty(); }" />
+                                            <label class="field"><span>Segment title</span><input type="text" @bind="part.Title" @bind:after="Editor.MarkDirty" placeholder="Use source title" /></label>
+                                        </div>
+                                        <p class="hint">Leave start and end blank for the whole file, or enter positions such as 7m or 435s.</p>
+                                        <div class="grid grid-3">
+                                            <DurationInput Label="Start" Placeholder="Beginning" @bind-Value="part.Start" @bind-Value:after="Editor.MarkDirty" />
+                                            <DurationInput Label="End" Placeholder="End of file" @bind-Value="part.End" @bind-Value:after="Editor.MarkDirty" />
+                                            <label class="field">
+                                                <span>Original intro</span>
+                                                <select @bind="part.Intro" @bind:after="Editor.MarkDirty">
+                                                    <option value="Full">Keep in full</option>
+                                                    <option value="Condensed">Keep a shorter opening</option>
+                                                    <option value="Replace">Replace with a clip</option>
+                                                    <option value="Skip">Skip</option>
+                                                </select>
+                                            </label>
+                                        </div>
+                                        @if (part.Intro != PackageIntro.Full)
+                                        {
+                                            <div class="grid grid-2">
+                                                <DurationInput Label="Original intro ends at" Placeholder="e.g. 45s" @bind-Value="part.IntroEnd" @bind-Value:after="Editor.MarkDirty" />
+                                                @if (part.Intro == PackageIntro.Condensed)
+                                                {
+                                                    <DurationInput Label="Keep first" Placeholder="e.g. 10s" @bind-Value="part.KeepIntro" @bind-Value:after="Editor.MarkDirty" />
+                                                }
+                                                @if (part.Intro == PackageIntro.Replace)
+                                                {
+                                                    <PackageSourcePicker Catalog="_catalog" Items="_items" Label="Replacement intro" @bind-Value="part.Replacement" @bind-Value:after="Editor.MarkDirty" />
+                                                }
+                                            </div>
+                                        }
+                                        <div class="grid grid-2">
+                                            <DurationInput Label="Move credits from this position to episode end" Placeholder="Leave in place" @bind-Value="part.CreditsStart" @bind-Value:after="Editor.MarkDirty" />
+                                            <label class="check"><input type="checkbox" @bind="part.Link" @bind:after="Editor.MarkDirty" />Interlude — never play this clip on its own</label>
+                                        </div>
+                                        @if (part.End is { } end && end < source?.Duration)
+                                        {
+                                            <button class="btn btn-sm" @onclick="() => Insert(episode, index + 1, new PackagePart { Source = part.Source, Start = end })">Continue file as next segment</button>
+                                        }
+                                        </div>
+                                        }
+                                    </div>
+                                }
+                                <div class="row row-wrap">
+                                    <button class="btn btn-sm" @onclick="() => Insert(episode, episode.Parts.Count, new PackagePart())">Add segment</button>
+                                    <button class="btn btn-sm" @onclick="() => Insert(episode, episode.Parts.Count, new PackagePart { Link = true })">Add interlude</button>
+                                    <div class="spacer"></div>
+                                    @if (_delete == episode)
+                                    {
+                                        <button class="btn btn-sm btn-danger" @onclick="() => { show.Episodes.Remove(episode); Edit(null); Editor.MarkDirty(); }">Confirm deletion</button>
+                                        <button class="btn btn-sm" @onclick="() => _delete = null">Cancel</button>
+                                    }
+                                    else
+                                    {
+                                        <button class="btn btn-sm btn-danger" @onclick="() => _delete = episode">Delete episode</button>
+                                    }
+                                </div>
+                                @if (preview.Item?.Slices is { } cuts)
+                                {
+                                    <details>
+                                        <summary>Playback order · @cuts.Count @(cuts.Count == 1 ? "cut" : "cuts")</summary>
+                                        <ol>
+                                            @foreach (var cut in cuts)
+                                            {
+                                                <li>@cut.Source.Title · @cut.InPoint.ToString("g") – @((cut.InPoint + cut.Duration).ToString("g"))</li>
+                                            }
+                                        </ol>
+                                    </details>
+                                }
+                            }
+                        </div>
+                }
+            }
+        </div>
+    }
+}
+
+@code {
+    private PackageLibrary? _catalog;
+    private PackageGenerator? _generator;
+    private bool _creating, _easy;
+    private IReadOnlyList<MediaItem> _items = [];
+    private string? _selected;
+    private PackageEpisode? _episode;
+    private PackagePart? _openPart;
+    private int _season = 1;
+    private object? _delete;
+    private PackageShow? Current => _selected is null ? null : Editor.Working.Packages.GetValueOrDefault(_selected);
+
+    protected override async Task OnInitializedAsync()
+    {
+        _items = await Library.SearchAsync(SchedularrTV.Core.Query.QueryExpression.All);
+        _catalog = new PackageLibrary(_items);
+        _generator = new PackageGenerator(_items);
+    }
+
+    private (MediaItem? Item, string? Error) Preview(string name, PackageShow show, PackageEpisode episode)
+    {
+        if (!episode.Parts.Any(p => !p.Link)) return (null, "Add a feature segment.");
+        try { return (_catalog!.Episode(name, show, episode), null); }
+        catch (InvalidDataException ex) { return (null, ex.Message); }
+    }
+
+    private void NewShow()
+    {
+        _creating = true;
+        _selected = null;
+    }
+
+    private void Cancel() => _creating = _easy = false;
+
+    private void Toggle(string name)
+    {
+        _selected = _selected == name ? null : name;
+        _easy = false;
+        _season = 1;
+        Edit(null);
+    }
+
+    private void Edit(PackageEpisode? episode)
+    {
+        _episode = episode;
+        _openPart = episode?.Parts.FirstOrDefault(p => string.IsNullOrWhiteSpace(p.Source));
+        _delete = null;
+    }
+
+    private void ChangeSeason(ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), out int season)) _season = season;
+        Edit(null);
+    }
+
+    private void SavePackage((string Name, PackageShow Show) result)
+    {
+        var (name, show) = result;
+        if (!_easy && Editor.Working.Packages.ContainsKey(name)) return;
+        Editor.Working.Packages[name] = show;
+        _selected = name;
+        _season = 1;
+        Edit(null);
+        _creating = _easy = false;
+        if (show.Episodes.Count == 0) AddEpisode(show, 1);
+        else Editor.MarkDirty();
+    }
+
+    private void Remove(string name)
+    {
+        Editor.Working.Packages.Remove(name);
+        _selected = null;
+        _delete = null;
+        Editor.MarkDirty();
+    }
+
+    private void AddEpisode(PackageShow show, int season)
+    {
+        int next = show.Episodes.Where(e => e.Season == season).Select(e => e.Number).DefaultIfEmpty().Max() + 1;
+        _season = season;
+        var episode = new PackageEpisode { Season = season, Number = next, Parts = [new()] };
+        show.Episodes.Add(episode);
+        Edit(episode);
+        Editor.MarkDirty();
+    }
+
+    private void Insert(PackageEpisode episode, int index, PackagePart part)
+    {
+        episode.Parts.Insert(index, part);
+        _openPart = part;
+        Editor.MarkDirty();
+    }
+
+    private void Move(PackageEpisode episode, int index, int delta)
+    {
+        var parts = episode.Parts;
+        (parts[index], parts[index + delta]) = (parts[index + delta], parts[index]);
+        Editor.MarkDirty();
+    }
+}
