@@ -45,7 +45,7 @@ Open **Library → TV shows → Package shows** and select **New package show**.
    - **Episode length** aims for a runtime in minutes, including the opening and closing clips. For example, a 22-minute episode could contain three 7-minute cartoons and a minute of wrapper clips. If the next segment is too long, a shorter one from another series can take its turn. The generator can go over when that gets closer. It never cuts a segment or skips ahead within a series. A long segment can get an episode to itself.
 3. **Review.** Expand an episode to see its segments and their runtimes. Use **Back** to adjust the settings or **Create package show** to keep the lineup. The last episode may be shorter when the library runs out.
 
-To rebuild from the current library, open the show and choose **Regenerate in Easy mode**. Selecting **Replace episodes** on the review screen replaces the existing episodes, including any manual cuts. Saving or rescanning alone does not regenerate them.
+To rebuild from the current library, open the show and choose **Regenerate with wizard**. Selecting **Replace episodes** on the review screen replaces the existing episodes, including any manual cuts. Saving or rescanning alone does not regenerate them.
 
 ### Advanced mode
 
