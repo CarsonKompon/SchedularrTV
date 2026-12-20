@@ -37,6 +37,33 @@
 
     </details>
 
+    @if (OverlayCountdown.Used(Overlay))
+    {
+        <details class="studio-section" open>
+            <summary><Icon Name="clock" /> Countdown timer</summary>
+            <div class="grid grid-3">
+                <label class="field"><span>Count down to</span>
+                    <select value="@(Overlay.CountdownTarget ?? "next")" @onchange='e => Set(() => Overlay.CountdownTarget = Text(e, "next"))'>
+                        <option value="next">Next show</option>
+                        <option value="premiere">Next premiere (drop episode)</option>
+                    </select>
+                </label>
+                <label class="field"><span>Show up to (hours before)</span>
+                    <input type="number" min="0.01" max="168" step="any" value="@Number(OverlayCountdown.Hours(Overlay))"
+                           @onchange="e => Set(() => Overlay.CountdownHours = Math.Clamp(Number(e, 1), 0.01, 168))" />
+                </label>
+                <label class="field"><span>Clock format</span>
+                    <select value="@(Overlay.CountdownMinutesOnly == true ? "short" : "full")" @onchange='e => Set(() => Overlay.CountdownMinutesOnly = e.Value?.ToString() == "short")'>
+                        <option value="full">Hours : minutes : seconds</option>
+                        <option value="short">Total minutes : seconds</option>
+                    </select>
+                </label>
+            </div>
+            <p class="hint">Use 0.5 for 30 minutes. The entire design stays hidden outside this window or if there’s no matching show.
+                On-air timing and conditions still apply. The preview uses a sample countdown.</p>
+        </details>
+    }
+
     <details class="studio-section" open="@(_reference is not null)">
         <summary><Icon Name="image" /> Reference picture@(_reference is null ? "" : " (on)")</summary>
         <p class="hint">
@@ -72,7 +99,11 @@
         <Stage>
             @if (IsDesign)
             {
-                <CanvasTools Width="Overlay.Width" Height="Overlay.Height" Fit="ResetZoom" Add="AddCanvasLayer" />
+                <CanvasTools Width="Overlay.Width" Height="Overlay.Height" Fit="ResetZoom" Add="AddCanvasLayer">
+                    <button type="button" class="btn btn-sm" title="Add countdown timer text" @onclick="() => AddLayer(OverlayLayerKinds.Text, countdown: true)">
+                        <Icon Name="clock" />Countdown
+                    </button>
+                </CanvasTools>
             }
             else
             {
@@ -254,7 +285,11 @@
                     ? "Shown over a stand-in picture with sample words for {tokens}, and a still from part-way through any video. Drag along the timeline to scrub through an appearance. Drag a box to move it, a handle to resize it, or the round handle to turn it; it snaps to the centre lines unless you hold Alt. Dashed boxes are hidden at this time. On an animated layer (◆), moving or resizing it sets a keyframe at the current time."
                     : "Shown where ErsatzTV will put it, over a stand-in picture. Videos show as a box here.")
             </p>
-            @if (IsDesign && OverlayAnimation.IsAnimated(Overlay))
+            @if (OverlayCountdown.Used(Overlay))
+            {
+                <p class="hint">Countdown designs render once per second in the background. They appear when ready and require ErsatzTV Next with canvas support.</p>
+            }
+            else if (IsDesign && OverlayAnimation.IsAnimated(Overlay))
             {
                 <p class="hint">
                     Animated: on air it's sent to ErsatzTV as a transparent video of each appearance, made in the background with ffmpeg
@@ -426,6 +461,7 @@
                             <label class="field"><span>Text <span class="muted">(Enter starts a new line)</span></span>
                                 <MultilineTextInput @key="selected" Value="@selected.Text"
                                                     ValueChanged="v => Set(() => selected.Text = v)" /></label>
+                            <p class="hint"><code>{countdown}</code> adds a timer. Use <code>{countdown_title}</code> and <code>{countdown_label}</code> for its show and banner.</p>
                             <p class="hint">{title} {episode} {season_episode} {year} {channel} {next} {next_time} · {tag.<em>name</em>} reads the item's <code>name: value</code> tags, e.g. {tag.artist}</p>
                             <label class="check">
                                 <input type="checkbox" checked="@(selected.Writer is not null)"
@@ -441,7 +477,7 @@
                         }
                         else if (selected.Kind == OverlayLayerKinds.Image)
                         {
-                            <CanvasImageSource Variables="Overlay.VariableImages" Source="@selected.VariableImage" Show="@selected.VariableImageShow"
+                            <CanvasImageSource Variables="Overlay.VariableImages" Source="@selected.VariableImage" Show="@selected.VariableImageShow" Countdown="@OverlayCountdown.Used(Overlay)"
                                                Changed="choice => Set(() => (selected.VariableImage, selected.VariableImageShow) = choice)" />
                             @if (!string.IsNullOrWhiteSpace(selected.VariableImage) && VariableStatus(selected.VariableImage, selected.VariableImageShow) is { } variableStatus)
                             {
@@ -1899,7 +1935,8 @@
 
         string[] upcoming = _previewUpcoming.Replace("\r", "").Split('\n').Select(title => title.Trim()).ToArray();
         var (context, offset) = OverlayImages.ContextFor(variable, selector);
-        string? show = context == GeneratedImageContext.UpNext ? upcoming.ElementAtOrDefault(offset) : _previewCurrent;
+        string? show = selector == "countdown" ? upcoming.FirstOrDefault()
+            : context == GeneratedImageContext.UpNext ? upcoming.ElementAtOrDefault(offset) : _previewCurrent;
         if (string.IsNullOrWhiteSpace(show))
         {
             return null;
@@ -2019,7 +2056,7 @@
 
     // ---- Adding and removing layers ----
 
-    private async Task AddLayer(string kind)
+    private async Task AddLayer(string kind, bool countdown = false)
     {
         if (kind == OverlayLayerKinds.Video)
         {
@@ -2037,12 +2074,12 @@
         var layer = new OverlayLayer
         {
             Kind = kind,
-            Name = OverlayHierarchy.UniqueName(Overlay, KindName(kind)),
+            Name = OverlayHierarchy.UniqueName(Overlay, countdown ? "Countdown timer" : KindName(kind)),
             X = Overlay.Width * 0.1f,
             Y = Overlay.Height * 0.75f,
             Width = kind == OverlayLayerKinds.Image ? Overlay.Width * 0.12f : Overlay.Width * 0.4f,
             Height = kind == OverlayLayerKinds.Image ? Overlay.Width * 0.12f : Overlay.Height * 0.08f,
-            Text = kind == OverlayLayerKinds.Text ? "{title}" : null,
+            Text = countdown ? "{countdown}" : kind == OverlayLayerKinds.Text ? "{title}" : null,
             Color = kind == OverlayLayerKinds.Rect ? "#14142b" : White,
             Opacity = kind == OverlayLayerKinds.Rect ? 85 : 100
         };

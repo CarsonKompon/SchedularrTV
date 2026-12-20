@@ -7,7 +7,7 @@ public static class OverlayPresets
 
     public static IReadOnlyList<Preset> All { get; } =
     [
-        new("bug-file", "Screen bug (a logo file)", "The channel's logo in a corner, all the way through every programme.", () => new Overlay
+        new("bug-file", "Channel logo", "The channel's logo in a corner, all the way through every programme.", () => new Overlay
         {
             Name = "Screen bug",
             Kind = OverlayKinds.File,
@@ -39,7 +39,7 @@ public static class OverlayPresets
                     .Select(rating => new OverlayVariant { Name = rating, Ratings = [rating] })
             ]
         }),
-        new("bug-text", "Screen bug (the channel's name)", "The channel's name in a corner, softly, all the way through.", () => new Overlay
+        new("bug-text", "Channel name", "The channel's name in a corner, softly, all the way through.", () => new Overlay
         {
             Name = "Name bug",
             Opacity = 75,
@@ -78,7 +78,7 @@ public static class OverlayPresets
                 }
             ]
         }),
-        new("up-next", "Coming up next", "What's on next, near the end of each programme.", () => new Overlay
+        new("up-next", "Up next", "What's on next, near the end of each programme.", () => new Overlay
         {
             Name = "Up next",
             Additive = false,
@@ -100,7 +100,7 @@ public static class OverlayPresets
                 }
             ]
         }),
-        new("new-up-next", "New episode up next", "\"All-new\" and the show's name near the end of the programme before a new episode.", () => new Overlay
+        new("new-up-next", "Up next · new episode", "\"All-new\" and the show's name near the end of the programme before a new episode.", () => new Overlay
         {
             Name = "New episode up next",
             Additive = false,
@@ -139,6 +139,24 @@ public static class OverlayPresets
                 {
                     Name = "Label", Kind = OverlayLayerKinds.Text, Text = "NEW", X = 80, Y = 66, Width = 180, Height = 60, FontSize = 44, Bold = true, Align = "center"
                 }
+            ]
+        }),
+        new("countdown", "Countdown timer", "Count down to the next show or the next premiere.", () => new Overlay
+        {
+            Name = "Countdown timer", Additive = true, FadeSeconds = 0, CountdownHours = 1,
+            VariableImages = [new() { Name = "show_art", Context = SchedularrTV.Core.Configuration.GeneratedImageContext.UpNext }],
+            Layers =
+            [
+                new() { Name = "Show artwork", Kind = OverlayLayerKinds.Image, VariableImage = "show_art", VariableImageShow = "countdown",
+                    X = 1280, Y = 60, Width = 170, Height = 170, Shadow = false },
+                new() { Name = "Panel", Kind = OverlayLayerKinds.Rect, X = 1460, Y = 60, Width = 380, Height = 170, Color = "#101522" },
+                new() { Name = "Banner", Kind = OverlayLayerKinds.Rect, X = 1460, Y = 184, Width = 380, Height = 46, Color = "#9bc7f0" },
+                new() { Name = "Show", Kind = OverlayLayerKinds.Text, Text = "{countdown_title}", X = 1472, Y = 67, Width = 356, Height = 40,
+                    FontSize = 32, Bold = true, Shadow = false, Align = "center" },
+                new() { Name = "Label", Kind = OverlayLayerKinds.Text, Text = "{countdown_label}", X = 1472, Y = 186, Width = 356, Height = 42,
+                    FontSize = 28, Color = "#101522", Bold = true, Shadow = false, Align = "center" },
+                new() { Name = "Countdown timer", Kind = OverlayLayerKinds.Text, Text = "{countdown}", X = 1472, Y = 106, Width = 356, Height = 74,
+                    FontSize = 64, Bold = true, Shadow = false, Align = "center" }
             ]
         }),
         new("blank", "Blank design", "An empty canvas to design on.", () => new Overlay { Name = "Overlay", Additive = false })

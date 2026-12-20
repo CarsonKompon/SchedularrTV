@@ -72,7 +72,7 @@ public static class OverlayImages
     /// <paramref name="automatic"/>, else uses its default.
     /// </summary>
     public static Overlay ResolveFor(Overlay overlay, OverlayImageSubject? current, IReadOnlyList<OverlayImageSubject> upcoming,
-        IEnumerable<GeneratedSharedImage>? library = null, IAutomaticImageLookup? automatic = null)
+        IEnumerable<GeneratedSharedImage>? library = null, IAutomaticImageLookup? automatic = null, OverlayImageSubject? target = null)
     {
         if (overlay.VariableImages.Count == 0 && string.IsNullOrWhiteSpace(overlay.VariableImage)
             && !overlay.Layers.Any(layer => !string.IsNullOrWhiteSpace(layer.VariableImage))) return overlay;
@@ -80,9 +80,19 @@ public static class OverlayImages
         var images = new CanvasImages(overlay.VariableImages, new(current?.Title, current?.Block),
             [.. upcoming.Select(show => new CanvasImages.Subject(show.Title, show.Block))], library, automatic);
         Overlay copy = overlay.Copy();
+        CanvasImages? countdown = null;
         if (!string.IsNullOrWhiteSpace(copy.VariableImage)) copy.File = images.PathFor(copy.VariableImage, copy.VariableImageShow);
         foreach (OverlayLayer layer in copy.Layers.Where(layer => layer.Kind == OverlayLayerKinds.Image && !string.IsNullOrWhiteSpace(layer.VariableImage)))
-            layer.Path = images.PathFor(layer.VariableImage!, layer.VariableImageShow);
+        {
+            if (layer.VariableImageShow == "countdown")
+            {
+                // The editor uses the first preview show as its sample target.
+                target ??= upcoming.FirstOrDefault();
+                countdown ??= new CanvasImages(overlay.VariableImages, new(target?.Title, target?.Block), [], library, automatic);
+                layer.Path = countdown.PathFor(layer.VariableImage!, "watching");
+            }
+            else layer.Path = images.PathFor(layer.VariableImage!, layer.VariableImageShow);
+        }
         return copy;
     }
 }

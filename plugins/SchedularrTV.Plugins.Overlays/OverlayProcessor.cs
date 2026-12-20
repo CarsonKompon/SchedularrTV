@@ -98,6 +98,7 @@ public sealed class OverlayProcessor : IPlayoutProcessor
         }
 
         List<ScheduleEntry> ordered = [.. context.Schedule.Entries.OrderBy(entry => entry.Start)];
+        (ScheduleEntry? Next, ScheduleEntry? Premiere)[]? targets = null;
         List<ScheduleEntry> result = new(ordered.Count);
         bool changed = false;
         DateTimeOffset now = time.GetUtcNow();
@@ -154,17 +155,27 @@ public sealed class OverlayProcessor : IPlayoutProcessor
 
                 if (rules.Count > 0)
                 {
-                    candidates.Add(new OverlayContention.Candidate(candidate, rules));
+                    var choice = new OverlayContention.Candidate(candidate, rules);
+                    if (OverlayCountdown.Used(candidate))
+                    {
+                        targets ??= OverlayCountdown.Targets(ordered);
+                        var target = candidate.CountdownTarget == OverlayCountdown.Premiere ? targets[index].Premiere : targets[index].Next;
+                        if (OverlayCountdown.Clip(choice, entry, target) is not { } clipped) continue;
+                        choice = clipped;
+                    }
+                    candidates.Add(choice);
                 }
             }
 
             // …then the ones that aren't additive take turns where they'd be on screen together.
             string contentionSeed = $"{context.Config.Settings.Seed}|{channel.Id}|{ProgrammeKey(ordered, index)}";
-            foreach ((Overlay overlay, OverlayShowing showing) in OverlayContention.Resolve(candidates, entry, contentionSeed)
-                         .SelectMany(candidate => candidate.Rules))
+            foreach (var choice in OverlayContention.Resolve(candidates, entry, contentionSeed))
+            foreach ((Overlay overlay, OverlayShowing showing) in choice.Rules)
             {
                 try
                 {
+                    if (choice.Countdown is not null && OverlayPreparationSettings.NextAppearance(entry, showing, now) is null)
+                        continue;
                     window ??= preparation?.ForChannel(channel.Number, viewers);
                     bool prepare = window?.MayPrepare(entry, showing, now) ?? true;
                     if (!prepare && OverlayPreparationSettings.NextAppearance(entry, showing, now) is not null)
@@ -176,9 +187,11 @@ public sealed class OverlayProcessor : IPlayoutProcessor
                     {
                         // Variable images' automatic pictures show once found; programmes coming up soon have theirs looked
                         // for in the background, and the schedule is published again when they're found.
-                        imageSubjects ??= OverlayImages.Programmes(ordered, index);
-                        shown = OverlayImages.ResolveFor(overlay, imageSubjects.Value.Current, imageSubjects.Value.Upcoming,
-                            context.Config.Settings.GeneratedPromosSharedImages, automaticImages?.Lookup(queue: prepare));
+                        if (choice.Target is null || overlay.Layers.Any(layer => layer.VariableImage is not null && layer.VariableImageShow != "countdown"))
+                            imageSubjects ??= OverlayImages.Programmes(ordered, index);
+                        shown = OverlayImages.ResolveFor(overlay, imageSubjects?.Current, imageSubjects?.Upcoming ?? [],
+                            context.Config.Settings.GeneratedPromosSharedImages, automaticImages?.Lookup(queue: prepare),
+                            choice.Target is { } target ? new OverlayImageSubject(Title(target.Item), target.BlockName) : null);
                     }
                     if (overlay.Kind == OverlayKinds.File && overlay.Variants.Count > 0)
                     {
@@ -197,6 +210,15 @@ public sealed class OverlayProcessor : IPlayoutProcessor
                     }
 
                     tokens ??= Tokens(entry, next, resolved.Owner);
+                    if (choice.Countdown is { } countdown)
+                    {
+                        // One seekable canvas covers all appearances, including gaps. Queue it at the first upcoming one.
+                        var values = new Dictionary<string, string>(tokens);
+                        OverlayCountdown.SetTokens(values, overlay, Title(choice.Target?.Item), countdown.TargetMs / 1000d);
+                        foreach (var layer in CountdownLayers(Written(shown, entry, values, prepare), countdown, values, prepare))
+                            layers.Add(layer);
+                        break;
+                    }
                     foreach ((Overlay turn, OverlayShowing when) in TakingTurns(overlay, shown, entry, showing,
                                  $"{context.Config.Settings.Seed}|{channel.Id}|{overlay.Name}"))
                     {
@@ -408,6 +430,31 @@ public sealed class OverlayProcessor : IPlayoutProcessor
                 yield return still;
             }
         }
+    }
+
+    // Media graphics loop from zero on tune-in. Canvas graphics seek to the playout offset instead.
+    private IEnumerable<JsonObject> CountdownLayers(Overlay overlay, OverlayCountdown countdown,
+        IReadOnlyDictionary<string, string> tokens, bool prepare)
+    {
+        List<JsonObject> layers = [];
+        foreach (var (_, parts) in OverlayRenderer.Groups(overlay, byTiming: false))
+        {
+            if (parts.Count == 1 && parts[0].Kind == OverlayLayerKinds.Video)
+            {
+                foreach (var timing in countdown.Windows)
+                    if (VideoLayer(overlay, parts[0], new(timing)) is { } video) layers.Add(video);
+                continue;
+            }
+            var part = OverlayRenderer.Part(overlay, parts);
+            string? path = animations?.Find(part, tokens, countdown.DurationMs / 1000d, false, prepare, countdown);
+            if (path is null) yield break; // Never put a frozen or incomplete countdown on air.
+            layers.Add(new JsonObject
+            {
+                ["kind"] = "canvas", ["location"] = "top_left",
+                ["source"] = new JsonObject { ["source_type"] = "local", ["path"] = path }
+            });
+        }
+        foreach (var layer in layers) yield return layer;
     }
 
     /// <summary>A frame-sized picture or video of the design, covering the frame exactly.</summary>

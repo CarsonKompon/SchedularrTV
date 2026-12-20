@@ -115,6 +115,27 @@ public sealed class OverlayPreviewVideoTests : IDisposable
         public void Report(OverlayPreviewProgress value) => action(value);
     }
 
+    [Fact]
+    public async Task Countdown_canvas_is_transparent_before_its_window_then_ticks_each_second()
+    {
+        var design = Design();
+        design.Layers.Add(new() { Text = "{countdown}", X = 0, Y = 16, Width = 64, Height = 32, FontSize = 14 });
+        var plan = new OverlayCountdown(3000, 3000, [new(false, 4000, 1000, 0, 2000)]);
+        using var animations = new OverlayAnimations(() => _folder, () => "ffmpeg");
+        var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        animations.Rendered += () => ready.TrySetResult();
+        var tokens = new Dictionary<string, string>();
+        Assert.Null(animations.Find(design, tokens, 3, false, true, plan));
+        await ready.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        string path = animations.Find(design, tokens, 3, false, false, plan)!;
+        using var before = await Frame(path, 0, false);
+        using var two = await Frame(path, 1, false);
+        using var one = await Frame(path, 2, false);
+        Assert.All(before.Pixels, p => Assert.Equal(0, p.Alpha));
+        Assert.Contains(two.Pixels, p => p.Alpha == 255);
+        Assert.False(two.Pixels.SequenceEqual(one.Pixels));
+    }
+
     private async Task<SKBitmap> Frame(string video, double at, bool alpha)
     {
         string frame = Path.Combine(_folder, Guid.NewGuid().ToString("N") + ".png");

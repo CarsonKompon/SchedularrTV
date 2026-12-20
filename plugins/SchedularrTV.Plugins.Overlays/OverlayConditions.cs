@@ -225,7 +225,11 @@ public static class OverlayConditionMatcher
 public static class OverlayContention
 {
     /// <summary>One overlay that would show on an entry, with each of its timing rules' appearances there.</summary>
-    public sealed record Candidate(Overlay Overlay, IReadOnlyList<(Overlay Rule, OverlayShowing Showing)> Rules);
+    public sealed record Candidate(Overlay Overlay, IReadOnlyList<(Overlay Rule, OverlayShowing Showing)> Rules)
+    {
+        public OverlayCountdown? Countdown { get; init; }
+        public ScheduleEntry? Target { get; init; }
+    }
 
     /// <summary>
     /// The candidates that show, in their original order: every additive one, and one from each group of non-additive

@@ -49,7 +49,8 @@ public sealed class OverlayAnimations : IDisposable
 
     /// <param name="Source">For an animated picture made into a video as it is (a file overlay's GIF), the picture; null for a design.</param>
     /// <param name="Hold">For a video that plays once, the video: its length is measured and its last frame taken.</param>
-    private sealed record Job(string Key, Overlay Design, Dictionary<string, string> Tokens, OverlayClock Clock, string? Source = null, string? Hold = null);
+    private sealed record Job(string Key, Overlay Design, Dictionary<string, string> Tokens, OverlayClock Clock,
+        string? Source = null, string? Hold = null, OverlayCountdown? Countdown = null);
 
     private readonly ConcurrentDictionary<string, HeldVideo> _held = new(StringComparer.Ordinal);
 
@@ -264,10 +265,11 @@ public sealed class OverlayAnimations : IDisposable
     /// </summary>
     /// <param name="length">How long the appearance (or a whole-programme overlay's animation) is.</param>
     /// <param name="wholeProgramme">Draws the overlay's fade-in into the video, and doesn't take layers out before the end, for a whole-programme overlay's opening.</param>
-    public string? Find(Overlay design, IReadOnlyDictionary<string, string> tokens, double length, bool wholeProgramme, bool queue)
+    public string? Find(Overlay design, IReadOnlyDictionary<string, string> tokens, double length, bool wholeProgramme, bool queue,
+        OverlayCountdown? countdown = null)
     {
         var clock = new OverlayClock(0, Math.Max(0.5, length), Math.Max(0, design.FadeSeconds), FadeIn: wholeProgramme, LayerOuts: !wholeProgramme);
-        string key = Key(design, tokens, clock);
+        string key = Key(design, tokens, clock, countdown);
         foreach (string extension in (string[])[".webm", ".mov"])
         {
             string path = Path.Combine(Folder, key + extension);
@@ -280,7 +282,7 @@ public sealed class OverlayAnimations : IDisposable
 
         if (queue && !(_failed.TryGetValue(key, out DateTime failedAt) && DateTime.UtcNow - failedAt < RetryAfter) && _queued.TryAdd(key, 0))
         {
-            _jobs.Writer.TryWrite(new Job(key, design.Copy(), new Dictionary<string, string>(tokens, StringComparer.Ordinal), clock));
+            _jobs.Writer.TryWrite(new Job(key, design.Copy(), new Dictionary<string, string>(tokens, StringComparer.Ordinal), clock, Countdown: countdown));
             EnsureWorker();
         }
 
@@ -288,11 +290,13 @@ public sealed class OverlayAnimations : IDisposable
     }
 
     /// <summary>The name a video is kept under: the look, and how its appearance is drawn.</summary>
-    public static string Key(Overlay design, IReadOnlyDictionary<string, string> tokens, OverlayClock clock)
+    public static string Key(Overlay design, IReadOnlyDictionary<string, string> tokens, OverlayClock clock, OverlayCountdown? countdown = null)
     {
         string text = string.Join('|', OverlayRenderer.Key(design, tokens),
             clock.Length.ToString("0.###", CultureInfo.InvariantCulture), clock.Fade.ToString("0.###", CultureInfo.InvariantCulture),
             clock.FadeIn, clock.LayerOuts, OverlayAnimation.FpsText(OverlayAnimation.FpsOf(design)), "v1");
+        if (countdown is not null)
+            text += System.Text.Json.JsonSerializer.Serialize(new { countdown, design.Opacity, design.CountdownMinutesOnly });
         byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(text));
         return "anim-" + Convert.ToHexString(hash, 0, 12).ToLowerInvariant();
     }
@@ -356,6 +360,12 @@ public sealed class OverlayAnimations : IDisposable
     private async Task RenderAsync(Job job, CancellationToken cancellationToken)
     {
         Directory.CreateDirectory(Folder);
+        if (job.Countdown is not null)
+        {
+            // Seekable, lossless alpha with cheap deltas: usually only one digit changes per second.
+            await EncodeAsync(job, ".mov", ["-c:v", "qtrle", "-pix_fmt", "argb", "-g", "10", "-f", "mov"], cancellationToken);
+            return;
+        }
         try
         {
             await EncodeAsync(job, ".webm",
@@ -373,7 +383,12 @@ public sealed class OverlayAnimations : IDisposable
     {
         int width = Math.Max(2, Math.Clamp(job.Design.Width, 64, 7680) / 2 * 2);
         int height = Math.Max(2, Math.Clamp(job.Design.Height, 64, 4320) / 2 * 2);
-        double fps = OverlayAnimation.FpsOf(job.Design);
+        double fps = job.Countdown is null ? OverlayAnimation.FpsOf(job.Design) : 1;
+        if (job.Countdown is not null && width > 1280)
+        {
+            height = Math.Max(2, (int)Math.Round(height * 640d / width) * 2);
+            width = 1280;
+        }
         int frames = Math.Max(1, (int)Math.Ceiling(job.Clock.Length * fps));
         string final = Path.Combine(Folder, job.Key + extension);
         string temp = Path.Combine(Folder, $"{job.Key}.{Guid.NewGuid():N}.part");
@@ -424,12 +439,35 @@ public sealed class OverlayAnimations : IDisposable
             SKImageInfo output = info.WithAlphaType(SKAlphaType.Unpremul);
             using var frame = new VideoFrameBuffer(output);
             Stream input = ffmpeg.StandardInput.BaseStream;
+            int window = 0;
             for (int index = 0; index < frames; index++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 SKCanvas canvas = frame.Canvas;
                 canvas.Clear(SKColors.Transparent);
-                OverlayRenderer.DrawDesign(canvas, job.Design, job.Tokens, null, job.Clock with { Seconds = index / fps });
+                if (job.Countdown is { } countdown)
+                {
+                    long at = index * 1000L;
+                    while (window < countdown.Windows.Length &&
+                           at >= countdown.Windows[window].PhaseMs + countdown.Windows[window].VisibleMs) window++;
+                    if (window < countdown.Windows.Length && at >= countdown.Windows[window].PhaseMs)
+                    {
+                        GraphicsTiming slot = countdown.Windows[window];
+                        var clock = new OverlayClock((at - slot.PhaseMs) / 1000d, slot.VisibleMs / 1000d, slot.FadeMs / 1000d, true, true);
+                        job.Tokens["countdown"] = OverlayCountdown.Format((countdown.TargetMs - at) / 1000d, job.Design.CountdownMinutesOnly == true);
+                        canvas.Save();
+                        canvas.Scale(width / (float)Math.Max(1, job.Design.Width), height / (float)Math.Max(1, job.Design.Height));
+                        using var paint = new SKPaint { Color = SKColors.White.WithAlpha((byte)Math.Round(Math.Clamp(job.Design.Opacity, 0, 100) * 2.55)) };
+                        if (job.Design.Opacity < 100) canvas.SaveLayer(paint);
+                        OverlayRenderer.DrawDesign(canvas, job.Design, job.Tokens, null, clock);
+                        if (job.Design.Opacity < 100) canvas.Restore();
+                        canvas.Restore();
+                    }
+                }
+                else
+                {
+                    OverlayRenderer.DrawDesign(canvas, job.Design, job.Tokens, null, job.Clock with { Seconds = index / fps });
+                }
                 await frame.WriteAsync(input, cancellationToken).ConfigureAwait(false);
             }
 

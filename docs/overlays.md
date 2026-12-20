@@ -8,11 +8,23 @@
 2. Verify ErsatzTV Next supports graphics layers.
 3. Open a channel's **Overlays** tab.
 4. Choose the channel or block under **Settings for**.
-5. Select **Add an overlay** and choose a preset.
+5. Select **Add overlay** and choose a preset. Hover over a preset for a description.
 6. Edit its design, timing, and programme/break scope.
 7. Select **Save changes** and test the live channel.
 
 Presets include logo and text screen bugs, lower thirds, coming-up graphics, rating badges, and a blank design. Lower entries in the list draw above earlier entries.
+
+## Countdown timer
+
+Choose **Add overlay → Countdown timer** for a corner graphic with an editable title, timer and banner. Or use **Countdown** in the canvas toolbar to add a timer text layer to an existing design.
+
+- **Next show** counts down to the next scheduled programme. Breaks, intros, outros and returns from mid-roll breaks don't start a new countdown.
+- **Next premiere** looks past regular programmes to the next first airing marked new by a `drop` order.
+- **Show up to (hours before)** limits the whole design, including the banner. Enter `0.5` for the last 30 minutes or `2` for two hours. On-air timing and conditions can narrow this further. With no matching programme in the schedule the design stays hidden.
+- Choose `HH:MM:SS` or total minutes and seconds. All timer text in one design shares the same target. The editor uses a sample time; scrub the timeline to see it tick.
+- For artwork beside the clock, configure `show_art` under **Overlay settings → Variable images**. Its **Countdown target** selector follows the chosen show even if a premiere is several programmes away. The preview uses the first upcoming sample show.
+
+Countdown designs use a seekable transparent canvas rendered at one frame per second, including any keyframed movement. They need FFmpeg and an ErsatzTV Next build supporting `kind: canvas`. The overlay stays hidden until the render is ready. To prepare before anyone tunes in, turn off the watched-only setting below.
 
 ## When overlays are prepared
 
@@ -123,6 +135,9 @@ Keyframe times are from the start of each appearance and opacity is 0–100, lik
 | **`{channel}`** | Channel name, or referenced channel's name |
 | **`{next}`** | Next programme |
 | **`{next_time}`** | Next start time |
+| **`{countdown}`** | Countdown clock. Adding this token enables the timer controls for the design. |
+| **`{countdown_title}`** | Name of the countdown target, which can be later than `{next}` |
+| **`{countdown_label}`** | `UP NEXT` or `NEW EPISODE`, based on the countdown target setting |
 | **`{new}`** | `NEW` when this programme is a new episode, else blank |
 | **`{next_new}`** | `NEW` when the next programme is a new episode, else blank |
 | **`{tag.name}`** | The item's tag written as `name: value`, such as `{tag.artist}` for a tag `artist: Nirvana`; blank when it has none |

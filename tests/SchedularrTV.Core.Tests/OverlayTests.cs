@@ -35,6 +35,70 @@ public sealed class OverlayTests : IDisposable
     // --- Timing ----------------------------------------------------------------------------------
 
     [Fact]
+    public void Countdown_skips_returns_and_clips_the_design_to_the_selected_airing()
+    {
+        var current = Episode();
+        var regular = Episode(start: Eight.AddMinutes(15));
+        var premiere = Episode(start: Eight.AddMinutes(30)) with { IsPremiere = true };
+        var targets = OverlayCountdown.Targets([current, Episode() with { SegmentNumber = 2, IsPremiere = true },
+            Episode() with { IsSlotIntro = true }, Episode() with { ContinuesSlot = true }, regular, premiere]);
+        Assert.Same(regular, targets[0].Next);
+        Assert.Same(premiere, targets[0].Premiere);
+        Assert.Null(targets[^1].Premiere);
+        Overlay design = OverlayPresets.All.Single(p => p.Key == "countdown").Create();
+        design.CountdownHours = 0.25;
+        var candidate = new OverlayContention.Candidate(design, [(design, new OverlayShowing(null))]);
+        Assert.Null(OverlayCountdown.Clip(candidate, current, null));
+        var plan = OverlayCountdown.Clip(candidate, current, premiere)!.Countdown!;
+        var window = Assert.Single(plan.Windows);
+        Assert.Equal(900000, window.PhaseMs);
+        Assert.Equal(420000, window.VisibleMs);
+        Assert.Equal("25:01:02", OverlayCountdown.Format(90061.5, false));
+        Assert.Equal("61:02", OverlayCountdown.Format(3662, true));
+    }
+
+    [Fact]
+    public void Countdown_artwork_follows_the_target_instead_of_the_immediate_next_show()
+    {
+        Overlay design = OverlayPresets.All.Single(p => p.Key == "countdown").Create();
+        design.VariableImages.Single().Shows = [new() { Show = "Premiere", Path = "premiere.png" }];
+        var resolved = OverlayImages.ResolveFor(design, new("Now"), [new("Next")], target: new("Premiere"));
+        Assert.Equal("premiere.png", resolved.Layers.Single(l => l.VariableImage == "show_art").Path);
+    }
+
+    [Fact]
+    public async Task Countdown_publishes_a_seekable_canvas_only_when_ready_and_before_the_premiere()
+    {
+        (SchedulerConfig config, ChannelConfig channel, _) = Channels();
+        var timer = new Overlay
+        {
+            Width = 160, Height = 90, FadeSeconds = 0, CountdownTarget = OverlayCountdown.Premiere,
+            Layers = [new() { Text = "{countdown}", Width = 160, Height = 90 }]
+        };
+        channel.Plugins = Section(new OverlaysSection { Overlays = [timer] });
+        var start = Eight.AddYears(10);
+        var schedule = new ChannelSchedule
+        {
+            ChannelId = channel.Id, ChannelName = channel.Name, ChannelNumber = channel.Number,
+            Start = start, End = start.AddMinutes(23),
+            Entries = [Episode(start: start, part: TimeSpan.FromSeconds(3)),
+                Episode(start: start.AddSeconds(3)) with { IsPremiere = true }]
+        };
+        using var animations = new OverlayAnimations(() => _folder, () => "ffmpeg");
+        var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        animations.Rendered += () => ready.TrySetResult();
+        var processor = new OverlayProcessor(new OverlayRenderer(_folder), NullLogger<OverlayProcessor>.Instance, animations: animations);
+        var context = new PlayoutContext(config, channel, schedule);
+        Assert.Same(schedule, await processor.ProcessAsync(context, CancellationToken.None));
+        await ready.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        var result = await processor.ProcessAsync(context, CancellationToken.None);
+        var layer = JsonNode.Parse(result.Entries[0].Annotations![OverlayProcessor.GraphicsAnnotation])![0]!;
+        Assert.Equal("canvas", layer["kind"]!.GetValue<string>());
+        Assert.True(File.Exists(layer["source"]!["path"]!.GetValue<string>()));
+        Assert.Same(schedule.Entries[1], result.Entries[1]);
+    }
+
+    [Fact]
     public void All_the_way_through_without_a_fade_has_no_timing_and_with_one_fades_at_each_end()
     {
         Assert.Null(OverlayTiming.For(new Overlay { When = OverlayWhen.Always, FadeSeconds = 0 }, Episode())!.Timing);

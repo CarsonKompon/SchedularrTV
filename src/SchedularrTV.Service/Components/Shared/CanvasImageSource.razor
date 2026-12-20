@@ -18,6 +18,10 @@
     <span>For which show</span>
     <select value="@(Show ?? "")" @onchange="Choose">
         <option value="">Its usual one (@Label(variable.Context, variable.Offset))</option>
+        @if (Countdown)
+        {
+            <option value="countdown">Countdown target</option>
+        }
         @if (Promo)
         {
             <option value="promoted">The show this promo promotes</option>
@@ -46,6 +50,7 @@ else if (Variables.Count == 0)
     [Parameter] public string? Source { get; set; }
     [Parameter] public string? Show { get; set; }
     [Parameter] public bool Promo { get; set; }
+    [Parameter] public bool Countdown { get; set; }
     [Parameter] public bool Screenbug { get; set; }
     [Parameter] public EventCallback<(string? Name, string? Show)> Changed { get; set; }
 
@@ -59,6 +64,7 @@ else if (Variables.Count == 0)
         : "Currently watching / before the break";
 
     private Task Choose(ChangeEventArgs e) => Changed.InvokeAsync((Source,
+        Countdown && e.Value?.ToString() == "countdown" ? "countdown" :
         GeneratedImageSelectors.TryParse(e.Value?.ToString(), out var context, out int offset)
             ? GeneratedImageSelectors.Format(context, offset) : null));
 }

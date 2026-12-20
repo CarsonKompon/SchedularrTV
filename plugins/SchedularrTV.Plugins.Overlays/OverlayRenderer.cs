@@ -353,6 +353,13 @@ public sealed partial class OverlayRenderer(Func<string> folder)
     public static void DrawDesign(SKCanvas canvas, Overlay overlay, IReadOnlyDictionary<string, string> tokens,
         IReadOnlyDictionary<string, string>? posters, OverlayClock? clock)
     {
+        if (tokens.ContainsKey(SampleTagsToken) && OverlayCountdown.Used(overlay))
+        {
+            var sample = new Dictionary<string, string>(tokens);
+            double seconds = Math.Min(OverlayCountdown.Hours(overlay) * 3600, 20 * 60 + 27);
+            OverlayCountdown.SetTokens(sample, overlay, tokens.GetValueOrDefault("next") ?? "Next show", seconds - (clock?.Seconds ?? 0));
+            tokens = sample;
+        }
         var frame = SKRect.Create(Math.Max(1, overlay.Width), Math.Max(1, overlay.Height));
         double envelope = clock is null ? 1 : OverlayAnimation.Envelope(clock);
         ILookup<string, OverlayLayer> masks = overlay.Layers

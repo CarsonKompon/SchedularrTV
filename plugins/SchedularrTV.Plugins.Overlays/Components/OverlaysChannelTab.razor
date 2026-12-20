@@ -83,12 +83,12 @@
                         @if (_menu == AddMenu)
                         {
                             <div class="dropdown-scrim" @onclick="() => _menu = null"></div>
-                            <div class="dropdown-menu" role="menu">
+                            <div class="dropdown-menu ov-presets" role="menu" aria-label="Overlay presets">
                                 @foreach (OverlayPresets.Preset preset in OverlayPresets.All)
                                 {
-                                    <button class="dropdown-item" type="button" role="menuitem" @onclick="() => AddPreset(preset)">
+                                    <button class="dropdown-item" type="button" role="menuitem" title="@preset.Description" @onclick="() => AddPreset(preset)">
                                         <Icon Name="@PresetIcon(preset)" Size="15" />
-                                        <span>@preset.Name<small>@preset.Description</small></span>
+                                        @preset.Name
                                     </button>
                                 }
                             </div>
@@ -323,6 +323,11 @@
     private static string PresetIcon(OverlayPresets.Preset preset) => preset.Key switch
     {
         "bug-file" => "image",
+        "bug-text" => "type",
+        "rating" => "square",
+        "countdown" => "clock",
+        "up-next" => "tv",
+        "new-up-next" or "new-bug" => "sparkles",
         "blank" => "plus",
         _ => "layers"
     };

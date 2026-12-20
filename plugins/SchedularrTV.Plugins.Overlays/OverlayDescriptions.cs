@@ -9,6 +9,11 @@ public static class OverlayDescriptions
 {
     public static string When(Overlay overlay)
     {
+        if (OverlayCountdown.Used(overlay))
+        {
+            string target = overlay.CountdownTarget == OverlayCountdown.Premiere ? "next premiere" : "next show";
+            return $"Up to {OverlayCountdown.Hours(overlay):0.##} h before the {target}";
+        }
         if (overlay.Schedule is not null)
         {
             string[] descriptions = OverlayTiming.Rules(overlay).Select(When).ToArray();

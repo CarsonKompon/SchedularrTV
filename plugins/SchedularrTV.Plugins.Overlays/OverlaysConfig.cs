@@ -149,6 +149,11 @@ public sealed class Overlay
     /// <summary>Bottom first.</summary>
     public List<OverlayLayer> Layers { get; set; } = [];
 
+    // All countdown text in a design shares a target and visibility window.
+    public string? CountdownTarget { get; set; }
+    public double? CountdownHours { get; set; }
+    public bool? CountdownMinutesOnly { get; set; }
+
     // --- File ---
 
     public string? File { get; set; }
