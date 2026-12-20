@@ -44,6 +44,7 @@ A longer planning horizon provides more guide coverage but adds build work. Chan
 | Test actual video | Select the channel's play button on **Channels** |
 | Inspect the playlist and listings | Select **App settings → ErsatzTV Next → Check guide** |
 | Inspect CPU, memory, and active channels | Open **Performance** |
+| Review or download schedule build logs | Open **Performance → Logs** |
 | Review viewing history | Open the channel's **Stats** tab |
 
 A live preview counts as a viewer and can trigger watched-only rendering. **Performance** separates the scheduler, ErsatzTV, and helper processes; see [Troubleshooting](troubleshooting.md) for common failures.

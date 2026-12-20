@@ -2,6 +2,8 @@
 
 Start with the channel's live preview, **App settings → ErsatzTV Next → Check guide**, and **`logs/server.log`**. A populated guide does not confirm that video can play.
 
+For scheduling issues, open **Performance → Logs** after the build finishes. **Update log** refreshes the snapshot without rebuilding. Review the names shown, then **Copy log** or **Download log** and include the affected channel number and airing time with its time zone. The log uses UTC and keeps the most recent 64 KiB in memory until restart. It summarizes each channel and samples warnings, including unusually short episode runtimes, rather than listing every airing.
+
 ## Diagnose common problems
 
 | Symptom | Action |

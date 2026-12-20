@@ -112,6 +112,7 @@ public sealed class ScheduleCoordinator(
         _pluginFaults[key] = new PluginFault(PluginName(part), stage, channelId, channelName, root.Message, outdated, at);
         if (added)
         {
+            _buildLog.Failure($"Plugin {part.GetType().Name} while {stage}", ex);
             StateChanged?.Invoke();
         }
     }
@@ -136,6 +137,8 @@ public sealed class ScheduleCoordinator(
     private IReadOnlyList<ChannelSchedule> _latest = [];
     private Dictionary<string, string> _builtInputs = new(StringComparer.OrdinalIgnoreCase);
     private int _building;
+    private readonly ScheduleBuildLog _buildLog = new(timeProvider);
+    public string BuildLogSnapshot() => _buildLog.Snapshot();
     private ScheduleRebuildProgress? _progress;
 
     public ScheduleRebuildProgress? Progress => Volatile.Read(ref _progress);
@@ -237,6 +240,8 @@ public sealed class ScheduleCoordinator(
 
             DateTimeOffset now = timeProvider.GetUtcNow();
             string inputs = BuildInputs(config, channel);
+            long started = System.Diagnostics.Stopwatch.GetTimestamp();
+            _buildLog.Write($"Rebuilding channel #{channel.Number}");
 
             ReportProgress(new ScheduleRebuildProgress(0, 1, channel.Name, "Preparing channel", 0));
 
@@ -245,6 +250,7 @@ public sealed class ScheduleCoordinator(
                 ChannelSchedule rebuilt = await BuildChannelAsync(config, channel, now, replan: true, cancellationToken,
                         progress => ReportProgress(new ScheduleRebuildProgress(0, 1, channel.Name, progress.Stage, progress.Percent)))
                     .ConfigureAwait(false);
+                _buildLog.Channel(channel, rebuilt, System.Diagnostics.Stopwatch.GetElapsedTime(started));
 
                 await _publishLock.WaitAsync(cancellationToken).ConfigureAwait(false);
                 try
@@ -262,6 +268,7 @@ public sealed class ScheduleCoordinator(
 
                     ReportProgress(new ScheduleRebuildProgress(1, 1, null, "Publishing", 0));
                     await PublishAsync(_latest, cancellationToken).ConfigureAwait(false);
+                    _buildLog.Write($"Rebuild complete for #{channel.Number}");
                 }
                 finally
                 {
@@ -273,6 +280,7 @@ public sealed class ScheduleCoordinator(
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 logger.LogError(ex, "Channel {ChannelId} failed to rebuild: {Message}", channel.Id, ex.Message);
+                _buildLog.Failure($"Rebuild #{channel.Number}", ex);
 
                 var failure = new ChannelBuildFailure(channel.Id, channel.Name, Describe(ex), now);
                 _failures[channel.Id] = failure;
@@ -303,7 +311,10 @@ public sealed class ScheduleCoordinator(
         {
             StateChanged?.Invoke();
             if (!configProvider.Validation.IsValid)
+            {
+                _buildLog.Write($"ERROR Refresh blocked: {configProvider.Validation.Errors.Count} configuration error(s)");
                 throw new InvalidOperationException("Fix the schedule configuration errors before refreshing.");
+            }
             await Task.Run(() => BuildAsync(true, true, CancellationToken.None, false)).ConfigureAwait(false);
         }
         finally
@@ -354,6 +365,7 @@ public sealed class ScheduleCoordinator(
             if (!validation.IsValid)
             {
                 logger.LogError("Refusing to build: configuration is invalid ({Count} error(s)).", validation.Errors.Count);
+                _buildLog.Write($"ERROR Build blocked: {validation.Errors.Count} configuration error(s)");
                 return _latest;
             }
 
@@ -380,6 +392,7 @@ public sealed class ScheduleCoordinator(
                     {
                         _pluginInputs = pluginInputs;
                         logger.LogInformation("Plugin settings changed; republishing without rebuilding.");
+                        _buildLog.Write("Plugin settings changed; republishing existing schedules");
                         await PublishAsync(_latest, cancellationToken).ConfigureAwait(false);
                     }
                     finally
@@ -396,6 +409,9 @@ public sealed class ScheduleCoordinator(
 
             _pluginInputs = pluginInputs;
             long buildStarted = System.Diagnostics.Stopwatch.GetTimestamp();
+            string mode = onlyChanged ? "Changes" : replan ? "Full" : "Top-up";
+            _buildLog.Write($"{mode} build | active={active.Length} affected={affected.Count} inactive={config.Channels.Count - active.Length} " +
+                $"horizon={config.Settings.Horizon:g} publish={publish}");
 
             // Channels are planned side by side: each keeps its own playback state (every key starts with its id), so
             // none waits on another. The results keep the lineup's order whatever order they finish in.
@@ -421,10 +437,12 @@ public sealed class ScheduleCoordinator(
                     {
                         bool channelReplan = replan || !_builtInputs.TryGetValue(channel.Id, out string? previousInputs)
                             || previousInputs != inputs[channel.Id];
-                        slots[index] = plan
+                        var schedule = plan
                             ? await BuildChannelAsync(config, channel, now, channelReplan, token,
                                 progress => tracker.Update(channel.Name, progress.Stage, progress.Percent)).ConfigureAwait(false)
                             : await WithHistoryAsync(config, channel, previousById[channel.Id], now, token).ConfigureAwait(false);
+                        slots[index] = schedule;
+                        if (plan) _buildLog.Channel(channel, schedule, System.Diagnostics.Stopwatch.GetElapsedTime(started));
                         lock (builtLock)
                         {
                             builtInputs[channel.Id] = inputs[channel.Id];
@@ -437,6 +455,7 @@ public sealed class ScheduleCoordinator(
                         // One channel must not cost every other channel its playout: a renamed file or a
                         // collection that no longer resolves would otherwise take the whole build down.
                         logger.LogError(ex, "Channel {ChannelId} failed to build: {Message}", channel.Id, ex.Message);
+                        _buildLog.Failure($"Channel #{channel.Number} ({(previousById.ContainsKey(channel.Id) ? "previous schedule retained" : "off air")})", ex);
 
                         _failures[channel.Id] = new ChannelBuildFailure(channel.Id, channel.Name, Describe(ex), now);
 
@@ -463,7 +482,14 @@ public sealed class ScheduleCoordinator(
             {
                 IReadOnlyList<ChannelSchedule> prepared = Finish(config, schedules, now);
                 foreach (var mirror in active.Where(c => c.MirrorOf is not null))
+                {
                     builtInputs[mirror.Id] = inputs[mirror.Id];
+                    if (affected.Contains(mirror.Id) || affected.Contains(mirror.MirrorOf!))
+                    {
+                        var source = active.First(c => string.Equals(c.Id, mirror.MirrorOf, StringComparison.OrdinalIgnoreCase));
+                        _buildLog.Write($"#{mirror.Number} mirror of #{source.Number} delay={mirror.MirrorDelay ?? TimeSpan.Zero:g}");
+                    }
+                }
                 _latest = prepared;
                 _builtInputs = builtInputs.Where(pair => inputs.ContainsKey(pair.Key)).ToDictionary(StringComparer.OrdinalIgnoreCase);
                 foreach (string removed in _failures.Keys.Where(id => !inputs.ContainsKey(id))) _failures.TryRemove(removed, out _);
@@ -488,12 +514,25 @@ public sealed class ScheduleCoordinator(
                     await PublishAsync(prepared, cancellationToken).ConfigureAwait(false);
                 }
 
+                _buildLog.Write($"Build complete in {System.Diagnostics.Stopwatch.GetElapsedTime(buildStarted).TotalSeconds:0.00}s | " +
+                    $"schedules={prepared.Count} failed={_failures.Count} plugin faults={_pluginFaults.Count}" +
+                    (publish ? $" external={External.Count} disabled feeds={OfferedExternal.Count - External.Count}" : ""));
                 return prepared;
             }
             finally
             {
                 _publishLock.Release();
             }
+        }
+        catch (OperationCanceledException)
+        {
+            _buildLog.Write("Build cancelled");
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _buildLog.Failure("Build aborted", ex);
+            throw;
         }
         finally
         {
@@ -661,6 +700,7 @@ public sealed class ScheduleCoordinator(
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 logger.LogError(ex, "Publisher {Publisher} failed.", publisher.Name);
+                _buildLog.Failure($"Publishing ({publisher.GetType().Name})", ex);
             }
         }
     }
@@ -752,6 +792,7 @@ public sealed class ScheduleCoordinator(
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 logger.LogError(ex, "External channels from {Source} couldn't be read; they're left out of this publish.", source.Name);
+                _buildLog.Failure($"External channels ({source.GetType().Name})", ex);
                 continue;
             }
 

@@ -512,6 +512,56 @@ public sealed class ScheduleProgressTests
     }
 
     [Fact]
+    public async Task Build_log_shows_the_reported_runtime_and_settings_without_dumping_each_airing_or_paths()
+    {
+        var library = new FakeMediaLibrary([
+            TestMedia.Episode("First", 1, 1, TimeSpan.FromMinutes(23)),
+            TestMedia.Episode("First", 1, 2, TimeSpan.FromSeconds(22), title: "Clip https://provider.test/?api_key=private"),
+            TestMedia.Episode("Second", 1, 3, TimeSpan.FromSeconds(23), title: @"C:\Private folder\video.mp4")]);
+        using var fixture = new Fixture(library);
+        fixture.Save(config =>
+        {
+            var channel = config.Channels[0];
+            channel.PadToNearest = TimeSpan.FromMinutes(30);
+            channel.StackToFill = true;
+            channel.BaseRotation!.Order = PlaybackOrder.SeasonEpisode;
+        });
+        await fixture.Coordinator.RefreshAsync();
+        string log = fixture.Coordinator.BuildLogSnapshot();
+        Assert.Contains("Full build", log);
+        Assert.Contains("#1 First", log);
+        Assert.Contains("stack=True", log);
+        Assert.Contains("Skipped unusually short", log);
+        Assert.Contains("S01E03", log);
+        Assert.Contains("shortest 0:00:23", log);
+        Assert.Contains("Build complete", log);
+        Assert.DoesNotContain("private", log, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("provider.test", log);
+        Assert.True(log.Split('\n').Length < 15);
+    }
+
+    [Fact]
+    public async Task Build_log_rolls_over_at_64_KiB_and_keeps_the_latest_build()
+    {
+        var clock = new TestClock(new DateTimeOffset(2026, 9, 24, 6, 0, 0, TimeSpan.Zero));
+        using var fixture = new Fixture(new ControlledLibrary(false), clock: clock);
+        fixture.Save(config =>
+        {
+            config.Settings.Horizon = TimeSpan.FromMinutes(30);
+            foreach (var channel in config.Channels) channel.Name = new string('電', 58);
+        });
+        for (int i = 0; i < 110; i++)
+        {
+            clock.Now = clock.Now.AddSeconds(1);
+            await fixture.Coordinator.RebuildAsync(false, false, CancellationToken.None);
+        }
+        var log = fixture.Coordinator.BuildLogSnapshot();
+        Assert.InRange(System.Text.Encoding.UTF8.GetByteCount(log), 64000, 65536);
+        Assert.DoesNotContain("06:00:01", log);
+        Assert.Contains("06:01:50  Build complete", log);
+    }
+
+    [Fact]
     public async Task A_failing_schedule_finisher_is_skipped_and_reported_so_channels_still_publish()
     {
         var broken = new BrokenFinisher { Failure = new MissingMethodException("Void Old.Method()") };
@@ -526,6 +576,8 @@ public sealed class ScheduleProgressTests
         Assert.True(fixture.Publisher.Calls > 0);
         PluginFault fault = Assert.Single(fixture.Coordinator.PluginFaults);
         Assert.Equal(nameof(BrokenFinisher), fault.Plugin);
+        Assert.Contains("MissingMethodException", fixture.Coordinator.BuildLogSnapshot());
+        Assert.DoesNotContain("Void Old.Method()", fixture.Coordinator.BuildLogSnapshot());
         Assert.Null(fault.ChannelId);
         Assert.True(fault.Outdated);
         Assert.Single(fixture.Coordinator.PluginFaultsFor("first"));

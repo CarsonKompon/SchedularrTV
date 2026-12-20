@@ -1,0 +1,12 @@
+pre {
+    max-height: 60vh;
+    margin-bottom: 0;
+    overflow: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    padding: 12px;
+    border-radius: var(--r-sm);
+    background: var(--bg-elev);
+    font: 12px/1.6 var(--mono);
+    user-select: text;
+}

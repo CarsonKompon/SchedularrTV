@@ -7,11 +7,29 @@
 
 <PageHeader Title="Performance" Eyebrow="System">
     <ChildContent>
-        Last @((int)ResourceMonitor.HistoryLength.TotalMinutes) minutes · updated every @((int)ResourceMonitor.Interval.TotalSeconds)s.
+        @if (ShowLogs)
+        {
+            <text>Review and share schedule build logs.</text>
+        }
+        else
+        {
+            <text>Last @((int)ResourceMonitor.HistoryLength.TotalMinutes) minutes · updated every @((int)ResourceMonitor.Interval.TotalSeconds)s.</text>
+        }
     </ChildContent>
 </PageHeader>
 
-@if (_latest is not { } latest)
+<nav class="tabs" aria-label="Performance sections">
+    <a class="tab @(!ShowLogs ? "active" : "")" aria-current="@(!ShowLogs ? "page" : null)" href="performance">Overview</a>
+    <a class="tab @(ShowLogs ? "active" : "")" aria-current="@(ShowLogs ? "page" : null)" href="performance?tab=logs">Logs</a>
+</nav>
+
+@if (ShowLogs)
+{
+    <div class="card">
+        <BuildLogPanel />
+    </div>
+}
+else if (_latest is not { } latest)
 {
     <div class="empty">Taking the first measurements…</div>
 }
@@ -421,8 +439,13 @@ else
         int Running,
         bool InApp);
 
-    protected override void OnInitialized()
+    [SupplyParameterFromQuery(Name = "tab")] public string? Tab { get; set; }
+    private bool ShowLogs => Tab == "logs";
+
+    protected override void OnParametersSet()
     {
+        Monitor.Sampled -= OnSampled;
+        if (ShowLogs) return;
         Refresh();
         Monitor.Sampled += OnSampled;
     }

@@ -1,0 +1,53 @@
+@inject ScheduleCoordinator Coordinator
+@inject IJSRuntime JS
+
+<section aria-label="Schedule build log">
+    <div class="row row-wrap">
+        <strong>Recent schedule builds</strong>
+        <div class="spacer"></div>
+        <button class="btn btn-sm" type="button" @onclick="Load">Update log</button>
+        <button class="btn btn-sm" type="button" @onclick="Copy">
+            <Icon Name="@(_copied ? "check" : "copy")" Size="14" />@(_copied ? "Copied" : "Copy log")
+        </button>
+        <a class="btn btn-sm" href="@_download" download="SchedularrTV-build.log">
+            <Icon Name="download" Size="14" />Download log
+        </a>
+    </div>
+    <p class="hint" role="status">
+        @if (_copyFailed)
+        {
+            <span>Clipboard unavailable. Select the text below or download the log.</span>
+        }
+        else
+        {
+            <span>Snapshot of the last 64 KiB since startup. Review channel and show names before sharing.</span>
+        }
+    </p>
+    <pre tabindex="0">@_text</pre>
+</section>
+
+@code {
+    private string _text = "", _download = "";
+    private bool _copied, _copyFailed;
+
+    protected override void OnInitialized() => Load();
+
+    private void Load()
+    {
+        _text = Coordinator.BuildLogSnapshot();
+        _download = "data:text/plain;charset=utf-8;base64," + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(_text));
+        _copied = _copyFailed = false;
+    }
+
+    private async Task Copy()
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", _text);
+            _copied = true;
+            _copyFailed = false;
+        }
+        catch (JSException) { _copyFailed = true; }
+        catch (JSDisconnectedException) { }
+    }
+}
