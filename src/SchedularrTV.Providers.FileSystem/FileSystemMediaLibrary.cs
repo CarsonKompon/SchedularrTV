@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Diagnostics.CodeAnalysis;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -277,6 +278,9 @@ public sealed class FileSystemMediaLibrary(
 
         List<MediaItem> items = new(files.Count);
         int skipped = 0;
+        string? lastDirectory = null;
+        IReadOnlyList<string> tags = [];
+        IReadOnlyDictionary<string, string> attributes = FrozenDictionary<string, string>.Empty;
 
         foreach (FileInfo file in files)
         {
@@ -287,7 +291,16 @@ public sealed class FileSystemMediaLibrary(
                 continue;
             }
 
-            (List<string> tags, Dictionary<string, string> attributes) = Describe(root, file.FullName, folder);
+            // Tags and promo attributes come entirely from the directory. Adjacent clips
+            // can share them without retaining a second index of every directory scanned.
+            string directory = file.DirectoryName!;
+            if (!string.Equals(directory, lastDirectory, StringComparison.Ordinal))
+            {
+                var description = Describe(root, file.FullName, folder);
+                tags = description.Tags.AsReadOnly();
+                attributes = description.Attributes.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
+                lastDirectory = directory;
+            }
 
             items.Add(new MediaItem
             {

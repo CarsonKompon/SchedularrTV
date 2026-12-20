@@ -186,7 +186,6 @@ public sealed class PromoVideoStreams(string ffmpegPath, int fps, IReadOnlyDicti
 {
     private sealed class Reader(Process process, SKImageInfo info) : IDisposable
     {
-        private readonly byte[] _buffer = new byte[info.BytesSize];
         private readonly SKBitmap _bitmap = new(info);
         public int Index { get; private set; } = -1;
         public bool Ended { get; private set; }
@@ -200,7 +199,8 @@ public sealed class PromoVideoStreams(string ffmpegPath, int fps, IReadOnlyDicti
             {
                 try
                 {
-                    process.StandardOutput.BaseStream.ReadExactly(_buffer);
+                    // FromBitmap snapshots this mutable bitmap, so the held image survives the next read.
+                    process.StandardOutput.BaseStream.ReadExactly(_bitmap.GetPixelSpan());
                     Index++;
                     advanced = true;
                 }
@@ -216,7 +216,6 @@ public sealed class PromoVideoStreams(string ffmpegPath, int fps, IReadOnlyDicti
 
             if (advanced)
             {
-                System.Runtime.InteropServices.Marshal.Copy(_buffer, 0, _bitmap.GetPixels(), Math.Min(_buffer.Length, _bitmap.ByteCount));
                 _bitmap.NotifyPixelsChanged();
                 Image?.Dispose();
                 Image = SKImage.FromBitmap(_bitmap);

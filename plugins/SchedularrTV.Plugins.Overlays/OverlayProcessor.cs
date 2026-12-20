@@ -101,7 +101,9 @@ public sealed class OverlayProcessor : IPlayoutProcessor
         List<ScheduleEntry> result = new(ordered.Count);
         bool changed = false;
         DateTimeOffset now = time.GetUtcNow();
-        List<DeferredOverlay> deferred = [];        for (int index = 0; index < ordered.Count; index++)
+        List<DeferredOverlay> deferred = [];
+        OverlayPreparationSettings.PreparationWindow? window = null;
+        for (int index = 0; index < ordered.Count; index++)
         {
             cancellationToken.ThrowIfCancellationRequested();
             ScheduleEntry entry = ordered[index];
@@ -163,7 +165,8 @@ public sealed class OverlayProcessor : IPlayoutProcessor
             {
                 try
                 {
-                    bool prepare = preparation?.MayPrepare(channel.Number, entry, showing, now, viewers) ?? true;
+                    window ??= preparation?.ForChannel(channel.Number, viewers);
+                    bool prepare = window?.MayPrepare(entry, showing, now) ?? true;
                     if (!prepare && OverlayPreparationSettings.NextAppearance(entry, showing, now) is not null)
                         deferred.Add(new(entry, showing));
                     // A file with variants shows whichever picture this entry calls for (or nothing, when none does and it has no default).

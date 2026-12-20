@@ -81,7 +81,57 @@ public sealed record PromoVideoSource(string Path, TimeSpan Start);
 
 public static partial class GeneratedPromoResolver
 {
-    private static readonly JsonSerializerOptions KeyJson = new() { WriteIndented = false };
+    // One per preparation pass. Never cache the resolved key: file stamps, images and takes can change.
+    internal sealed class ResolutionPass
+    {
+        private readonly Dictionary<GeneratedPromoTemplate, byte[]> _templates = new(ReferenceEqualityComparer.Instance);
+        private readonly MemoryStream _identity = new();
+        internal PrerecordedVoice.ShowMatches Matches { get; } = new();
+
+        public void Begin(GeneratedPromoTemplate template, List<IReadOnlyList<string>> lines, string? script)
+        {
+            if (!_templates.TryGetValue(template, out byte[]? json))
+                _templates[template] = json = JsonSerializer.SerializeToUtf8Bytes(template);
+
+            // Preserve the original { Version, Template, Lines, Script } JSON byte for byte.
+            _identity.SetLength(0);
+            _identity.Write("{\"Version\":1,\"Template\":"u8);
+            _identity.Write(json);
+            _identity.Write(",\"Lines\":"u8);
+            JsonSerializer.Serialize(_identity, lines);
+            _identity.Write(",\"Script\":"u8);
+            JsonSerializer.Serialize(_identity, script);
+            _identity.WriteByte((byte)'}');
+        }
+
+        public void Append(string text)
+        {
+            int start = (int)_identity.Length;
+            _identity.SetLength(start + Encoding.UTF8.GetByteCount(text));
+            _identity.Position = _identity.Length;
+            Encoding.UTF8.GetBytes(text, _identity.GetBuffer().AsSpan(start));
+        }
+
+        public void AppendJson<T>(string label, T value)
+        {
+            Append(label);
+            JsonSerializer.Serialize(_identity, value);
+        }
+
+        private byte[] Hash() => SHA256.HashData(_identity.GetBuffer().AsSpan(0, (int)_identity.Length));
+
+        public uint BackgroundSeed(string variety)
+        {
+            long length = _identity.Length;
+            Append(variety);
+            Append("|background-rules");
+            uint seed = BitConverter.ToUInt32(Hash());
+            _identity.SetLength(length);
+            return seed;
+        }
+
+        public string Key() => Convert.ToHexStringLower(Hash().AsSpan(0, 16));
+    }
 
     // Control characters can't come from show titles, so filling these in later can't touch real text.
     public const string OutputToken = "\u0001output\u0001";
@@ -129,7 +179,12 @@ public static partial class GeneratedPromoResolver
         GeneratedImageSubjects? imageSubjects = null,
         IAutomaticImageLookup? automaticImages = null,
         GeneratedVoiceContext? where = null,
-        SchedularrTV.Core.Media.MediaItem? programme = null)
+        SchedularrTV.Core.Media.MediaItem? programme = null) =>
+        Resolve(new ResolutionPass(), template, channelName, listings, zone, airsAt, imageSubjects, automaticImages, where, programme);
+
+    internal static ResolvedGeneratedPromo? Resolve(ResolutionPass pass, GeneratedPromoTemplate template, string channelName,
+        IReadOnlyList<UpNextListing> listings, TimeZoneInfo zone, DateTimeOffset? airsAt, GeneratedImageSubjects? imageSubjects,
+        IAutomaticImageLookup? automaticImages, GeneratedVoiceContext? where, SchedularrTV.Core.Media.MediaItem? programme)
     {
         if (listings.Count == 0)
         {
@@ -176,9 +231,11 @@ public static partial class GeneratedPromoResolver
             GeneratedLayer original = template.Layers[index];
             string own = (original.Kind == GeneratedLayerKind.Text ? original.Text : original.Path) ?? string.Empty;
             GeneratedLayer layer = GeneratedPromoVariants.FilesFor(variant, original);
-            string chosen = GeneratedPromoBackgrounds.SelectChoice(layer, ruleSubjects, promoTime, $"{variety}|layer|{layer.Id ?? index.ToString(CultureInfo.InvariantCulture)}",
-                                nowPlaying, zone)
-                            ?? (layer.Kind == GeneratedLayerKind.Text ? layer.Text : layer.Path) ?? string.Empty;
+            string? alternative = layer.Alternatives is { Count: > 0 }
+                ? GeneratedPromoBackgrounds.SelectChoice(layer, ruleSubjects, promoTime,
+                    $"{variety}|layer|{layer.Id ?? index.ToString(CultureInfo.InvariantCulture)}", nowPlaying, zone)
+                : null;
+            string chosen = alternative ?? (layer.Kind == GeneratedLayerKind.Text ? layer.Text : layer.Path) ?? string.Empty;
             if (!string.Equals(chosen, own, StringComparison.Ordinal))
             {
                 choices[index] = chosen;
@@ -196,7 +253,7 @@ public static partial class GeneratedPromoResolver
         // A pre-recorded voice-over: the voice pack templates that can say it for these shows (one is chosen, with its
         // takes, when the promo is made). Its read-out is only for the editor.
         PrerecordedVoiceRequest? prerecorded = template.Voice is { Enabled: true, IsPrerecorded: true } recordedVoice
-            ? PrerecordedVoice.Plan(recordedVoice, PrerecordedVoice.Shows(template.Type, used, upcoming), zone, promoTime, variety, where)
+            ? PrerecordedVoice.Plan(recordedVoice, PrerecordedVoice.Shows(template.Type, used, upcoming), zone, promoTime, variety, where, pass.Matches)
             : null;
         // No voice pack template can be said for these shows (a recording is missing): text-to-speech says it instead, when
         // the template allows it, with its text-to-speech settings.
@@ -212,32 +269,32 @@ public static partial class GeneratedPromoResolver
                 variety)
             : null;
 
-        string identity = JsonSerializer.Serialize(new { Version = 1, Template = template, Lines = lines, Script = script }, KeyJson);
+        pass.Begin(template, lines, script);
         foreach (GeneratedVideoCleanup removal in template.VideoCleanup ?? [])
             if (removal.Enabled && removal.Regions.Count > 0)
-                identity += $"|video-cleanup|{PromoVideoCleanupService.Identity(removal)}";
+                pass.Append($"|video-cleanup|{PromoVideoCleanupService.Identity(removal)}");
         if (ttsFallback)
         {
             // Recording what's missing later makes the promo again, with the recordings.
-            identity += "|tts-fallback";
+            pass.Append("|tts-fallback");
         }
 
         if (prerecorded is not null)
         {
             // What it can be made from: the templates and takes, and each take's file as it is now (a re-recorded take
             // makes the promo again).
-            identity += $"|prerecorded|{JsonSerializer.Serialize(prerecorded, KeyJson)}";
+            pass.AppendJson("|prerecorded|", prerecorded);
             foreach (string take in prerecorded.Candidates.SelectMany(candidate => candidate.Parts).SelectMany(part => part.Takes).Distinct(StringComparer.OrdinalIgnoreCase))
             {
-                if (File.Exists(take)) identity += $"|{take}|{File.GetLastWriteTimeUtc(take).Ticks}|{new FileInfo(take).Length}";
+                if (File.Exists(take)) pass.Append($"|{take}|{File.GetLastWriteTimeUtc(take).Ticks}|{new FileInfo(take).Length}");
             }
         }
         if (images.Count > 0)
         {
-            identity += $"|images|{JsonSerializer.Serialize(images, KeyJson)}";
+            pass.AppendJson("|images|", images);
             foreach (string path in images.Values.Distinct(StringComparer.Ordinal))
             {
-                if (File.Exists(path)) identity += $"|{path}|{File.GetLastWriteTimeUtc(path).Ticks}|{new FileInfo(path).Length}";
+                if (File.Exists(path)) pass.Append($"|{path}|{File.GetLastWriteTimeUtc(path).Ticks}|{new FileInfo(path).Length}");
             }
         }
 
@@ -268,13 +325,13 @@ public static partial class GeneratedPromoResolver
 
         foreach (AiTextJob job in jobs)
         {
-            identity += $"|ai|{AiTextRules.Identity(job)}";
+            pass.Append($"|ai|{AiTextRules.Identity(job)}");
         }
 
         (string Path, TimeSpan Start)? clip = Clip(template, used[0]);
         if (clip is { } source)
         {
-            identity += $"|clip|{source.Path}|{source.Start.Ticks}";
+            pass.Append($"|clip|{source.Path}|{source.Start.Ticks}");
         }
 
         // Each video layer's file and start: an episode's clip changes with the shows, so the promo does too.
@@ -284,8 +341,8 @@ public static partial class GeneratedPromoResolver
             if (VideoSource(template, effective[index], index, listings, imageSubjects, promoTime) is { } video)
             {
                 videos[index] = video;
-                identity += $"|video|{index}|{video.Path}|{video.Start.Ticks}";
-                if (File.Exists(video.Path)) identity += $"|{File.GetLastWriteTimeUtc(video.Path).Ticks}";
+                pass.Append($"|video|{index}|{video.Path}|{video.Start.Ticks}");
+                if (File.Exists(video.Path)) pass.Append($"|{File.GetLastWriteTimeUtc(video.Path).Ticks}");
             }
         }
 
@@ -310,28 +367,28 @@ public static partial class GeneratedPromoResolver
                     : Phrase(curatedVoice.PostMessages, curatedVoice.PostMessage, $"{variety}|post"),
                 Direction = CuratedPromo.Direction(curated, $"{variety}|direction|{curatedIndex}")
             };
-            identity += $"|curated|{curatedIndex}|{curatedShow.Title}|{curatedShow.Episode}|{curatedShow.IsNew}";
+            pass.Append($"|curated|{curatedIndex}|{curatedShow.Title}|{curatedShow.Episode}|{curatedShow.IsNew}");
         }
 
         // Background videos once played silently; promos that now play one's sound are rendered again.
         if (BackgroundSound(template).Enabled && template.BackgroundChoices
                 .Concat((template.Variants ?? []).SelectMany(each => each.BackgroundChoices)).Any(path => !PromoRenderer.IsImage(path)))
         {
-            identity += "|background-sound";
+            pass.Append("|background-sound");
         }
 
         // The variant and each layer's pick are what the promo is, so another pick is another promo.
         if (template.HasVariants)
         {
-            identity += $"|variant|{variant?.Id ?? "default"}";
+            pass.Append($"|variant|{variant?.Id ?? "default"}");
         }
 
         if (choices.Count > 0)
         {
-            identity += $"|choices|{JsonSerializer.Serialize(choices, KeyJson)}";
+            pass.AppendJson("|choices|", choices);
             foreach (string path in choices.Values.Where(File.Exists).Distinct(StringComparer.OrdinalIgnoreCase))
             {
-                identity += $"|{path}|{File.GetLastWriteTimeUtc(path).Ticks}";
+                pass.Append($"|{path}|{File.GetLastWriteTimeUtc(path).Ticks}");
             }
         }
 
@@ -340,7 +397,7 @@ public static partial class GeneratedPromoResolver
             : [];
         if (arguments.Count > 0)
         {
-            identity += $"|generator|{JsonSerializer.Serialize(arguments, KeyJson)}";
+            pass.AppendJson("|generator|", arguments);
         }
 
         // With variants, the background comes from the picked variant (or the template's, for the default look and
@@ -349,10 +406,10 @@ public static partial class GeneratedPromoResolver
         IGeneratedBackgrounds backgroundHost = variant is { BackgroundChoices.Count: > 0 } ? variant : template;
         if (template.HasVariants || template.BackgroundRules is { Count: > 0 })
         {
-            selectedBackground = GeneratedPromoBackgrounds.Select(backgroundHost, ruleSubjects, promoTime, identity + variety, nowPlaying, zone);
-            identity += $"|selected-background|{JsonSerializer.Serialize(selectedBackground)}";
+            selectedBackground = GeneratedPromoBackgrounds.Select(backgroundHost, ruleSubjects, promoTime, pass.BackgroundSeed(variety), nowPlaying, zone);
+            pass.AppendJson("|selected-background|", selectedBackground);
         }
-        string key = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(identity)))[..32];
+        string key = pass.Key();
         return new ResolvedGeneratedPromo(template, lines, script, key)
         {
             SelectedBackground = selectedBackground,

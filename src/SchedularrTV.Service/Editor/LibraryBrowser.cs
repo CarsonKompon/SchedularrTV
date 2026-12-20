@@ -86,7 +86,7 @@ public sealed class LibraryBrowser(IMediaLibrary library, TimeProvider timeProvi
         IReadOnlyList<string> Collections,
         IReadOnlyList<string> VersionLabels,
         CommercialFolders Folders,
-        IReadOnlyDictionary<string, List<LibraryEpisode>> EpisodesByShow,
+        IReadOnlyDictionary<string, Lazy<LibraryEpisode[]>> EpisodesByShow,
         IReadOnlyList<MediaItem> Clips);
 
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -122,8 +122,8 @@ public sealed class LibraryBrowser(IMediaLibrary library, TimeProvider timeProvi
 
     /// <summary>Episodes of one series, keyed by series id rather than name.</summary>
     public async Task<IReadOnlyList<LibraryEpisode>> GetEpisodesAsync(string seriesId, CancellationToken cancellationToken = default) =>
-        (await ViewAsync(cancellationToken).ConfigureAwait(false)).EpisodesByShow.TryGetValue(seriesId, out List<LibraryEpisode>? episodes)
-            ? episodes : [];
+        (await ViewAsync(cancellationToken).ConfigureAwait(false)).EpisodesByShow.TryGetValue(seriesId, out var episodes)
+            ? episodes.Value : [];
 
     /// <summary>
     /// Raised when what the browse pages show may have changed (the library was re-read, or is stale), so open pages
@@ -357,9 +357,10 @@ public sealed class LibraryBrowser(IMediaLibrary library, TimeProvider timeProvi
 
             // Grouped by series id, not name: a library can hold two distinct series with identical
             // names, and merging them would hide one of them entirely.
-            IReadOnlyList<LibraryShow> shows = all
+            var byShow = programmes
                 .Where(i => i.Kind == MediaKind.Episode && !string.IsNullOrWhiteSpace(i.SeriesName))
-                .GroupBy(i => i.SeriesId ?? i.SeriesName!, StringComparer.Ordinal)
+                .ToLookup(i => i.SeriesId ?? i.SeriesName!, StringComparer.Ordinal);
+            IReadOnlyList<LibraryShow> shows = byShow
                 .Select(g => new LibraryShow(
                     g.Key,
                     g.First().SeriesName!,
@@ -399,17 +400,16 @@ public sealed class LibraryBrowser(IMediaLibrary library, TimeProvider timeProvi
                 Level(clips, 2),
                 Level(clips, 3));
 
-            Dictionary<string, List<LibraryEpisode>> episodesByShow = all
-                .Where(i => i.Kind == MediaKind.Episode && !string.IsNullOrWhiteSpace(i.SeriesName))
-                .GroupBy(i => i.SeriesId ?? i.SeriesName!, StringComparer.Ordinal)
-                .ToDictionary(
-                    g => g.Key,
-                    g => g
-                        .Select(i => new LibraryEpisode(i.Title, i.SeasonNumber ?? 0, i.EpisodeNumber ?? 0, i.Duration))
-                        .OrderBy(e => e.Season)
-                        .ThenBy(e => e.Episode)
-                        .ToList(),
-                    StringComparer.Ordinal);
+            // Most shows are never expanded. Share the summary grouping and only sort and
+            // materialize detail rows once a page asks for that show in this view.
+            var episodesByShow = byShow.ToDictionary(
+                g => g.Key,
+                g => new Lazy<LibraryEpisode[]>(() => g
+                    .Select(i => new LibraryEpisode(i.Title, i.SeasonNumber ?? 0, i.EpisodeNumber ?? 0, i.Duration))
+                    .OrderBy(e => e.Season)
+                    .ThenBy(e => e.Episode)
+                    .ToArray()),
+                StringComparer.Ordinal);
 
             // Every commercial, bumper and promo clip with a path, for the ad break folder trees.
             IReadOnlyList<MediaItem> clipFiles = [.. all.Where(i => i.Kind == MediaKind.Filler && !string.IsNullOrWhiteSpace(i.Path))];

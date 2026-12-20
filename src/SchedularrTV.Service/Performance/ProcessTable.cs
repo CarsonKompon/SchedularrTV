@@ -42,10 +42,18 @@ public static class ProcessTable
     /// its parent: Windows keeps a dead parent's id on its children, and that id may since have been given to something else.
     /// </summary>
     public static IReadOnlyList<ProcessEntry> Descendants(IReadOnlyList<ProcessEntry> table, IEnumerable<int> roots, Func<int, DateTime?> startedAt)
-    {
-        ILookup<int, ProcessEntry> children = table.Where(entry => entry.Pid != entry.ParentPid).ToLookup(entry => entry.ParentPid);
-        Dictionary<int, ProcessEntry> byPid = table.GroupBy(entry => entry.Pid).ToDictionary(group => group.Key, group => group.First());
+        => Descendants(Index(table), roots, startedAt);
 
+    // The monitor walks both process trees from the same OS snapshot.
+    internal static Dictionary<int, ProcessEntry> Index(IReadOnlyList<ProcessEntry> table)
+    {
+        var byPid = new Dictionary<int, ProcessEntry>(table.Count);
+        foreach (ProcessEntry entry in table) byPid.TryAdd(entry.Pid, entry);
+        return byPid;
+    }
+
+    internal static IReadOnlyList<ProcessEntry> Descendants(IReadOnlyDictionary<int, ProcessEntry> byPid, IEnumerable<int> roots, Func<int, DateTime?> startedAt)
+    {
         List<ProcessEntry> found = [];
         HashSet<int> seen = [];
         Queue<int> queue = new();
@@ -58,6 +66,8 @@ public static class ProcessTable
             }
         }
 
+        if (queue.Count == 0) return found;
+        var children = byPid.Values.ToLookup(entry => entry.ParentPid);
         while (queue.Count > 0)
         {
             int parent = queue.Dequeue();

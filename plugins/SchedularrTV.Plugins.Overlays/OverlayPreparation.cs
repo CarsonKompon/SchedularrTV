@@ -14,12 +14,18 @@ public sealed class OverlayPreparationSettings(Func<string, string?> read)
     public TimeSpan LeadTime => TimeSpan.FromMinutes(double.TryParse(read("LeadTimeMinutes"), NumberStyles.Float,
         CultureInfo.InvariantCulture, out double minutes) && double.IsFinite(minutes) && minutes >= 0 ? Math.Min(minutes, 525600) : 60);
 
-    public bool MayPrepare(int channelNumber, ScheduleEntry entry, OverlayShowing showing, DateTimeOffset now, IChannelViewers? viewers)
+    public bool MayPrepare(int channelNumber, ScheduleEntry entry, OverlayShowing showing, DateTimeOffset now, IChannelViewers? viewers) =>
+        ForChannel(channelNumber, viewers).MayPrepare(entry, showing, now);
+
+    // A viewer lookup can stat a heartbeat file. Take one snapshot per channel per pass.
+    internal PreparationWindow ForChannel(int channelNumber, IChannelViewers? viewers) =>
+        new(WatchedOnly && viewers?.IsWatched(channelNumber) == false ? null : LeadTime);
+
+    internal readonly record struct PreparationWindow(TimeSpan? Lead)
     {
-        if (WatchedOnly && viewers?.IsWatched(channelNumber) == false) return false;
-        if (NextAppearance(entry, showing, now) is not { } due) return false;
-        TimeSpan lead = LeadTime;
-        return lead == TimeSpan.Zero || due - now <= lead;
+        public bool MayPrepare(ScheduleEntry entry, OverlayShowing showing, DateTimeOffset now) =>
+            Lead is { } lead && NextAppearance(entry, showing, now) is { } due &&
+            (lead == TimeSpan.Zero || due - now <= lead);
     }
 
     /// <summary>The next visible instant, including an appearance already in progress, clipped to this schedule entry.</summary>
@@ -56,10 +62,19 @@ public sealed class OverlayPreparationMonitor(OverlayPreparationSettings setting
     {
         DateTimeOffset now = _time.GetUtcNow();
         IChannelViewers? viewers = services.GetService<IChannelViewers>();
-        if (_waiting.Any(channel => channel.Value.Any(candidate => settings.MayPrepare(channel.Key, candidate.Entry, candidate.Showing, now, viewers))))
-            services.GetService<IScheduleRepublisher>()?.RequestRepublish();
+        bool refresh = false;
         foreach (var channel in _waiting)
-            if (channel.Value.All(candidate => candidate.Entry.End <= now)) _waiting.TryRemove(channel.Key, out _);
+        {
+            if (channel.Value.All(candidate => candidate.Entry.End <= now))
+            {
+                _waiting.TryRemove(channel);
+                continue;
+            }
+            if (refresh) continue;
+            var window = settings.ForChannel(channel.Key, viewers);
+            refresh = window.Lead is not null && channel.Value.Any(candidate => window.MayPrepare(candidate.Entry, candidate.Showing, now));
+        }
+        if (refresh) services.GetService<IScheduleRepublisher>()?.RequestRepublish();
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)

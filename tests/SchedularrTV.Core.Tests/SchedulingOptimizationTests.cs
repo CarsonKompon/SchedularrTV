@@ -29,6 +29,15 @@ public class SchedulingOptimizationTests
         }
     }
 
+    [Fact]
+    public void Packer_handles_whole_word_shifts_and_the_last_candidate_index()
+    {
+        MediaItem[] candidates = [.. Enumerable.Range(0, 257).Select(i =>
+            TestMedia.Filler($"ad-{i}", TimeSpan.FromSeconds(i == 255 ? 1 : 64), "Commercials"))];
+        PackResult result = KnapsackPacker.Pack(candidates, TimeSpan.FromSeconds(129), TimeSpan.FromSeconds(1));
+        Assert.Equal(new[] { "ad-0", "ad-1", "ad-255" }, result.Items.Select(item => item.Item.Id));
+    }
+
     // Uncompressed, full-scan baseline: guards deterministic tie-breaking as well as optimal fill.
     private static string[] OriginalChoices(MediaItem[] candidates, TimeSpan target, TimeSpan granularity, int repeats)
     {
@@ -64,6 +73,7 @@ public class SchedulingOptimizationTests
     [InlineData(PlaybackOrder.Chronological)]
     [InlineData(PlaybackOrder.SeasonEpisode)]
     [InlineData(PlaybackOrder.Random)]
+    [InlineData(PlaybackOrder.Shuffle)]
     public void Gap_preview_matches_filtered_order_without_advancing_state(PlaybackOrder order)
     {
         MediaItem[] pool = [.. Enumerable.Range(0, 100).Select(i =>

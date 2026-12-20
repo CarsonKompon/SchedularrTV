@@ -49,6 +49,8 @@ A longer planning horizon provides more guide coverage but adds build work. Chan
 
 A live preview counts as a viewer and can trigger watched-only rendering. **Performance** separates the scheduler, ErsatzTV, and helper processes; see [Troubleshooting](troubleshooting.md) for common failures.
 
+**Total CPU** and **Total memory** include all three groups. The scheduler service’s managed memory is just its .NET heap. Its allocation rate includes temporary objects, so a spike during a build does not mean that memory stays in use. Use **By group** to see which process group grew and **Recent work → Heaviest** to identify jobs that peaked around that time.
+
 ## Refresh media or reset playback
 
 | Control | Effect |

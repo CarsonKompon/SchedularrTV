@@ -1109,11 +1109,29 @@ public sealed class SchedulingEngine(
         {
             bool Fits(MediaItem item) => item.Duration > TimeSpan.Zero && item.Duration <= available
                 && repeats.GetValueOrDefault(item.Id) < maxRepeats;
-            List<MediaItem> candidates = [.. commercialSequence.PreviewForGap(256, item => Fits(item) && !AiredLately(item))];
-            if (candidates.Count < 256)
+            bool skippedRecent = false;
+            bool Preferred(MediaItem item)
             {
-                HashSet<string> taken = new(candidates.Select(item => item.Id), StringComparer.Ordinal);
-                candidates.AddRange(commercialSequence.PreviewForGap(256, Fits).Where(item => taken.Add(item.Id)).Take(256 - candidates.Count));
+                if (!Fits(item)) return false;
+                if (!AiredLately(item)) return true;
+                skippedRecent = true;
+                return false;
+            }
+
+            IReadOnlyList<MediaItem> candidates = commercialSequence.PreviewForGap(256, Preferred, out bool recycled);
+            // A second preview can only add skipped ads. Recycling also draws from the shuffle
+            // generator, so keep both draws in that case to preserve subsequent play order.
+            if (candidates.Count < 256 && (skippedRecent || recycled))
+            {
+                List<MediaItem> combined = [.. candidates];
+                HashSet<string> taken = new(StringComparer.Ordinal);
+                foreach (MediaItem item in candidates) taken.Add(item.Id);
+                foreach (MediaItem item in commercialSequence.PreviewForGap(256, Fits))
+                {
+                    if (taken.Add(item.Id)) combined.Add(item);
+                    if (combined.Count == 256) break;
+                }
+                candidates = combined;
             }
 
             PackResult pass = KnapsackPacker.Pack(candidates, available,

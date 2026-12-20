@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using SchedularrTV.Core.Configuration;
 using SchedularrTV.Core.Scheduling;
@@ -17,6 +19,24 @@ public sealed class GeneratedPromoBackgroundRuleTests
         Voice = new(),
         BackgroundRules = [new() { Background = "special.png", Shows = ["Rugrats", "Powerpuff Girls"], OnlyWhenMatching = true }]
     };
+
+    [Fact]
+    public void Existing_render_keys_and_background_seeds_survive_utf8_buffering()
+    {
+        var template = Template();
+        template.Name = "Sélection & <TV>";
+        template.BackgroundRules![0].MatchShows = false;
+        UpNextListing[] shows = [new("L'été & 東京", Noon.AddMinutes(1))];
+        var resolved = GeneratedPromoResolver.Resolve(template, "Channel", shows, TimeZoneInfo.Utc, Noon)!;
+
+        // Legacy on-disk cache format: both the background pick and final hash depend on exact JSON bytes.
+        string identity = JsonSerializer.Serialize(new { Version = 1, Template = template, Lines = resolved.LayerLines, resolved.Script });
+        string variety = $"{shows[0].Title}@{shows[0].Start.UtcTicks}|{Noon.UtcTicks}";
+        string? background = GeneratedPromoBackgrounds.Select(template, shows, Noon, identity + variety);
+        Assert.Equal(background, resolved.SelectedBackground);
+        identity += $"|selected-background|{JsonSerializer.Serialize(background)}";
+        Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(identity)))[..32], resolved.Key);
+    }
 
     [Fact]
     public void Daily_ranges_use_channel_time_with_inclusive_start_and_exclusive_end()

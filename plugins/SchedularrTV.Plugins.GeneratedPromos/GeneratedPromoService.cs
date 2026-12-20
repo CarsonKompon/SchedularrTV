@@ -184,6 +184,7 @@ public sealed partial class GeneratedPromoService(
         HashSet<string> wanted = new(StringComparer.Ordinal);
         bool queued = false;
         List<ChannelSchedule> prepared = new(schedules.Count);
+        var pass = new GeneratedPromoResolver.ResolutionPass();
 
         foreach (ChannelSchedule schedule in schedules)
         {
@@ -227,7 +228,7 @@ public sealed partial class GeneratedPromoService(
                     {
                         // Variable images' automatic pictures are looked for (in the background) for promos about to be made.
                         bool making = watched && WithinLead(config.Settings, entry.Start, now);
-                        ResolvedGeneratedPromo promo = GeneratedPromoResolver.Resolve(template, source.Owner.Name, listings, zone, entry.Start,
+                        ResolvedGeneratedPromo promo = GeneratedPromoResolver.Resolve(pass, template, source.Owner.Name, listings, zone, entry.Start,
                             GeneratedImageSubjects.FromSchedule(namedSchedule, entry.Start, entry.End, template), automaticImages?.Lookup(queue: making),
                             new GeneratedVoiceContext(channel!.Id, entry.BlockName, channel.Name),
                             // Variants limited to some programmes check the one this promo is about.

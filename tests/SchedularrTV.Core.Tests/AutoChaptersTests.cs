@@ -135,6 +135,14 @@ public sealed class AutoChaptersTests : IDisposable
         // Kept across a restart.
         var reloaded = new ChapterStore(_folder);
         Assert.Equal(ReviewState.Applied, reloaded.Find("/tv/a.mkv")?.Review);
+        var failed = reloaded.Find("/tv/c.mkv")!;
+        Assert.Same(failed, reloaded.FindByKey(failed.Key));
+        var added = new ChapterRecord { Path = "/tv/d.mkv" };
+        reloaded.Save(added);
+        Assert.Same(added, reloaded.FindByKey(added.Key));
+        reloaded.Clear(failedOnly: true);
+        Assert.Null(reloaded.FindByKey(failed.Key));
+        Assert.Same(added, reloaded.FindByKey(added.Key));
     }
 
     [Fact]

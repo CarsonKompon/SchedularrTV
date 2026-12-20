@@ -12,7 +12,7 @@ namespace SchedularrTV.Core.Ordering;
 public sealed class MediaSequence
 {
     private readonly List<MediaItem> _pool;
-    private readonly Dictionary<string, MediaItem> _byId;
+    private readonly Dictionary<string, int> _indexById;
     private readonly DeterministicRandom _random;
     private readonly List<string> _bag;
     // Shuffle: what has had its turn this cycle (the pool minus the bag, as it was when each was played).
@@ -29,7 +29,6 @@ public sealed class MediaSequence
     private int _premiered;
     private int _cycle;
     private string? _lastPremieredId;
-    private Dictionary<string, int>? _releaseIndex;
 
     // A collection mixing drop shows with ordinary ones (no title rotation): shows are picked in
     // proportion to how much each has available, and everything not on a drop shares one child.
@@ -44,7 +43,8 @@ public sealed class MediaSequence
         Key = key;
         Order = order;
         _pool = pool;
-        _byId = pool.GroupBy(p => p.Id, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+        _indexById = new(pool.Count, StringComparer.Ordinal);
+        for (int i = 0; i < pool.Count; i++) _indexById.TryAdd(pool[i].Id, i);
         _random = random;
         _bag = bag;
         _cursor = cursor;
@@ -580,7 +580,7 @@ public sealed class MediaSequence
                         continue;
                     }
 
-                    MediaItem candidate = _byId[_bag[i]];
+                    MediaItem candidate = _pool[_indexById[_bag[i]]];
                     if (predicate is null || predicate(candidate))
                     {
                         _bag.RemoveAt(i);
@@ -612,13 +612,7 @@ public sealed class MediaSequence
         return false;
     }
 
-    private bool Aired(string id, int aired)
-    {
-        _releaseIndex ??= _pool.Select((candidate, index) => (candidate.Id, index))
-            .GroupBy(pair => pair.Id, StringComparer.Ordinal)
-            .ToDictionary(group => group.Key, group => group.First().index, StringComparer.Ordinal);
-        return _releaseIndex.TryGetValue(id, out int index) && index < aired;
-    }
+    private bool Aired(string id, int aired) => _indexById.TryGetValue(id, out int index) && index < aired;
 
     /// <summary>A plain shuffle (not a show rotation, mixed collection or drop), whose cycle <see cref="_played"/> tracks.</summary>
     private bool IsShuffleBag => Order == PlaybackOrder.Shuffle && !IsPreordered && _titles is null && _drop is null;
@@ -626,7 +620,7 @@ public sealed class MediaSequence
     /// <summary>Records that <paramref name="id"/> has had its turn this cycle.</summary>
     private void MarkPlayed(string id)
     {
-        if (!IsShuffleBag || !_byId.ContainsKey(id))
+        if (!IsShuffleBag || !_indexById.ContainsKey(id))
         {
             return;
         }
@@ -716,9 +710,9 @@ public sealed class MediaSequence
                         break;
                     }
 
-                    if (_byId.TryGetValue(id, out MediaItem? item))
+                    if (_indexById.TryGetValue(id, out int index))
                     {
-                        preview.Add(item);
+                        preview.Add(_pool[index]);
                     }
                 }
 
@@ -740,8 +734,12 @@ public sealed class MediaSequence
         return preview;
     }
 
-    public IReadOnlyList<MediaItem> PreviewForGap(int max, Func<MediaItem, bool> predicate)
+    public IReadOnlyList<MediaItem> PreviewForGap(int max, Func<MediaItem, bool> predicate) =>
+        PreviewForGap(max, predicate, out _);
+
+    internal IReadOnlyList<MediaItem> PreviewForGap(int max, Func<MediaItem, bool> predicate, out bool shuffledRecycledItems)
     {
+        shuffledRecycledItems = false;
         if (max <= 0) return [];
         if (_titles is not null || _drop is not null)
             return PreviewOrder(_pool.Count).Where(predicate).Take(max).ToArray();
@@ -760,21 +758,33 @@ public sealed class MediaSequence
             }
             return preview;
         }
-        if (Order != PlaybackOrder.Shuffle || IsPreordered)
-            return PreviewOrder(_pool.Count).Where(predicate).Take(max).ToArray();
-
         if (_bag.Count == 0) RefillBag();
-        List<MediaItem> candidates = _bag.Where(_byId.ContainsKey).Select(id => _byId[id])
-            .Where(predicate).Take(max).ToList();
+        if (_pool.Count == 0) return [];
+        List<MediaItem> candidates = new(Math.Min(_bag.Count, max));
+        foreach (string id in _bag)
+        {
+            if (!_indexById.TryGetValue(id, out int index)) continue;
+            MediaItem candidate = _pool[index];
+            if (!predicate(candidate)) continue;
+            candidates.Add(candidate);
+            if (candidates.Count == max) break;
+        }
         if (candidates.Count > 0) return candidates;
 
         // Nothing left this cycle fits, so something that already played has to. It's offered (in a fresh random order)
         // but not put back in the bag: putting it back would play it a second time in this cycle as well.
         HashSet<string> remaining = new(_bag, StringComparer.Ordinal);
-        List<string> recycled = _pool.Where(item => !remaining.Contains(item.Id) && predicate(item))
-            .Select(item => item.Id).Distinct(StringComparer.Ordinal).ToList();
-        _random.Shuffle(recycled);
-        return recycled.Take(max).Select(id => _byId[id]).ToArray();
+        HashSet<string>? recycled = null;
+        foreach (MediaItem item in _pool)
+        {
+            if (remaining.Contains(item.Id) || !predicate(item)) continue;
+            recycled ??= new(StringComparer.Ordinal);
+            if (recycled.Add(item.Id)) candidates.Add(_pool[_indexById[item.Id]]);
+        }
+        shuffledRecycledItems = candidates.Count > 1;
+        _random.Shuffle(candidates);
+        if (candidates.Count > max) candidates.RemoveRange(max, candidates.Count - max);
+        return candidates;
     }
 
     public bool TryTakeForGap(Func<MediaItem, bool> predicate, out MediaItem item)
@@ -793,9 +803,10 @@ public sealed class MediaSequence
     {
         _lastItemId = id;
 
-        if (_titles is not null && _byId.TryGetValue(id, out var consumed))
+        if (_titles is not null && _indexById.TryGetValue(id, out int consumedIndex))
         {
-            var selected = _titles.FirstOrDefault(title => string.Equals(title.Title, TitleRotation.TitleOf(consumed), StringComparison.OrdinalIgnoreCase));
+            string consumedTitle = TitleRotation.TitleOf(_pool[consumedIndex]);
+            var selected = _titles.FirstOrDefault(title => string.Equals(title.Title, consumedTitle, StringComparison.OrdinalIgnoreCase));
             if (selected.Sequence is null)
             {
                 selected = _titles.FirstOrDefault(title => title.Title == RestTitle);
@@ -819,8 +830,7 @@ public sealed class MediaSequence
             else
             {
                 _bag.Remove(id);
-                int index = _pool.FindIndex(p => p.Id == id);
-                if (index >= 0 && _premiered > 0) _cursor = (index + 1) % _premiered;
+                if (_premiered > 0 && _indexById.TryGetValue(id, out int index)) _cursor = (index + 1) % _premiered;
             }
 
             return;
@@ -844,8 +854,7 @@ public sealed class MediaSequence
                 break;
 
             default:
-                int index = _pool.FindIndex(p => p.Id == id);
-                if (index >= 0)
+                if (_indexById.TryGetValue(id, out int index))
                 {
                     _cursor = (index + 1) % _pool.Count;
                 }
@@ -894,13 +903,14 @@ public sealed class MediaSequence
 
         for (int i = 0; i < _bag.Count; i++)
         {
-            if (!_byId.TryGetValue(_bag[i], out MediaItem? candidate))
+            if (!_indexById.TryGetValue(_bag[i], out int index))
             {
                 // Item disappeared from the library mid-cycle.
                 _bag.RemoveAt(i--);
                 continue;
             }
 
+            MediaItem candidate = _pool[index];
             if (predicate is null || predicate(candidate))
             {
                 _bag.RemoveAt(i);

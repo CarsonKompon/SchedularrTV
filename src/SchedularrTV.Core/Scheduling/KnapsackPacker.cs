@@ -1,3 +1,4 @@
+using System.Numerics;
 using SchedularrTV.Core.Media;
 
 namespace SchedularrTV.Core.Scheduling;
@@ -97,102 +98,89 @@ public static class KnapsackPacker
         int capacity = (int)totalBuckets;
 
         // Expand to instances so "the same bumper twice" is expressible while keeping a 0/1 DP.
-        List<MediaItem> instances = [];
-        foreach (MediaItem candidate in candidates)
+        Span<int> instances = stackalloc int[MaxCandidates];
+        Span<int> weights = stackalloc int[MaxCandidates];
+        int count = 0;
+        int divisor = 0;
+        int totalWeight = 0;
+        for (int i = 0; i < candidates.Count && count < MaxCandidates; i++)
         {
+            MediaItem candidate = candidates[i];
             if (candidate.Duration <= TimeSpan.Zero || candidate.Duration > target)
             {
                 continue;
             }
 
-            for (int r = 0; r < Math.Max(1, maxRepeatsPerItem) && instances.Count < MaxCandidates; r++)
+            int weight = (int)Math.Max(1, (candidate.Duration.Ticks + bucketTicks - 1) / bucketTicks);
+            if (divisor != 1) divisor = GreatestCommonDivisor(divisor, weight);
+            for (int r = 0; r < Math.Max(1, maxRepeatsPerItem) && count < MaxCandidates; r++)
             {
-                instances.Add(candidate);
-            }
-
-            if (instances.Count >= MaxCandidates)
-            {
-                break;
+                instances[count] = i;
+                weights[count++] = weight;
+                totalWeight += weight;
             }
         }
 
-        if (instances.Count == 0)
+        if (count == 0)
         {
             return TimeSpan.Zero;
         }
 
-        int[] weights = new int[instances.Count];
-        int divisor = 0;
-        for (int i = 0; i < instances.Count; i++)
-        {
-            weights[i] = (int)Math.Max(1, (instances[i].Duration.Ticks + bucketTicks - 1) / bucketTicks);
-            divisor = GreatestCommonDivisor(divisor, weights[i]);
-        }
-
         // Only multiples of this divisor are reachable. Compress after rounding the weights
         // so fractional runtimes retain exactly the same fit and candidate tie-breaking.
-        capacity /= divisor;
-        int totalWeight = 0;
-        for (int i = 0; i < weights.Length; i++)
-        {
-            weights[i] /= divisor;
-            totalWeight += weights[i];
-        }
-        capacity = Math.Min(capacity, totalWeight);
-
-        bool[] reachable = new bool[capacity + 1];
-        int[] choice = new int[capacity + 1];
-        int[] previous = new int[capacity + 1];
-        reachable[0] = true;
-        Array.Fill(choice, -1);
+        capacity = Math.Min(capacity, totalWeight) / divisor;
+        // One bit per reachable sum. Only the first instance to reach a sum is recorded;
+        // its weight also tells us the previous sum. MaxCandidates fits in byte indices.
+        int lastWord = capacity / 64;
+        Span<ulong> reachable = stackalloc ulong[lastWord + 1];
+        reachable.Clear();
+        reachable[0] = 1;
+        ulong lastMask = ulong.MaxValue >> (63 - capacity % 64);
+        Span<byte> choice = capacity < 2048 ? stackalloc byte[capacity + 1] : new byte[capacity + 1];
 
         int reachableLimit = 0;
-        for (int i = 0; i < instances.Count; i++)
+        for (int i = 0; i < count; i++)
         {
-            int w = weights[i];
+            int w = weights[i] /= divisor;
             if (w > capacity)
             {
                 continue;
             }
 
             reachableLimit = Math.Min(capacity, reachableLimit + w);
-            for (int b = reachableLimit; b >= w; b--)
+            // Shift the old sums by w, high words first so each instance is used at most once.
+            int wordShift = w / 64;
+            int bits = w % 64;
+            for (int word = reachableLimit / 64; word >= wordShift; word--)
             {
-                if (!reachable[b] && reachable[b - w])
+                int source = word - wordShift;
+                ulong shifted = reachable[source] << bits;
+                if (bits != 0 && source > 0) shifted |= reachable[source - 1] >> (64 - bits);
+                if (word == lastWord) shifted &= lastMask;
+                ulong added = shifted & ~reachable[word];
+                reachable[word] |= shifted;
+                while (added != 0)
                 {
-                    reachable[b] = true;
-                    choice[b] = i;
-                    previous[b] = b - w;
+                    choice[word * 64 + BitOperations.TrailingZeroCount(added)] = (byte)i;
+                    added &= added - 1;
                 }
             }
 
             // First-discovered choices never change, so later candidates cannot improve this fit.
-            if (reachable[capacity]) break;
+            if ((reachable[lastWord] & (1UL << (capacity % 64))) != 0) break;
         }
 
-        int best = capacity;
-        while (best > 0 && !reachable[best])
-        {
-            best--;
-        }
-
-        if (best == 0)
-        {
-            return TimeSpan.Zero;
-        }
-
-        List<PackedItem> packed = [];
+        while (reachable[lastWord] == 0) lastWord--;
+        int best = lastWord * 64 + BitOperations.Log2(reachable[lastWord]);
         TimeSpan filled = TimeSpan.Zero;
-        for (int b = best; b > 0 && choice[b] >= 0;)
+        for (int b = best; b > 0; b -= weights[choice[b]])
         {
-            MediaItem item = instances[choice[b]];
-            packed.Add(new PackedItem(item, item.Duration, Trimmed: false, StopBeforeEnd: false, IsFiller: false));
+            MediaItem item = candidates[instances[choice[b]]];
+            chosen.Add(new PackedItem(item, item.Duration, Trimmed: false, StopBeforeEnd: false, IsFiller: false));
             filled += item.Duration;
-            b = previous[b];
         }
 
-        packed.Reverse();
-        chosen.AddRange(packed);
+        chosen.Reverse();
         return filled;
     }
 

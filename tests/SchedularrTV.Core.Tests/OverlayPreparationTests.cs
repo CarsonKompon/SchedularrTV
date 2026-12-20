@@ -131,8 +131,9 @@ public sealed class OverlayPreparationTests : IDisposable
         var republisher = new Republisher();
         using var services = new ServiceCollection().AddSingleton<IChannelViewers>(viewers).AddSingleton<IScheduleRepublisher>(republisher).BuildServiceProvider();
         using var monitor = new OverlayPreparationMonitor(settings, services, clock);
-        monitor.Track(7, [new(Entry("Soon", Noon.AddMinutes(30)), new(null))]);
+        monitor.Track(7, [new(Entry("Soon", Noon.AddMinutes(30)), new(null)), new(Entry("Another", Noon.AddMinutes(45)), new(null))]);
         monitor.Check();
+        Assert.Equal(1, viewers.Calls);
         Assert.Equal(0, republisher.Calls);
         viewers.Watching = true;
         monitor.Check();
@@ -157,7 +158,8 @@ public sealed class OverlayPreparationTests : IDisposable
     {
         public bool? Watching;
         public int Channel;
-        public bool? IsWatched(int channelNumber) { Channel = channelNumber; return Watching; }
+        public int Calls;
+        public bool? IsWatched(int channelNumber) { Calls++; Channel = channelNumber; return Watching; }
     }
     private sealed class Republisher : IScheduleRepublisher
     {

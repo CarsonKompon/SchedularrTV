@@ -147,19 +147,12 @@ public sealed class ChapterStore
 
         lock (_gate)
         {
-            int version = Volatile.Read(ref _version);
-            if (_keys is null || _keysVersion != version)
-            {
-                _keys = _records.Values.ToDictionary(record => record.Key, record => record.Path, StringComparer.Ordinal);
-                _keysVersion = version;
-            }
-
+            _keys ??= _records.Values.ToDictionary(record => record.Key, record => record.Path, StringComparer.Ordinal);
             return _keys.TryGetValue(key, out string? path) ? _records.GetValueOrDefault(path) : null;
         }
     }
 
     private Dictionary<string, string>? _keys;
-    private int _keysVersion = -1;
 
     /// <summary>
     /// Programmes analysed without trouble and not yet reviewed, oldest analysis first. With <paramref name="withMarkersOnly"/>,
@@ -200,6 +193,7 @@ public sealed class ChapterStore
         lock (_gate)
         {
             _records[record.Path] = record;
+            if (_keys is not null) _keys[record.Key] = record.Path;
             Write();
         }
 
@@ -216,6 +210,7 @@ public sealed class ChapterStore
             _records = failedOnly
                 ? _records.Where(pair => pair.Value.Error is null).ToDictionary(StringComparer.Ordinal)
                 : new Dictionary<string, ChapterRecord>(StringComparer.Ordinal);
+            _keys = null;
             Write();
         }
 
@@ -230,7 +225,10 @@ public sealed class ChapterStore
         {
             Directory.CreateDirectory(System.IO.Path.GetDirectoryName(_path)!);
             string temp = _path + ".tmp";
-            File.WriteAllText(temp, JsonSerializer.Serialize(_records.Values, Json));
+            using (var stream = File.Create(temp))
+            {
+                JsonSerializer.Serialize(stream, _records.Values, Json);
+            }
             File.Move(temp, _path, overwrite: true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -243,7 +241,9 @@ public sealed class ChapterStore
     {
         try
         {
-            if (File.Exists(path) && JsonSerializer.Deserialize<List<ChapterRecord>>(File.ReadAllText(path), Json) is { } records)
+            if (!File.Exists(path)) return new(StringComparer.Ordinal);
+            using var stream = File.OpenRead(path);
+            if (JsonSerializer.Deserialize<List<ChapterRecord>>(stream, Json) is { } records)
             {
                 return records.Where(record => record.Path.Length > 0).DistinctBy(record => record.Path, StringComparer.Ordinal)
                     .ToDictionary(record => record.Path, StringComparer.Ordinal);

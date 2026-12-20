@@ -24,15 +24,13 @@ public sealed class CreditsFrameReuse
         using var bitmap = SKBitmap.Decode(encoded);
         if (bitmap is not null)
         {
-            byte[] pixels = bitmap.GetPixelSpan().ToArray();
-            if (_representative is not null && bitmap.Width == _width && bitmap.Height == _height && NearIdentical(_representative, pixels))
+            if (_representative is not null && bitmap.Width == _width && bitmap.Height == _height && NearIdentical(_representative, bitmap.GetPixelSpan()))
             {
                 _hashes[hash] = _previous;
                 return _previous; // keep the original representative: fades must not chain into a different card
             }
-            _representative = pixels; _width = bitmap.Width; _height = bitmap.Height;
         }
-        else _representative = null;
+        SetRepresentative(bitmap);
         _previous = Unique.Count;
         Unique.Add(path);
         Blank.Add(bitmap is not null && _representative is not null && Uniform(_representative, bitmap.Info.BytesPerPixel));
@@ -43,8 +41,22 @@ public sealed class CreditsFrameReuse
     private void Remember(int index)
     {
         using var bitmap = SKBitmap.Decode(Unique[index]);
-        _representative = bitmap is null ? null : bitmap.GetPixelSpan().ToArray();
-        _width = bitmap?.Width ?? 0; _height = bitmap?.Height ?? 0; _previous = index;
+        SetRepresentative(bitmap);
+        _previous = index;
+    }
+
+    private void SetRepresentative(SKBitmap? bitmap)
+    {
+        _width = bitmap?.Width ?? 0;
+        _height = bitmap?.Height ?? 0;
+        if (bitmap is null)
+        {
+            _representative = null;
+            return;
+        }
+        var pixels = bitmap.GetPixelSpan();
+        if (_representative?.Length != pixels.Length) _representative = new byte[pixels.Length];
+        pixels.CopyTo(_representative);
     }
 
     public static bool NearIdentical(ReadOnlySpan<byte> left, ReadOnlySpan<byte> right)

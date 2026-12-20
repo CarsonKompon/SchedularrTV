@@ -42,7 +42,7 @@ else
 
     <div class="stat-grid dash-stats">
         <div class="stat @(latest.SetupCpuPercent > 70 ? "warn" : "")">
-            <div class="stat-label"><Icon Name="activity" Size="14" />App CPU</div>
+            <div class="stat-label"><Icon Name="activity" Size="14" />Total CPU</div>
             <div class="stat-value">@Pct(latest.SetupCpuPercent)</div>
             <div class="stat-sub">
                 @(latest.SystemCpuPercent is not null ? $"{Maybe(latest.SystemCpuPercent)} for the whole computer · " : "")@latest.Cores cores
@@ -62,7 +62,7 @@ else
             }
         </div>
         <div class="stat">
-            <div class="stat-label"><Icon Name="layers" Size="14" />App memory</div>
+            <div class="stat-label"><Icon Name="layers" Size="14" />Total memory</div>
             <div class="stat-value">@ResourceMonitor.Bytes(latest.SetupMemoryBytes)</div>
             <div class="stat-sub">
                 @if (latest.SystemMemoryTotalBytes is not null)
@@ -97,6 +97,17 @@ else
         </div>
     </div>
 
+    <p class="hint" style="margin-top:0">
+        Totals include SchedularrTV, ErsatzTV and helpers.
+        <strong>Scheduler service:</strong> @ResourceMonitor.Bytes(latest.ManagedBytes) managed memory
+        @if (latest.AllocatedBytesPerSecond is { } rate)
+        {
+            <span title="New managed allocations per second, including temporary objects. This is not memory growth.">
+                · @ResourceMonitor.Bytes(rate)/s allocated
+            </span>
+        }
+        · Last sample @Clock(latest.At)
+    </p>
     @if (_advice.Count > 0)
     {
         <div class="perf-advice">
@@ -130,12 +141,13 @@ else
         </div>
 
         <div class="card">
+            @{ long peakMemory = _history.Max(sample => sample.SetupMemoryBytes); }
             <div class="card-head">
                 <h2>Memory</h2>
-                <span class="muted">In use</span>
+                <span class="muted">@(_byGroup ? "By group" : "By source") · peak @ResourceMonitor.Bytes(peakMemory) total</span>
             </div>
             @{
-                double memoryMax = Math.Max(256L << 20, _history.Count == 0 ? 0 : _history.Max(sample => (double)sample.SetupMemoryBytes)) * 1.15;
+                double memoryMax = Math.Max(256L << 20, peakMemory) * 1.15;
                 IReadOnlyList<Series> memory = _byGroup ? GroupMemorySeries() : SourceMemorySeries();
             }
             @Chart(_history, memoryMax / (1 << 30), "GB", memory)
@@ -147,8 +159,9 @@ else
         <div class="card-head">
             <h2>Usage by task</h2>
             <div class="segmented perf-toggle" role="group" aria-label="Sort by">
-                <button type="button" class="@(_sourcesByPeak ? "on" : "")" @onclick="() => _sourcesByPeak = true">Biggest spikes</button>
-                <button type="button" class="@(_sourcesByPeak ? "" : "on")" @onclick="() => _sourcesByPeak = false">Right now</button>
+                <button type="button" class="@(_sort == TaskSort.Peak ? "on" : "")" @onclick="() => _sort = TaskSort.Peak">Peak CPU</button>
+                <button type="button" class="@(_sort == TaskSort.Now ? "on" : "")" @onclick="() => _sort = TaskSort.Now">CPU now</button>
+                <button type="button" class="@(_sort == TaskSort.Memory ? "on" : "")" @onclick="() => _sort = TaskSort.Memory">Memory</button>
             </div>
         </div>
         <details class="help-details">
@@ -156,10 +169,14 @@ else
             <p class="hint">CPU covers all cores. Child processes are measured directly; tasks inside SchedularrTV are estimated from CPU above idle.</p>
         </details>
         @{
-            List<SourceStats> shown = [.. (_sourcesByPeak
-                    ? _sources.OrderByDescending(source => source.Peak).ThenByDescending(source => source.Average)
-                    : _sources.OrderByDescending(source => source.Now).ThenByDescending(source => source.Peak))
-                .Where(source => source.Peak >= 0.05 || source.Memory > 0 || source.Running > 0)];
+            var sorted = _sort switch
+            {
+                TaskSort.Memory => _sources.OrderByDescending(source => source.Memory).ThenByDescending(source => source.PeakMemory),
+                TaskSort.Now => _sources.OrderByDescending(source => source.Now).ThenByDescending(source => source.Peak),
+                _ => _sources.OrderByDescending(source => source.Peak).ThenByDescending(source => source.Average)
+            };
+            List<SourceStats> shown = [.. sorted.Where(source => source.Peak >= 0.05 || source.Memory > 0 || source.Running > 0
+                || (_sort == TaskSort.Memory && source.PeakMemory > 0))];
             const string sourcesKey = "sources";
         }
         @if (shown.Count == 0)
@@ -204,7 +221,13 @@ else
                                     <div class="muted" style="font-size:12px;">@Ago(source.PeakAt)</div>
                                 }
                             </td>
-                            <td class="num">@(source.Memory > 0 ? ResourceMonitor.Bytes(source.Memory) : "–")</td>
+                            <td class="num">
+                                @(source.Memory > 0 ? ResourceMonitor.Bytes(source.Memory) : "–")
+                                @if (_sort == TaskSort.Memory && source.PeakMemory > 0)
+                                {
+                                    <div class="muted" style="font-size:12px;">peak @ResourceMonitor.Bytes(source.PeakMemory)</div>
+                                }
+                            </td>
                         </tr>
                     }
                 </tbody>
@@ -226,7 +249,7 @@ else
                 <button type="button" class="@(_workByPeak ? "on" : "")" @onclick="() => _workByPeak = true">Heaviest</button>
             </div>
         </div>
-        <p class="hint" style="margin-top:0;">Every job plugins have run in the last @((int)ResourceMonitor.HistoryLength.TotalMinutes) minutes, with what it cost while it ran: find a hitch's time here.</p>
+        <p class="hint" style="margin-top:0;">Jobs from the last @((int)ResourceMonitor.HistoryLength.TotalMinutes) minutes. CPU is sampled across all cores; short jobs can finish between samples.</p>
         @{
             List<WorkUsage> work = [.. (_workByPeak
                 ? _work.OrderByDescending(item => item.PeakCpuPercent).ThenByDescending(item => item.AverageCpuPercent)
@@ -417,7 +440,8 @@ else
     private readonly HashSet<string> _expanded = [];
     private readonly Dictionary<string, string> _colours = new(StringComparer.Ordinal);
     private bool _byGroup;
-    private bool _sourcesByPeak = true;
+    private enum TaskSort { Peak, Now, Memory }
+    private TaskSort _sort = TaskSort.Peak;
     private bool _workByPeak;
 
     /// <summary>One line on a chart: its name, colour, dashed or not, and its value at a sample (null leaves a gap).</summary>
@@ -462,7 +486,7 @@ else
     {
         _history = Monitor.History;
         _latest = _history.Count > 0 ? _history[^1] : null;
-        _advice = Monitor.Advice();
+        _advice = Monitor.Advice(_history);
         _work = Monitor.RecentWork;
         _sources = Summarise(_history);
     }
@@ -696,28 +720,38 @@ else
             builder.CloseElement();
         }
 
+        var points = new System.Text.StringBuilder(history.Count * 12);
         foreach (Series line in series)
         {
             // A gap in the data (null, or the app restarting) starts a new line rather than joining across it.
-            List<List<string>> runs = [[]];
+            int count = 0;
             foreach (ResourceSample sample in history)
             {
                 if (line.Value(sample) is { } value)
                 {
-                    runs[^1].Add($"{F(X(sample.At))},{F(Y(value))}");
+                    if (count++ > 0) points.Append(' ');
+                    points.Append(CultureInfo.InvariantCulture, $"{X(sample.At):0.#},{Y(value):0.#}");
                 }
-                else if (runs[^1].Count > 0)
+                else if (count > 0)
                 {
-                    runs.Add([]);
+                    DrawRun();
                 }
             }
+            DrawRun();
 
-            foreach (List<string> run in runs.Where(run => run.Count > 1))
+            void DrawRun()
+            {
+                if (count > 1) DrawLine();
+                points.Clear();
+                count = 0;
+            }
+
+            void DrawLine()
             {
                 builder.OpenElement(seq++, "polyline");
                 builder.AddAttribute(seq++, "class", line.Dashed ? "line dashed" : "line");
                 builder.AddAttribute(seq++, "style", $"stroke:{line.Colour}");
-                builder.AddAttribute(seq++, "points", string.Join(' ', run));
+                builder.AddAttribute(seq++, "points", points.ToString());
                 // Hovering a line names it.
                 builder.OpenElement(seq++, "title");
                 builder.AddContent(seq++, line.Name);

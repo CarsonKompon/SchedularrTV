@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using SchedularrTV.Service.Editor;
 using SkiaSharp;
 
 namespace SchedularrTV.Overlays;
@@ -84,14 +85,13 @@ public sealed class OverlayPreviewVideos(string folder, Func<string> ffmpeg, Ove
         {
             var info = new SKImageInfo(width, height, SKColorType.Rgba8888, SKAlphaType.Premul);
             SKImageInfo output = info.WithAlphaType(SKAlphaType.Unpremul);
-            using SKSurface surface = SKSurface.Create(info) ?? throw new InvalidOperationException("Couldn't create the preview canvas.");
-            using var pixels = new SKBitmap(output);
-            byte[] bytes = new byte[output.BytesSize];
+            using var frame = new VideoFrameBuffer(output);
+            Dictionary<string, string> stills = new(StringComparer.Ordinal);
             for (int index = 0; index < frames; index++)
             {
                 token.ThrowIfCancellationRequested();
                 double at = index / fps;
-                Dictionary<string, string> stills = new(StringComparer.Ordinal);
+                stills.Clear();
                 foreach (var clip in clips)
                 {
                     if (at < clip.Start || stills.ContainsKey(clip.Key)) continue;
@@ -99,11 +99,8 @@ public sealed class OverlayPreviewVideos(string folder, Func<string> ffmpeg, Ove
                     if (image is null) throw new InvalidOperationException($"Couldn't decode a video frame: {clip.Path}");
                     stills[clip.Key] = image;
                 }
-                OverlayRenderer.DrawPreviewFrame(surface.Canvas, overlay, tokens, width, height, !transparent, stills, clock with { Seconds = at });
-                if (!surface.ReadPixels(output, pixels.GetPixels(), pixels.RowBytes, 0, 0))
-                    throw new InvalidOperationException("Couldn't read a preview frame.");
-                pixels.GetPixelSpan().CopyTo(bytes);
-                await process.StandardInput.BaseStream.WriteAsync(bytes, token).ConfigureAwait(false);
+                OverlayRenderer.DrawPreviewFrame(frame.Canvas, overlay, tokens, width, height, !transparent, stills, clock with { Seconds = at });
+                await frame.WriteAsync(process.StandardInput.BaseStream, token).ConfigureAwait(false);
                 if (index % Math.Max(1, (int)fps / 4) == 0)
                     progress?.Report(new("Rendering preview…", (index + 1) * 100d / frames));
             }

@@ -14,6 +14,20 @@ namespace SchedularrTV.Core.Tests;
 public sealed class AlwaysOnAndPerformanceTests
 {
     [Fact]
+    public void Job_CPU_is_weighted_by_time_alive_in_each_sample_including_idle_time()
+    {
+        var start = DateTimeOffset.UnixEpoch;
+        var job = new Plugins.Performance.WorkInfo(1, "Test", "Render", null, null, start, null, TimeSpan.Zero, false);
+        var tally = new ResourceMonitor.WorkTally();
+        tally.Record(job, start.AddMilliseconds(500), 12, 100);
+        Assert.Equal(12, tally.ToUsage().AverageCpuPercent);
+        tally.Record(job, start.AddSeconds(2), 0, 0);
+        tally.Record(job with { Ended = start.AddSeconds(3) }, start.AddSeconds(7), 6, 50);
+        Assert.Equal(4, tally.ToUsage().AverageCpuPercent);
+        Assert.Equal(12, tally.ToUsage().PeakCpuPercent);
+    }
+
+    [Fact]
     public void A_channel_is_set_to_play_around_the_clock_in_the_yaml_and_left_out_when_it_isnt()
     {
         SchedulerConfig config = SchedulerConfigLoader.Parse("""

@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading.Channels;
+using SchedularrTV.Service.Editor;
 using SkiaSharp;
 
 namespace SchedularrTV.Overlays;
@@ -421,23 +422,15 @@ public sealed class OverlayAnimations : IDisposable
             var info = new SKImageInfo(width, height, SKColorType.Rgba8888, SKAlphaType.Premul);
             // ffmpeg wants straight alpha.
             SKImageInfo output = info.WithAlphaType(SKAlphaType.Unpremul);
-            using SKSurface surface = SKSurface.Create(info);
-            using var pixels = new SKBitmap(output);
-            byte[] frame = new byte[output.BytesSize];
+            using var frame = new VideoFrameBuffer(output);
             Stream input = ffmpeg.StandardInput.BaseStream;
             for (int index = 0; index < frames; index++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                SKCanvas canvas = surface.Canvas;
+                SKCanvas canvas = frame.Canvas;
                 canvas.Clear(SKColors.Transparent);
                 OverlayRenderer.DrawDesign(canvas, job.Design, job.Tokens, null, job.Clock with { Seconds = index / fps });
-                if (!surface.ReadPixels(output, pixels.GetPixels(), pixels.RowBytes, 0, 0))
-                {
-                    throw new InvalidOperationException("Couldn't read a drawn frame.");
-                }
-
-                pixels.GetPixelSpan().CopyTo(frame);
-                await input.WriteAsync(frame, cancellationToken).ConfigureAwait(false);
+                await frame.WriteAsync(input, cancellationToken).ConfigureAwait(false);
             }
 
             input.Close();

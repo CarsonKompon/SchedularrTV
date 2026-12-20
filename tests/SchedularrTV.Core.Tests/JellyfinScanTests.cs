@@ -60,13 +60,16 @@ public sealed class JellyfinScanTests
                 {"Items":[{"Id":"episode","Name":"Episode","Type":"Episode","SeriesId":"series","SeasonId":"season",
                 "SeriesName":"Old name","ParentIndexNumber":9,"MediaSourceCount":2,"RunTimeTicks":1000000000,
                 "Path":"/TV/Show/Season 1/episode.mkv","Tags":["Drama","BRAND: Example"],
-                "Chapters":[{"StartPositionTicks":0},{"StartPositionTicks":900000000,"Name":"End Credits"}]}],"TotalRecordCount":1}
+                "Chapters":[{"StartPositionTicks":0},{"StartPositionTicks":900000000,"Name":"End Credits"}]},
+                {"Id":"sibling","SeriesId":"series","Type":"Episode"},
+                {"Id":"another","SeriesId":"series","Type":"Episode"}],"TotalRecordCount":3}
                 """);
             if (query["ids"] is not null) return Json("""{"Items":[{"Id":"episode","MediaSources":[{"Id":"other"},{"Id":"episode","Name":"DVD"}]}]}""");
-            if (query["parentId"] == "box") return Json("""{"Items":[{"Id":"series"},{"Id":"episode"}]}""");
+            if (query["parentId"] == "box") return Json("""{"Items":[{"Id":"series"},{"Id":"episode"},{"Id":"series"}]}""");
+            if (query["parentId"] == "direct") return Json("""{"Items":[{"Id":"episode"}]}""");
             return Json(query["includeItemTypes"] switch
             {
-                "BoxSet" => """{"Items":[{"Id":"box","Name":"Collection"},{"Id":"unnamed"}]}""",
+                "BoxSet" => """{"Items":[{"Id":"box","Name":"Collection"},{"Id":"unnamed"},{"Id":"direct","Name":"Only episode"}]}""",
                 "Series" => """{"Items":[{"Id":"series","Name":"Show","OfficialRating":"TV-PG","Genres":["Drama"],"Studios":[{"Name":"Network"}]}]}""",
                 "Season" => """{"Items":[{"Id":"season","IndexNumber":1}]}""",
                 "Video" => """{"Items":[{"Id":"extra","Name":"Intro","Type":"Video","RunTimeTicks":10000000}]}""",
@@ -76,11 +79,13 @@ public sealed class JellyfinScanTests
         using var http = new HttpClient(handler);
         var library = new JellyfinMediaLibrary(Client(http), Options(), NullLogger<JellyfinMediaLibrary>.Instance);
         var items = await library.SearchAsync(QueryExpression.All);
-        Assert.Equal(2, items.Count);
+        Assert.Equal(4, items.Count);
+        Assert.Equal(["Collection"], items.Single(item => item.Id == "sibling").Collections);
+        Assert.Equal(["Collection"], items.Single(item => item.Id == "another").Collections);
         var episode = Assert.Single(items, item => item.Id == "episode");
         Assert.Equal("Show", episode.SeriesName);
         Assert.Equal(1, episode.SeasonNumber);
-        Assert.Equal(["Collection"], episode.Collections);
+        Assert.Equal(["Collection", "Only episode"], episode.Collections);
         Assert.Equal(["Drama"], episode.Tags);
         Assert.Equal(["Drama"], episode.Genres);
         Assert.Equal(["Network"], episode.Networks);

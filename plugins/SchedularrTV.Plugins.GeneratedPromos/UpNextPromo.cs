@@ -28,17 +28,27 @@ public static class UpNextPromo
     private const string PreferredNameAttribute = "generated_promos.preferred_name";
 
     /// <summary>A private rendering view: keep canonical identities for eligibility queries, but use preferred names in every listing.</summary>
-    public static ChannelSchedule WithPreferredNames(ChannelSchedule schedule, SchedulerConfig config) => schedule with
+    public static ChannelSchedule WithPreferredNames(ChannelSchedule schedule, SchedulerConfig config)
     {
-        Entries = [.. schedule.Entries.Select(entry => entry with
+        ScheduleEntry[]? changed = null;
+        for (int index = 0; index < schedule.Entries.Count; index++)
         {
-            Item = entry.Item is { } item ? WithPreferredName(item, config) : null,
-            GeneratedSubject = entry.GeneratedSubject is { } predicted ? ShowAliases.PreferredName(config, predicted) : null
-        })]
-    };
+            ScheduleEntry entry = schedule.Entries[index];
+            MediaItem? item = entry.Item is null ? null : WithPreferredName(entry.Item, config);
+            string? subject = entry.GeneratedSubject is { } predicted ? ShowAliases.PreferredName(config, predicted) : null;
+            if (ReferenceEquals(item, entry.Item) && subject == entry.GeneratedSubject) continue;
+            changed ??= schedule.Entries.ToArray();
+            changed[index] = entry with { Item = item, GeneratedSubject = subject };
+        }
+        return changed is null ? schedule : schedule with { Entries = changed };
+    }
 
-    public static MediaItem WithPreferredName(MediaItem item, SchedulerConfig config) => item.WithChapters(item.Chapters,
-        new Dictionary<string, string> { [PreferredNameAttribute] = ShowAliases.PreferredName(config, item) });
+    public static MediaItem WithPreferredName(MediaItem item, SchedulerConfig config)
+    {
+        string preferred = ShowAliases.PreferredName(config, item);
+        return preferred == TitleOf(item) ? item : item.WithChapters(item.Chapters,
+            new Dictionary<string, string> { [PreferredNameAttribute] = preferred });
+    }
 
     private static readonly System.Text.RegularExpressions.Regex TitleYear = new(@"\s*\(\s*[0-9]{4}\s*\)",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant);
@@ -62,7 +72,7 @@ public static class UpNextPromo
         if (count <= 0) return [];
         List<UpNextListing> listings = [];
         bool inUpcomingSlot = false;
-        foreach (ScheduleEntry entry in schedule.Entries.OrderBy(entry => entry.Start))
+        foreach (ScheduleEntry entry in Chronological(schedule.Entries))
         {
             if (entry.Kind != ScheduleEntryKind.Program || entry.Item is not { } item || entry.IsSlotIntro || entry.IsSlotOutro)
                 continue;
@@ -87,6 +97,14 @@ public static class UpNextPromo
         }
 
         return listings;
+    }
+
+    // Published schedules are normally ordered. Keep stable sorting for unsorted preview/import data.
+    private static IEnumerable<ScheduleEntry> Chronological(IReadOnlyList<ScheduleEntry> entries)
+    {
+        for (int i = 1; i < entries.Count; i++)
+            if (entries[i].Start < entries[i - 1].Start) return entries.OrderBy(entry => entry.Start);
+        return entries;
     }
 
     /// <summary>The programme that played last before a sign-off.</summary>

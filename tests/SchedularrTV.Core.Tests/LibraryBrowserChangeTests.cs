@@ -8,6 +8,24 @@ namespace SchedularrTV.Core.Tests;
 
 public class LibraryBrowserChangeTests
 {
+    [Fact]
+    public async Task Episode_details_follow_the_view_and_keep_provider_order_for_ties()
+    {
+        var source = new FakeMediaLibrary([
+            TestMedia.Episode("Show", 2, 1, TimeSpan.Zero, title: "Later"),
+            TestMedia.Episode("Other", 1, 1, TimeSpan.Zero),
+            TestMedia.Episode("Show", 1, 2, TimeSpan.Zero, title: "Second"),
+            TestMedia.Episode("Show", 1, 1, TimeSpan.Zero, title: "Pilot B"),
+            TestMedia.Episode("Show", 1, 1, TimeSpan.Zero, title: "Pilot A")
+        ]);
+        var browser = new LibraryBrowser(source, TimeProvider.System);
+        Assert.Equal(2, (await browser.GetShowsAsync()).Count);
+        Assert.Equal(["Pilot B", "Pilot A", "Second", "Later"],
+            (await browser.GetEpisodesAsync("Show")).Select(episode => episode.Title));
+        Assert.Empty(await browser.GetEpisodesAsync("missing"));
+        Assert.Equal(1, source.SearchCount);
+    }
+
     /// <summary>A library whose shows can be renamed between reads, as a plugin's are when it saves.</summary>
     private sealed class ChangingLibrary : IMediaLibrary
     {

@@ -146,13 +146,12 @@ public sealed class PromoRenderer(string ffmpegPath = "ffmpeg")
             var info = new SKImageInfo(composition.Width, composition.Height, SKColorType.Bgra8888, SKAlphaType.Premul);
             // A transparent overlay has to reach ffmpeg with straight alpha.
             var output = info.WithAlphaType(videoBackground ? SKAlphaType.Unpremul : SKAlphaType.Premul);
-            byte[] frame = new byte[output.BytesSize];
-            using SKSurface surface = SKSurface.Create(info);
-            using var pixels = new SKBitmap(output);
+            using var frame = new VideoFrameBuffer(output);
             Stream input = ffmpeg.StandardInput.BaseStream;
-            PromoLayerFrame?[]? previous = null;
-            int[]? previousPages = null;
             PromoTextLayer[] pagedText = [.. composition.Layers.OfType<PromoTextLayer>().Where(text => text.Pages is { Count: > 0 })];
+            var previous = new PromoLayerFrame?[composition.Layers.Count];
+            var previousPages = new int[pagedText.Length];
+            bool canReuse = false;
             // Video layers' frames, each video decoded straight through by an ffmpeg of its own as the frames are drawn.
             Dictionary<string, string?> decoders = [];
             foreach (string path in composition.Layers.OfType<PromoVideoLayer>().Select(layer => layer.Path).Distinct())
@@ -168,25 +167,34 @@ public sealed class PromoRenderer(string ffmpegPath = "ffmpeg")
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var time = TimeSpan.FromSeconds(index / (double)composition.Fps);
-                PromoLayerFrame?[] states = [.. composition.Layers.Select(layer => PromoAnimation.Evaluate(layer, time, composition.Duration, composition.Height))];
-                bool videoShowing = videoLayers.Any(video => PromoAnimation.EvaluateInGroups(video, time, composition.Duration, composition.Height) is not null);
-                int[] pages = [.. pagedText.Select(text => text.PageAt(time))];
-
-                // Held poses between transitions are identical, so resend the last frame unchanged (not while a video plays).
-                if (previous is null || videoShowing || animatedPictures || !states.SequenceEqual(previous) || !pages.SequenceEqual(previousPages ?? []))
+                // Only track held poses when the frame can be reused. Redraw once when playback ends.
+                bool moving = animatedPictures;
+                foreach (var video in videoLayers)
                 {
-                    DrawFrame(surface.Canvas, composition, time, images, !videoBackground, videos);
-                    if (!surface.ReadPixels(output, pixels.GetPixels(), pixels.RowBytes, 0, 0))
-                    {
-                        throw new InvalidOperationException("Could not read the rendered frame.");
-                    }
-
-                    pixels.GetPixelSpan().CopyTo(frame);
-                    previous = states;
-                    previousPages = pages;
+                    if (PromoAnimation.EvaluateInGroups(video, time, composition.Duration, composition.Height) is null) continue;
+                    moving = true;
+                    break;
                 }
+                bool changed = moving || !canReuse;
+                if (!moving)
+                {
+                    for (int i = 0; i < previous.Length; i++)
+                    {
+                        var state = PromoAnimation.Evaluate(composition.Layers[i], time, composition.Duration, composition.Height);
+                        changed |= state != previous[i];
+                        previous[i] = state;
+                    }
+                    for (int i = 0; i < pagedText.Length; i++)
+                    {
+                        int page = pagedText[i].PageAt(time);
+                        changed |= page != previousPages[i];
+                        previousPages[i] = page;
+                    }
+                }
+                canReuse = !moving;
 
-                await input.WriteAsync(frame, cancellationToken).ConfigureAwait(false);
+                if (changed) DrawFrame(frame.Canvas, composition, time, images, !videoBackground, videos);
+                await frame.WriteAsync(input, cancellationToken, changed).ConfigureAwait(false);
             }
 
             input.Close();

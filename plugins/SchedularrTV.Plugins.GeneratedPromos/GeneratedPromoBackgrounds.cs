@@ -41,7 +41,11 @@ public static class GeneratedPromoBackgrounds
     /// <summary>A repeatable weighted choice. Null means no background is eligible, never a restricted fallback.</summary>
     public static string? Select(IGeneratedBackgrounds host, IReadOnlyList<UpNextListing> upcoming, DateTimeOffset at, string seed,
         bool matchCurrentShow = false, TimeZoneInfo? zone = null) =>
-        Pick(host.BackgroundChoices.Select(path => (path, Weight(Rule(host, path), upcoming, at, matchCurrentShow, zone))), $"{seed}|background-rules");
+        Select(host, upcoming, at, Seed($"{seed}|background-rules"), matchCurrentShow, zone);
+
+    internal static string? Select(IGeneratedBackgrounds host, IReadOnlyList<UpNextListing> upcoming, DateTimeOffset at, uint seed,
+        bool matchCurrentShow, TimeZoneInfo? zone) =>
+        Pick(host.BackgroundChoices.Select(path => (path, Weight(Rule(host, path), upcoming, at, matchCurrentShow, zone))), seed);
 
     /// <summary>The largest weight any of <paramref name="host"/>'s backgrounds has now (0: none can be used; 1 with none, or none with rules).</summary>
     public static double BestWeight(IGeneratedBackgrounds host, IReadOnlyList<UpNextListing> upcoming, DateTimeOffset at,
@@ -50,11 +54,15 @@ public static class GeneratedPromoBackgrounds
             : host.BackgroundChoices.Max(path => Weight(Rule(host, path), upcoming, at, matchCurrentShow, zone));
 
     /// <summary>One of <paramref name="options"/>, more likely the heavier it is, fixed by <paramref name="seed"/>; null when none weighs anything.</summary>
-    public static T? Pick<T>(IEnumerable<(T Option, double Weight)> options, string seed) where T : class
+    public static T? Pick<T>(IEnumerable<(T Option, double Weight)> options, string seed) where T : class => Pick(options, Seed(seed));
+
+    private static uint Seed(string seed) => BitConverter.ToUInt32(SHA256.HashData(Encoding.UTF8.GetBytes(seed)));
+
+    private static T? Pick<T>(IEnumerable<(T Option, double Weight)> options, uint seed) where T : class
     {
         List<(T Option, double Weight)> candidates = [.. options.Where(candidate => candidate.Weight > 0 && double.IsFinite(candidate.Weight))];
         if (candidates.Count == 0) return null;
-        double fraction = BitConverter.ToUInt32(SHA256.HashData(Encoding.UTF8.GetBytes(seed))) / ((double)uint.MaxValue + 1);
+        double fraction = seed / ((double)uint.MaxValue + 1);
         double pick = fraction * candidates.Sum(candidate => candidate.Weight);
         foreach ((T option, double weight) in candidates)
         {

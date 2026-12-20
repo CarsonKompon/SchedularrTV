@@ -598,7 +598,11 @@ public sealed class ScheduleCoordinator(
 
     private string? _pluginInputs;
 
-    private static string PluginInputs(SchedulerConfig config) => JsonSerializer.Serialize(new
+    // Keep only a fixed-size fingerprint between builds, not a copy of the settings and titles per channel.
+    private static string Fingerprint<T>(T value) =>
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(value)));
+
+    private static string PluginInputs(SchedulerConfig config) => Fingerprint(new
     {
         config.DisabledExternalChannels,
         Global = config.Settings.Plugins,
@@ -622,7 +626,7 @@ public sealed class ScheduleCoordinator(
         var collections = new SortedDictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase);
         var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         Collect(root);
-        return JsonSerializer.Serialize(new { Configuration = root, Collections = collections });
+        return Fingerprint(new { Configuration = root, Collections = collections });
 
         void Collect(JsonElement element)
         {

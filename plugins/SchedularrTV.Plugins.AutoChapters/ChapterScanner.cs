@@ -9,7 +9,7 @@ namespace SchedularrTV.AutoChapters;
 public sealed record ScanRequest(string Path, string Title, TimeSpan Duration, DateTimeOffset? AirsAt = null)
 {
     /// <summary>The channels (by number) it's about to air on, so ones someone is watching go first.</summary>
-    public HashSet<int> Channels { get; init; } = [];
+    public HashSet<int> Channels { get => field ??= []; init; }
 }
 
 /// <summary>
@@ -24,9 +24,10 @@ public sealed class ChapterScanner(
 {
     private readonly Lock _gate = new();
     private readonly List<ScanRequest> _soon = [];
+    private readonly Dictionary<string, ScanRequest> _soonByPath = new(StringComparer.Ordinal);
     private readonly Queue<ScanRequest> _later = new();
     private readonly HashSet<string> _queued = new(StringComparer.Ordinal);
-    private readonly List<string> _working = [];
+    private readonly List<ScanRequest> _working = [];
     private readonly SemaphoreSlim _work = new(0);
     private DateTimeOffset _libraryScannedAt = DateTimeOffset.MinValue;
 
@@ -62,7 +63,7 @@ public sealed class ChapterScanner(
         {
             lock (_gate)
             {
-                return [.. _working];
+                return [.. _working.Select(request => request.Title)];
             }
         }
     }
@@ -74,6 +75,7 @@ public sealed class ChapterScanner(
     public void QueueSoon(IEnumerable<(MediaItem Item, DateTimeOffset AirsAt)> upcoming, int? channelNumber = null)
     {
         int added = 0;
+        bool reschedule = false;
         lock (_gate)
         {
             foreach ((MediaItem item, DateTimeOffset airsAt) in upcoming)
@@ -92,21 +94,28 @@ public sealed class ChapterScanner(
                     }
 
                     _soon.Add(request);
+                    _soonByPath.Add(request.Path, request);
                     added++;
                 }
-                else if (channelNumber is { } number && _soon.FirstOrDefault(waiting => waiting.Path == item.Path) is { } waiting)
+                else if (channelNumber is { } number && _soonByPath.TryGetValue(item.Path!, out var waiting))
                 {
-                    // Already waiting (for another channel, or from the library): note this channel too, and the sooner airing.
+                    // Already waiting for another channel: note this channel too, and the sooner airing.
                     waiting.Channels.Add(number);
                     if (waiting.AirsAt is null || airsAt < waiting.AirsAt)
                     {
-                        _soon[_soon.IndexOf(waiting)] = waiting with { AirsAt = airsAt };
+                        _soonByPath[waiting.Path] = waiting with { AirsAt = airsAt };
+                        reschedule = true;
                     }
                 }
             }
 
             // Every channel publishes separately, so keep the whole list in airing order.
-            _soon.Sort((left, right) => Nullable.Compare(left.AirsAt, right.AirsAt));
+            if (reschedule)
+            {
+                for (int i = 0; i < _soon.Count; i++) _soon[i] = _soonByPath[_soon[i].Path];
+            }
+            if (added > 0 || reschedule)
+                _soon.Sort((left, right) => Nullable.Compare(left.AirsAt, right.AirsAt));
         }
 
         Signal(added);
@@ -153,9 +162,10 @@ public sealed class ChapterScanner(
         lock (_gate)
         {
             _soon.Clear();
+            _soonByPath.Clear();
             _later.Clear();
             _queued.Clear();
-            _queued.UnionWith(_working);
+            foreach (var request in _working) _queued.Add(request.Path);
         }
 
         Changed?.Invoke();
@@ -234,6 +244,7 @@ public sealed class ChapterScanner(
                     if (pick >= 0)
                     {
                         next = _soon[pick];
+                        _soonByPath.Remove(next.Path);
                         _soon.RemoveAt(pick);
                     }
                 }
@@ -245,7 +256,7 @@ public sealed class ChapterScanner(
 
                 if (next is not null)
                 {
-                    _working.Add(next.Title);
+                    _working.Add(next);
                 }
 
                 waiting = next is null && yieldToViewers && (_soon.Count > 0 || _later.Count > 0);
@@ -289,7 +300,7 @@ public sealed class ChapterScanner(
             {
                 lock (_gate)
                 {
-                    _working.Remove(next.Title);
+                    _working.Remove(next);
                     _queued.Remove(next.Path);
                 }
 

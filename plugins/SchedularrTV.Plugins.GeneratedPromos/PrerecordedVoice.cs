@@ -51,7 +51,11 @@ public static class PrerecordedVoice
     /// <param name="shows">The shows a part can be about: the promo's own first (for Up Next, the upcoming ones in order).</param>
     /// <param name="where">The channel (and block) the promo airs on, for channel name phrases; without it they can't be said.</param>
     public static PrerecordedVoiceRequest? Plan(GeneratedVoiceConfig voice, IReadOnlyList<UpNextListing> shows, TimeZoneInfo zone,
-        DateTimeOffset airsAt, string seed, GeneratedVoiceContext? where = null)
+        DateTimeOffset airsAt, string seed, GeneratedVoiceContext? where = null) =>
+        Plan(voice, shows, zone, airsAt, seed, where, new ShowMatches());
+
+    internal static PrerecordedVoiceRequest? Plan(GeneratedVoiceConfig voice, IReadOnlyList<UpNextListing> shows, TimeZoneInfo zone,
+        DateTimeOffset airsAt, string seed, GeneratedVoiceContext? where, ShowMatches matches)
     {
         if (!voice.IsPrerecorded || voice.Prerecorded!.Linked is not { } pack || shows.Count == 0)
         {
@@ -69,7 +73,7 @@ public static class PrerecordedVoice
             {
                 GeneratedVoicePart part = template.Parts[index];
                 GeneratedVoicePhrase? phrase = pack.Phrases.FirstOrDefault(candidate => string.Equals(candidate.Id, part.Phrase, StringComparison.OrdinalIgnoreCase));
-                IReadOnlyList<PrerecordedPart>? said = phrase is null ? null : Parts(phrase, part.Show, shows, zone, airsAt, where, variants[index]);
+                IReadOnlyList<PrerecordedPart>? said = phrase is null ? null : Parts(phrase, part.Show, shows, zone, airsAt, where, variants[index], matches);
                 if (said is null)
                 {
                     parts = null;
@@ -209,13 +213,45 @@ public static class PrerecordedVoice
     public static string Describe(PrerecordedVoiceRequest request) =>
         request.Candidates[UpNextPromo.Pick($"{request.Seed}|describe", request.Candidates.Count)].Describe();
 
+    // Match once per phrase, title and fallback order in a pass. File availability is still checked for each use.
+    internal sealed class ShowMatches
+    {
+        private readonly Dictionary<(GeneratedVoicePhrase, string, GeneratedVoiceVariant), GeneratedVoiceEntry?> _entries = [];
+
+        public GeneratedVoiceEntry? Find(GeneratedVoicePhrase phrase, string title, GeneratedVoiceVariant[] tries)
+        {
+            var key = (phrase, title, tries[0]);
+            if (_entries.TryGetValue(key, out var match)) return match;
+            bool Recorded(GeneratedVoiceEntry candidate)
+            {
+                foreach (var variant in tries)
+                    if (candidate.TakesOf(variant) is { Count: > 0 }) return true;
+                return false;
+            }
+
+            // Matcher's first priority is the first trimmed, case-insensitive exact match.
+            string wanted = title.Trim();
+            if (wanted.Length > 0)
+            {
+                foreach (var candidate in phrase.Entries)
+                    if (string.Equals(candidate.Key?.Trim(), wanted, StringComparison.OrdinalIgnoreCase) && Recorded(candidate))
+                        return _entries[key] = candidate;
+            }
+            return _entries[key] = ShowTitleMatcher.Find(title, phrase.Entries.Where(Recorded), candidate => candidate.Key);
+        }
+    }
+
     /// <summary>
     /// What a phrase says about show <paramref name="show"/> (0 is the promo's own): one part, or for a time several (hour,
     /// minutes, am/pm). Null when that show isn't there or the phrase has no recording for what it would say.
     /// </summary>
     /// <param name="variant">For show name phrases: plainly, "more …" or "even more …" (see <see cref="Variants"/>).</param>
     public static IReadOnlyList<PrerecordedPart>? Parts(GeneratedVoicePhrase phrase, int show, IReadOnlyList<UpNextListing> shows,
-        TimeZoneInfo zone, DateTimeOffset airsAt, GeneratedVoiceContext? where = null, GeneratedVoiceVariant variant = GeneratedVoiceVariant.Plain)
+        TimeZoneInfo zone, DateTimeOffset airsAt, GeneratedVoiceContext? where = null, GeneratedVoiceVariant variant = GeneratedVoiceVariant.Plain) =>
+        Parts(phrase, show, shows, zone, airsAt, where, variant, null);
+
+    private static IReadOnlyList<PrerecordedPart>? Parts(GeneratedVoicePhrase phrase, int show, IReadOnlyList<UpNextListing> shows,
+        TimeZoneInfo zone, DateTimeOffset airsAt, GeneratedVoiceContext? where, GeneratedVoiceVariant variant, ShowMatches? matches)
     {
         if (phrase.Kind == GeneratedVoicePhraseKind.Text)
         {
@@ -259,8 +295,7 @@ public static class PrerecordedVoice
                     GeneratedVoiceVariant.More => [GeneratedVoiceVariant.More, GeneratedVoiceVariant.Plain],
                     _ => [GeneratedVoiceVariant.Plain]
                 };
-                GeneratedVoiceEntry? entry = ShowTitleMatcher.Find(listing.Title,
-                    phrase.Entries.Where(candidate => tries.Any(each => candidate.TakesOf(each) is { Count: > 0 })), candidate => candidate.Key);
+                GeneratedVoiceEntry? entry = (matches ?? new ShowMatches()).Find(phrase, listing.Title, tries);
                 if (entry is null)
                 {
                     return null;

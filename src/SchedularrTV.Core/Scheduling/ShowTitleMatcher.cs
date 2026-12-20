@@ -29,21 +29,18 @@ public static partial class ShowTitleMatcher
         }
 
         string wanted = name.Trim();
-        List<(T Item, string Title)> list = [.. candidates
-            .Select(candidate => (Item: candidate, Title: titleOf(candidate)?.Trim() ?? string.Empty))
-            .Where(candidate => candidate.Title.Length > 0)];
-        if (list.Count == 0)
+        List<(T Item, string Title)> list = [];
+        foreach (T item in candidates)
         {
-            return null;
-        }
-
-        foreach ((T item, string title) in list)
-        {
+            string? title = titleOf(item)?.Trim();
+            if (string.IsNullOrEmpty(title)) continue;
             if (string.Equals(title, wanted, StringComparison.OrdinalIgnoreCase))
             {
                 return item;
             }
+            list.Add((item, title));
         }
+        if (list.Count == 0) return null;
 
         string words = Words(wanted);
         string key = words.Replace(" ", string.Empty, StringComparison.Ordinal);
@@ -52,13 +49,16 @@ public static partial class ShowTitleMatcher
             return null;
         }
 
-        List<(T Item, string Words)> normalized = [.. list.Select(candidate => (candidate.Item, Words: Words(candidate.Title)))];
-        foreach ((T item, string candidateWords) in normalized)
+        // Normalize only as far as needed, keeping the words for the fuzzy pass.
+        for (int i = 0; i < list.Count; i++)
         {
+            (T item, string title) = list[i];
+            string candidateWords = Words(title);
             if (candidateWords.Replace(" ", string.Empty, StringComparison.Ordinal) == key)
             {
                 return item;
             }
+            list[i] = (item, candidateWords);
         }
 
         if (key.Length < MinimumFuzzyLength)
@@ -68,13 +68,24 @@ public static partial class ShowTitleMatcher
 
         // Numbers must agree, so "Ben 10" never stands in for "Ben 100" or a sequel.
         string numbers = Numbers(words);
-        List<(T Item, int Score)> ranked = [.. normalized
-            .Where(candidate => candidate.Words.Length > 0 && Numbers(candidate.Words) == numbers)
-            .Select(candidate => (candidate.Item, Score: Math.Max(Fuzz.Ratio(words, candidate.Words), Fuzz.TokenSortRatio(words, candidate.Words))))
-            .OrderByDescending(candidate => candidate.Score)];
-        return ranked.Count > 0 && ranked[0].Score >= MinimumScore && (ranked.Count == 1 || ranked[0].Score - ranked[1].Score >= Margin)
-            ? ranked[0].Item
-            : null;
+        T? best = null;
+        int highest = 0, runnerUp = 0;
+        foreach ((T item, string candidateWords) in list)
+        {
+            if (candidateWords.Length == 0 || Numbers(candidateWords) != numbers) continue;
+            int score = Math.Max(Fuzz.Ratio(words, candidateWords), Fuzz.TokenSortRatio(words, candidateWords));
+            if (score > highest)
+            {
+                runnerUp = highest;
+                highest = score;
+                best = item;
+            }
+            else
+            {
+                runnerUp = Math.Max(runnerUp, score);
+            }
+        }
+        return highest >= MinimumScore && highest - runnerUp >= Margin ? best : null;
     }
 
     /// <summary>
@@ -108,7 +119,8 @@ public static partial class ShowTitleMatcher
         return string.Join(' ', words);
     }
 
-    private static string Numbers(string words) => string.Join(",", Digits().Matches(words).Select(match => match.Value.TrimStart('0')));
+    private static string Numbers(string words) => !Digits().IsMatch(words) ? string.Empty
+        : string.Join(",", Digits().Matches(words).Select(match => match.Value.TrimStart('0')));
 
     [GeneratedRegex(@"[^\p{L}\p{N}]+")]
     private static partial Regex NotWord();

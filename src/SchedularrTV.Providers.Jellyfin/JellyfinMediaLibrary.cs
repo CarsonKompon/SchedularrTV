@@ -183,12 +183,21 @@ public sealed class JellyfinMediaLibrary(
             // Extras are absent from the main crawl, so they arrive separately and are merged in by
             // id; without them an intro configured on a show could never be resolved.
             Report("Reading extras", raw.Count);
-            HashSet<string> known = [.. raw.Select(i => i.Id)];
-            foreach (JellyfinItem extra in await extrasTask.ConfigureAwait(false))
+            List<JellyfinItem> extras = await extrasTask.ConfigureAwait(false);
+            if (extras.Count > 0)
             {
-                if (known.Add(extra.Id))
+                HashSet<string> known = new(raw.Count + extras.Count, StringComparer.Ordinal);
+                foreach (JellyfinItem item in raw)
                 {
-                    raw.Add(extra);
+                    known.Add(item.Id);
+                }
+
+                foreach (JellyfinItem extra in extras)
+                {
+                    if (known.Add(extra.Id))
+                    {
+                        raw.Add(extra);
+                    }
                 }
             }
 
@@ -198,7 +207,7 @@ public sealed class JellyfinMediaLibrary(
             {
                 IReadOnlyList<string> roots = await client.GetLibraryPathsAsync(excluded, cancellationToken).ConfigureAwait(false);
                 int before = raw.Count;
-                raw = [.. raw.Where(i => !IsUnder(i.Path, roots))];
+                raw.RemoveAll(i => IsUnder(i.Path, roots));
                 logger.LogInformation("Excluded {Count} item(s) from {Libraries}.", before - raw.Count, string.Join(", ", excluded));
             }
 
@@ -236,13 +245,14 @@ public sealed class JellyfinMediaLibrary(
                 }
             }
 
-            // A series belonging to a collection implies all of its episodes belong to it too.
-            Dictionary<string, List<string>> collectionsBySeries = collectionsByItem;
+            // Most episodes inherit exactly the same collection list. Deduplicate it once per series.
+            Dictionary<string, string[]> collectionsBySeries = new(StringComparer.Ordinal);
+            string server = _options.BaseUrl.TrimEnd('/');
 
             List<MediaItem> projected = new(raw.Count);
             foreach (JellyfinItem item in raw)
             {
-                projected.Add(Project(item, collectionsByItem, collectionsBySeries, series, seasons, versions));
+                projected.Add(Project(item, collectionsByItem, collectionsBySeries, series, seasons, versions, server));
             }
 
             logger.LogInformation("Jellyfin snapshot refreshed: {Count} items, {Collections} collections, in {Seconds:0.0}s ({Timings}).",
@@ -266,15 +276,16 @@ public sealed class JellyfinMediaLibrary(
     private MediaItem Project(
         JellyfinItem item,
         IReadOnlyDictionary<string, List<string>> collectionsByItem,
-        IReadOnlyDictionary<string, List<string>> collectionsBySeries,
+        Dictionary<string, string[]> collectionsBySeries,
         IReadOnlyDictionary<string, JellyfinSeriesInfo> series,
         IReadOnlyDictionary<string, int> seasons,
-        IReadOnlyDictionary<string, JellyfinVersion> versions)
+        IReadOnlyDictionary<string, JellyfinVersion> versions,
+        string server)
     {
-        List<string> tags = [];
-        Dictionary<string, string>? attributes = null;
+        List<string>? tags = null;
+        Dictionary<string, string> attributes = new(StringComparer.OrdinalIgnoreCase);
 
-        foreach (string tag in item.Tags ?? [])
+        foreach (string tag in item.Tags ?? Enumerable.Empty<string>())
         {
             int separator = tag.IndexOf(':');
             if (separator > 0)
@@ -282,23 +293,25 @@ public sealed class JellyfinMediaLibrary(
                 string prefix = tag[..separator].Trim();
                 if (_options.AttributeTagPrefixes.Contains(prefix, StringComparer.OrdinalIgnoreCase))
                 {
-                    (attributes ??= new(StringComparer.OrdinalIgnoreCase))[prefix] = tag[(separator + 1)..].Trim();
+                    attributes[prefix] = tag[(separator + 1)..].Trim();
                     continue;
                 }
             }
 
-            tags.Add(tag);
+            (tags ??= []).Add(tag);
         }
 
-        List<string> itemCollections = [];
-        if (collectionsByItem.TryGetValue(item.Id, out List<string>? direct))
+        IReadOnlyList<string> itemCollections = collectionsByItem.GetValueOrDefault(item.Id) is { } direct ? direct : [];
+        if (item.SeriesId is { } seriesId && collectionsByItem.TryGetValue(seriesId, out List<string>? inherited))
         {
-            itemCollections.AddRange(direct);
-        }
+            if (!collectionsBySeries.TryGetValue(seriesId, out string[]? shared))
+            {
+                collectionsBySeries[seriesId] = shared = [.. inherited.Distinct(StringComparer.OrdinalIgnoreCase)];
+            }
 
-        if (item.SeriesId is not null && collectionsBySeries.TryGetValue(item.SeriesId, out List<string>? inherited))
-        {
-            itemCollections.AddRange(inherited.Except(itemCollections, StringComparer.OrdinalIgnoreCase));
+            itemCollections = itemCollections.Count == 0
+                ? shared
+                : [.. itemCollections, .. shared.Except(itemCollections, StringComparer.OrdinalIgnoreCase)];
         }
 
         DateTimeOffset? premiere = item.PremiereDate ?? YearToDate(item.ProductionYear);
@@ -311,15 +324,14 @@ public sealed class JellyfinMediaLibrary(
 
         // Preserve provider identity separately from Path: rendered replacements must not fall back
         // to the original Jellyfin video, and credentials must never enter cached media metadata.
-        attributes ??= new(StringComparer.OrdinalIgnoreCase);
         attributes[JellyfinPlaybackIdentity.ItemId] = item.Id;
         attributes[JellyfinPlaybackIdentity.OriginalPath] = item.Path ?? string.Empty;
-        attributes[JellyfinPlaybackIdentity.Server] = _options.BaseUrl.TrimEnd('/');
+        attributes[JellyfinPlaybackIdentity.Server] = server;
 
         // A chapter named for the credits marks where they start (in the second half, so "Opening Credits" doesn't count).
         if (CreditsChapter(item) is { } credits)
         {
-            (attributes ??= new(StringComparer.OrdinalIgnoreCase))[MediaItem.CreditsStartAttribute] = credits.TotalSeconds.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+            attributes[MediaItem.CreditsStartAttribute] = credits.TotalSeconds.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
         }
 
         return new MediaItem
@@ -339,19 +351,19 @@ public sealed class JellyfinMediaLibrary(
 
             // Episodes are often unrated themselves: the series' rating stands for them.
             Rating = string.IsNullOrWhiteSpace(item.OfficialRating) ? info?.Rating : item.OfficialRating.Trim(),
-            Tags = tags,
+            Tags = tags is null ? [] : tags,
             Collections = itemCollections,
             // Episodes are seldom given genres of their own: the series' stand for them.
-            Genres = item.Genres is { Count: > 0 } genres ? genres : info?.Genres ?? [],
-            Networks = info?.Networks ?? [],
+            Genres = item.Genres is { Count: > 0 } genres ? genres : info?.Genres is { } seriesGenres ? seriesGenres : [],
+            Networks = info?.Networks is { } networks ? networks : [],
             SeriesYear = info?.Year,
-            Chapters = item.Chapters?
+            Chapters = item.Chapters is { Count: > 0 } chapters ? chapters
                 .Select(c => TimeSpan.FromTicks(c.StartPositionTicks))
                 .Where(t => t >= TimeSpan.Zero)
                 .Distinct()
                 .OrderBy(t => t)
-                .ToList() ?? [],
-            Attributes = attributes?.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase) ?? FrozenDictionary<string, string>.Empty,
+                .ToArray() : [],
+            Attributes = attributes.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase),
             Path = item.Path,
             VersionGroupId = version?.GroupId,
             VersionName = version?.Name
@@ -360,8 +372,10 @@ public sealed class JellyfinMediaLibrary(
 
     /// <summary>Where a chapter named for the end credits ("Credits", "End Credits", "Outro", "Ending") starts, if one does.</summary>
     internal static TimeSpan? CreditsChapter(JellyfinItem item) =>
-        CreditsChapter(TimeSpan.FromTicks(item.RunTimeTicks ?? 0),
-            (item.Chapters ?? []).Select(chapter => (TimeSpan.FromTicks(chapter.StartPositionTicks), chapter.Name)));
+        item.Chapters is { Count: > 0 } chapters
+            ? CreditsChapter(TimeSpan.FromTicks(item.RunTimeTicks ?? 0),
+                chapters.Select(chapter => (TimeSpan.FromTicks(chapter.StartPositionTicks), chapter.Name)))
+            : null;
 
     /// <summary>Where the chapter named for the end credits starts, among chapters (start, name) of an item this long.</summary>
     public static TimeSpan? CreditsChapter(TimeSpan runtime, IEnumerable<(TimeSpan Start, string? Name)> chapters) =>
@@ -392,9 +406,9 @@ public sealed class JellyfinMediaLibrary(
     internal static DateTimeOffset? YearToDate(int? year) =>
         year is >= 1 and <= 9999 ? new DateTimeOffset(year.Value, 1, 1, 0, 0, 0, TimeSpan.Zero) : null;
 
-    private static MediaKind MapKind(string? type, List<string> tags)
+    private static MediaKind MapKind(string? type, List<string>? tags)
     {
-        if (tags.Any(t => t is "Commercials" or "Commercial" or "Bumper" or "Promo" or "Filler"))
+        if (tags?.Any(t => t is "Commercials" or "Commercial" or "Bumper" or "Promo" or "Filler") == true)
         {
             return MediaKind.Filler;
         }

@@ -87,13 +87,14 @@ public sealed partial class JellyfinClient(IHttpClientFactory httpClientFactory,
                     }
                 }).ConfigureAwait(false);
 
+            all.EnsureCapacity(all.Count + pages.Sum(page => page?.Count ?? 0));
             foreach (List<JellyfinItem>? page in pages)
             {
                 all.AddRange(page ?? []);
             }
 
             // Items added while it was read can shift the pages, so the odd one can come twice: kept once.
-            HashSet<string> seen = new(StringComparer.Ordinal);
+            HashSet<string> seen = new(all.Count, StringComparer.Ordinal);
             all.RemoveAll(item => !seen.Add(item.Id));
         }
         else if (total <= 0)

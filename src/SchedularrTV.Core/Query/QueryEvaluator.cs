@@ -27,7 +27,12 @@ public static class QueryEvaluator
     };
 
     public static IReadOnlyList<MediaItem> Filter(IEnumerable<MediaItem> items, QueryExpression expression) =>
-        items.Where(Prepare(expression)).ToList();
+        expression switch
+        {
+            AllExpression => items.ToList(),
+            NoneExpression => [],
+            _ => items.Where(Prepare(expression)).ToList()
+        };
 
     private static Func<MediaItem, bool> Prepare(QueryExpression expression)
     {
@@ -45,7 +50,7 @@ public static class QueryEvaluator
                     return true;
                 };
             case OrExpression or:
-                var alternatives = or.Operands.Select(Prepare).ToArray();
+                var alternatives = CombineShowChoices(or.Operands).Select(Prepare).ToArray();
                 return item =>
                 {
                     foreach (var predicate in alternatives) if (predicate(item)) return true;
@@ -57,11 +62,9 @@ public static class QueryEvaluator
             case FieldExpression field:
                 string name = Normalize(field.Field);
                 if (name is "season" or "episode" or "year" or "duration")
-                    return item => MatchesField(item, field);
+                    return PrepareNumeric(name, field);
                 bool equals = field.Operator is ComparisonOperator.Equals or ComparisonOperator.NotEquals or ComparisonOperator.In
                     || field.Operator == ComparisonOperator.Match && !TextFields.Contains(name);
-                if (!equals) return item => MatchesField(item, field);
-                var expected = new HashSet<string>(field.Values, StringComparer.OrdinalIgnoreCase);
                 bool negate = field.Operator == ComparisonOperator.NotEquals;
                 Func<MediaItem, string?>? scalar = name switch
                 {
@@ -69,22 +72,106 @@ public static class QueryEvaluator
                     "title" or "name" => item => item.Title,
                     "plot" or "overview" or "description" => item => item.Overview,
                     "show" or "series" or "series_name" => item => item.SeriesName,
-                    "kind" or "type" => item => item.Kind.ToString(),
+                    "kind" or "type" => item => Enum.GetName(item.Kind) ?? item.Kind.ToString(),
                     "path" => item => item.Path,
                     "version" => item => item.VersionName,
-                    _ => null
+                    "rating" or "content_rating" or "official_rating" => item =>
+                        item.Rating is { Length: > 0 } rating ? rating : item.Attributes.GetValueOrDefault(name),
+                    "tag" or "tags" or "collection" or "collections" or "genre" or "genres"
+                        or "network" or "networks" or "studio" or "show_id" or "series_id" => null,
+                    _ => item => item.Attributes.GetValueOrDefault(name)
                 };
+                if (!equals)
+                {
+                    if (scalar is not null && field.Operator is ComparisonOperator.Match or ComparisonOperator.Contains)
+                        return item => scalar(item)?.Contains(field.Value, StringComparison.OrdinalIgnoreCase) == true;
+                    if (field.Operator == ComparisonOperator.Matches)
+                    {
+                        Regex regex = GetRegex(field.Value);
+                        return scalar is null
+                            ? item => AnyRegex(GetValues(item, name), regex)
+                            : item => scalar(item) is { } value && IsMatch(regex, value);
+                    }
+
+                    return item => MatchesField(item, field);
+                }
+
+                var expected = new HashSet<string>(field.Values, StringComparer.OrdinalIgnoreCase);
                 if (scalar is not null)
                     return item => (scalar(item) is { } value && expected.Contains(value)) != negate;
+                if (name is "show_id" or "series_id")
+                    return item => ((item.SeriesId is { } id && expected.Contains(id))
+                        || (item.Attributes.TryGetValue("show_id", out string? alias) && expected.Contains(alias))
+                        || (item.SeriesName is { } show && expected.Contains(show))) != negate;
                 return item =>
                 {
-                    foreach (string value in GetValues(item, name))
-                        if (expected.Contains(value)) return !negate;
+                    IReadOnlyList<string> values = GetValues(item, name);
+                    for (int i = 0; i < values.Count; i++)
+                        if (expected.Contains(values[i])) return !negate;
                     return negate;
                 };
             default:
                 return _ => false;
         }
+    }
+
+    // Explicit collections compile to one OR arm per show. Probe one set per field instead
+    // of scanning every selected show for every episode. Keep season-restricted arms intact.
+    private static IEnumerable<QueryExpression> CombineShowChoices(IReadOnlyList<QueryExpression> operands)
+    {
+        static bool IsChoice(FieldExpression expression) => expression is
+        {
+            Field: "show_id" or "show" or "series_id" or "series",
+            Operator: ComparisonOperator.Equals or ComparisonOperator.In or ComparisonOperator.Match
+        };
+
+        for (int i = 0; i < operands.Count; i++)
+        {
+            if (operands[i] is not FieldExpression first || !IsChoice(first))
+            {
+                yield return operands[i];
+                continue;
+            }
+
+            List<string>? values = null;
+            while (i + 1 < operands.Count && operands[i + 1] is FieldExpression next
+                && next.Field == first.Field && IsChoice(next))
+            {
+                (values ??= [.. first.Values]).AddRange(next.Values);
+                i++;
+            }
+
+            yield return values is null ? first : new FieldExpression(first.Field, ComparisonOperator.In, values);
+        }
+    }
+
+    private static Func<MediaItem, bool> PrepareNumeric(string name, FieldExpression field)
+    {
+        if (field.Operator == ComparisonOperator.In)
+        {
+            List<double> numbers = [];
+            foreach (string value in field.Values)
+            {
+                if (TryParseNumber(value, out double number)) numbers.Add(number);
+            }
+
+            return item =>
+            {
+                TryGetNumeric(item, name, out double? actual);
+                if (actual is null) return false;
+                foreach (double number in numbers)
+                    if (Math.Abs(number - actual.Value) < 0.0001) return true;
+                return false;
+            };
+        }
+
+        bool valid = TryParseNumber(field.Value, out double expected);
+        return item =>
+        {
+            TryGetNumeric(item, name, out double? actual);
+            return actual is null ? field.Operator == ComparisonOperator.NotEquals
+                : valid && Compare(actual.Value, field.Operator, expected);
+        };
     }
 
     public static bool Matches(MediaItem item, QueryExpression expression) => expression switch
@@ -118,7 +205,7 @@ public static class QueryEvaluator
             ComparisonOperator.NotEquals => !AnyEquals(candidates, expression.Values),
             ComparisonOperator.In => AnyEquals(candidates, expression.Values),
             ComparisonOperator.Contains => AnyContains(candidates, expression.Value),
-            ComparisonOperator.Matches => AnyRegex(candidates, expression.Value),
+            ComparisonOperator.Matches => AnyRegex(candidates, GetRegex(expression.Value)),
             _ => false
         };
     }
@@ -140,17 +227,20 @@ public static class QueryEvaluator
             return false;
         }
 
-        return expression.Operator switch
+        return Compare(actual.Value, expression.Operator, expected);
+    }
+
+    private static bool Compare(double actual, ComparisonOperator op, double expected) =>
+        op switch
         {
-            ComparisonOperator.Match or ComparisonOperator.Equals => Math.Abs(actual.Value - expected) < 0.0001,
-            ComparisonOperator.NotEquals => Math.Abs(actual.Value - expected) >= 0.0001,
-            ComparisonOperator.GreaterThan => actual.Value > expected,
-            ComparisonOperator.GreaterThanOrEqual => actual.Value >= expected,
-            ComparisonOperator.LessThan => actual.Value < expected,
-            ComparisonOperator.LessThanOrEqual => actual.Value <= expected,
+            ComparisonOperator.Match or ComparisonOperator.Equals => Math.Abs(actual - expected) < 0.0001,
+            ComparisonOperator.NotEquals => Math.Abs(actual - expected) >= 0.0001,
+            ComparisonOperator.GreaterThan => actual > expected,
+            ComparisonOperator.GreaterThanOrEqual => actual >= expected,
+            ComparisonOperator.LessThan => actual < expected,
+            ComparisonOperator.LessThanOrEqual => actual <= expected,
             _ => false
         };
-    }
 
     private static bool TryGetNumeric(MediaItem item, string field, out double? value)
     {
@@ -254,9 +344,20 @@ public static class QueryEvaluator
         return false;
     }
 
-    private static bool AnyRegex(IReadOnlyList<string> candidates, string pattern)
+    private static bool IsMatch(Regex regex, string value)
     {
-        Regex regex = GetRegex(pattern);
+        try
+        {
+            return regex.IsMatch(value);
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            return false;
+        }
+    }
+
+    private static bool AnyRegex(IReadOnlyList<string> candidates, Regex regex)
+    {
         for (int i = 0; i < candidates.Count; i++)
         {
             try

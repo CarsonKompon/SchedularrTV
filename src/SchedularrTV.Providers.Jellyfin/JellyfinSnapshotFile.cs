@@ -22,7 +22,8 @@ public sealed class JellyfinSnapshotFile(string path)
     // Changed when what's kept changes shape, so an older file is simply ignored.
     private const int FormatVersion = 1;
 
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    // Derived properties (notably SortKey) duplicate strings and aren't read back.
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { IgnoreReadOnlyProperties = true };
 
     private readonly SemaphoreSlim _writing = new(1, 1);
 
@@ -49,8 +50,12 @@ public sealed class JellyfinSnapshotFile(string path)
             }
 
             // Attributes are looked up ignoring case, as when they were read from Jellyfin.
-            List<MediaItem> items = [.. stored.Items.Select(Restore)];
-            return (items, stored.TakenAt);
+            for (int i = 0; i < stored.Items.Count; i++)
+            {
+                stored.Items[i] = Restore(stored.Items[i]);
+            }
+
+            return (stored.Items, stored.TakenAt);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidDataException or NotSupportedException)
         {

@@ -189,7 +189,7 @@ public sealed class GeneratedPromoEditorTests : IDisposable
     [Fact]
     public async Task Promo_availability_editor_uses_yearless_dates_and_allows_out_of_season_preview()
     {
-        using ServiceProvider services = Services();
+        using ServiceProvider services = Services(new SeptemberClock());
         var template = GeneratedPromoTemplates.UpNext();
         template.Availability = new()
         {
@@ -398,11 +398,16 @@ public sealed class GeneratedPromoEditorTests : IDisposable
         }
     }
 
-    private ServiceProvider Services()
+    private sealed class SeptemberClock : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => Noon;
+    }
+
+    private ServiceProvider Services(TimeProvider? clock = null)
     {
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddSingleton(TimeProvider.System);
+        services.AddSingleton(clock ?? TimeProvider.System);
         services.AddSingleton<IOptions<SchedulerServiceOptions>>(Options.Create(new SchedulerServiceOptions
         {
             ConfigPath = Path.Combine(_directory, "schedule.yaml"), WatchConfig = false, AutoRebuild = false

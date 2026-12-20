@@ -74,9 +74,22 @@ public sealed record ResourceSample(
     int Transcodes,
     IReadOnlyList<SourceUsage> Sources)
 {
-    public UsageGroup? Group(string key) => Groups.FirstOrDefault(group => group.Key == key);
+    public long ManagedBytes { get; init; }
+    public long? AllocatedBytesPerSecond { get; init; }
 
-    public SourceUsage? Source(string key) => Sources.FirstOrDefault(source => source.Key == key);
+    public UsageGroup? Group(string key)
+    {
+        for (int i = 0; i < Groups.Count; i++)
+            if (Groups[i].Key == key) return Groups[i];
+        return null;
+    }
+
+    public SourceUsage? Source(string key)
+    {
+        for (int i = 0; i < Sources.Count; i++)
+            if (Sources[i].Key == key) return Sources[i];
+        return null;
+    }
 
     public double SetupCpuPercent => Groups.Sum(group => group.CpuPercent);
 
@@ -153,7 +166,7 @@ public sealed class ResourceMonitor(
     private double? _idleCpu;
     private double? _idleMemory;
     private DateTimeOffset? _lastWorkCheck;
-    private DateTimeOffset? _lastSampleAt;
+    private (long At, long Bytes)? _lastAllocation;
     private TimeSpan _currentInterval = Interval;
     private IReadOnlyList<GpuUsage> _lastGpus = [];
     private long _lastReadTicks = DateTimeOffset.UtcNow.UtcTicks;
@@ -350,7 +363,7 @@ public sealed class ResourceMonitor(
             }
 
             int self = Environment.ProcessId;
-            Dictionary<int, ProcessEntry> byPid = table.GroupBy(entry => entry.Pid).ToDictionary(group => group.Key, group => group.First());
+            var byPid = ProcessTable.Index(table);
 
             // ErsatzTV: the process supervised here, or any running ersatztv program when it's started some other way.
             List<int> ersatzRoots = [];
@@ -366,7 +379,7 @@ public sealed class ResourceMonitor(
                     .Select(entry => entry.Pid));
             }
 
-            IReadOnlyList<ProcessEntry> ersatz = ProcessTable.Descendants(table, ersatzRoots, StartedAt);
+            IReadOnlyList<ProcessEntry> ersatz = ProcessTable.Descendants(byPid, ersatzRoots, StartedAt);
             HashSet<int> ersatzPids = [.. ersatz.Select(entry => entry.Pid)];
 
             // Ours: this process, the tray that started it (when it did), and everything started from here that isn't ErsatzTV.
@@ -376,7 +389,7 @@ public sealed class ResourceMonitor(
                 setup.Add(tray);
             }
 
-            IReadOnlyList<ProcessEntry> helpers = [.. ProcessTable.Descendants(table, [self], StartedAt)
+            IReadOnlyList<ProcessEntry> helpers = [.. ProcessTable.Descendants(byPid, [self], StartedAt)
                 .Where(entry => entry.Pid != self && !ersatzPids.Contains(entry.Pid))];
 
             // The work each helper was started for: its own, or the nearest process above it that has one.
@@ -433,15 +446,25 @@ public sealed class ResourceMonitor(
                 Work.ForgetProcessesExcept(table.Select(entry => entry.Pid).ToHashSet(), tableAt);
             }
 
-            IReadOnlyList<SourceUsage> sources = Attribute(setupGroup, ersatzGroup, helperGroup, self, work, OwnerOf, now);
+            IReadOnlyList<SourceUsage> sources = Attribute(setupGroup, ersatzGroup, helperGroup, self, workById, OwnerOf, tableAt);
 
             (long? used, long? total) = SystemUsage.Memory();
             // nvidia-smi is a process start each time; only worth it while someone's looking or work is running.
             IReadOnlyList<GpuUsage> gpus = watched ? await _gpu.ReadAsync(now, cancellationToken).ConfigureAwait(false) : _lastGpus;
             _lastGpus = gpus;
 
+            long at = Stopwatch.GetTimestamp();
+            long allocated = GC.GetTotalAllocatedBytes();
+            long? rate = null;
+            if (_lastAllocation is { } previous && at > previous.At)
+                rate = (long)((allocated - previous.Bytes) / Stopwatch.GetElapsedTime(previous.At, at).TotalSeconds);
+            _lastAllocation = (at, allocated);
             return new ResourceSample(now, cores, _system.CpuPercent(), used, total, [setupGroup, ersatzGroup, helperGroup], gpus,
-                ersatz.Count(entry => entry.Name == "ffmpeg"), sources);
+                ersatz.Count(entry => entry.Name == "ffmpeg"), sources)
+            {
+                ManagedBytes = GC.GetTotalMemory(false),
+                AllocatedBytesPerSecond = rate
+            };
         }
         finally
         {
@@ -455,12 +478,9 @@ public sealed class ResourceMonitor(
     /// <summary>
     /// Puts this sample's CPU and memory down to the work that used it, and adds it to each piece of work's running total.
     /// </summary>
-    private List<SourceUsage> Attribute(UsageGroup setup, UsageGroup ersatz, UsageGroup helpers, int self, WorkSnapshot work,
+    private List<SourceUsage> Attribute(UsageGroup setup, UsageGroup ersatz, UsageGroup helpers, int self, Dictionary<long, WorkInfo> items,
         Func<int, WorkInfo?> ownerOf, DateTimeOffset now)
     {
-        double seconds = _lastSampleAt is { } last && now > last ? Math.Min((now - last).TotalSeconds, IdleInterval.TotalSeconds * 2) : Interval.TotalSeconds;
-        _lastSampleAt = now;
-
         Dictionary<string, SourceTally> sources = [];
         Dictionary<long, (double Cpu, long Memory)> byWork = [];
 
@@ -535,27 +555,24 @@ public sealed class ResourceMonitor(
             }
         }
 
-        Dictionary<long, double> ran = [];
-        foreach (WorkInfo item in work.Items.Where(item => !item.ForProcess))
+        Dictionary<long, double> weights = [];
+        foreach (WorkInfo item in items.Values)
         {
+            if (item.ForProcess) continue;
             TimeSpan before = _ownTime.GetValueOrDefault(item.Id);
             _ownTime[item.Id] = item.OwnTime;
             double delta = (item.OwnTime - before).TotalSeconds;
-            if (delta > 0.01)
+            // A job waiting on its helper is already charged the helper's CPU.
+            if (delta > 0.01 && !withProcesses.Contains(item.Id))
             {
-                ran[item.Id] = delta;
+                weights[item.Id] = delta;
             }
         }
 
-        foreach (long gone in _ownTime.Keys.Where(id => !work.Items.Any(item => item.Id == id)).ToList())
+        foreach (long gone in _ownTime.Keys.Where(id => !items.ContainsKey(id)).ToList())
         {
             _ownTime.Remove(gone);
         }
-
-        // Work with a process of its own running is waiting on it (Auto Chapters on its ffmpeg, say): that process is its
-        // cost, measured exactly, so it takes no share of the app's. Work that draws frames in the app while ffmpeg
-        // encodes them names the drawing as a narrower scope of its own, which does.
-        Dictionary<long, double> weights = ran.Where(pair => !withProcesses.Contains(pair.Key)).ToDictionary(pair => pair.Key, pair => pair.Value);
 
         double totalWeight = weights.Values.Sum();
         double cpuLeft = appCpu;
@@ -570,7 +587,6 @@ public sealed class ResourceMonitor(
         {
             double cpuExtra = Math.Max(0, appCpu - (_idleCpu ?? 0));
             double memoryExtra = Math.Max(0, appMemory - (_idleMemory ?? appMemory));
-            Dictionary<long, WorkInfo> items = work.Items.ToDictionary(item => item.Id);
             foreach ((long id, double weight) in weights)
             {
                 if (items.TryGetValue(id, out WorkInfo? item))
@@ -595,7 +611,7 @@ public sealed class ResourceMonitor(
         app.Memory += Math.Max(0, memoryLeft);
         app.Processes++;
 
-        foreach (WorkInfo item in work.Items.Where(item => item.Ended is null && !item.Hidden))
+        foreach (WorkInfo item in items.Values.Where(item => item.Ended is null && !item.Hidden))
         {
             Tally(item.Source, item.Action, item.Via).Running++;
         }
@@ -603,20 +619,15 @@ public sealed class ResourceMonitor(
         // Each piece of work's own running total, for the recent work list.
         lock (_gate)
         {
-            foreach (WorkInfo item in work.Items.Where(item => !item.Hidden))
+            foreach (WorkInfo item in items.Values.Where(item => !item.Hidden))
             {
                 if (!_tallies.TryGetValue(item.Id, out WorkTally? tally))
                 {
                     _tallies[item.Id] = tally = new WorkTally();
                 }
 
-                tally.Info = item;
-                if (byWork.TryGetValue(item.Id, out (double Cpu, long Memory) used))
-                {
-                    tally.CpuPercentSeconds += used.Cpu * seconds;
-                    tally.PeakCpu = Math.Max(tally.PeakCpu, used.Cpu);
-                    tally.PeakMemory = Math.Max(tally.PeakMemory, used.Memory);
-                }
+                var used = byWork.GetValueOrDefault(item.Id);
+                tally.Record(item, now, used.Cpu, used.Memory);
             }
 
             DateTimeOffset cutoff = DateTimeOffset.UtcNow - HistoryLength;
@@ -706,9 +717,10 @@ public sealed class ResourceMonitor(
     /// What the numbers suggest changing, from the last minute of samples: how much more the computer can take, and
     /// what's taking the most.
     /// </summary>
-    public IReadOnlyList<PerformanceAdvice> Advice()
+    public IReadOnlyList<PerformanceAdvice> Advice() => Advice(History);
+
+    internal IReadOnlyList<PerformanceAdvice> Advice(IReadOnlyList<ResourceSample> history)
     {
-        IReadOnlyList<ResourceSample> history = History;
         if (history.Count == 0)
         {
             return [];
@@ -906,21 +918,34 @@ public sealed class ResourceMonitor(
     }
 
     /// <summary>One piece of work's running total.</summary>
-    private sealed class WorkTally
+    internal sealed class WorkTally
     {
-        public WorkInfo Info { get; set; } = null!;
+        public WorkInfo Info { get; private set; } = null!;
+        private double _cpuPercentSeconds;
+        private DateTimeOffset _measuredUntil;
+        private double _peakCpu;
+        private long _peakMemory;
 
-        public double CpuPercentSeconds { get; set; }
-
-        public double PeakCpu { get; set; }
-
-        public long PeakMemory { get; set; }
+        public void Record(WorkInfo item, DateTimeOffset now, double cpu, long memory)
+        {
+            Info = item;
+            // Charge only the part of the interval when the job existed, including idle samples.
+            DateTimeOffset start = _measuredUntil > item.Started ? _measuredUntil : item.Started;
+            DateTimeOffset end = item.Ended ?? now;
+            if (end > start)
+            {
+                _cpuPercentSeconds += cpu * (end - start).TotalSeconds;
+                _measuredUntil = end;
+            }
+            _peakCpu = Math.Max(_peakCpu, cpu);
+            _peakMemory = Math.Max(_peakMemory, memory);
+        }
 
         public WorkUsage ToUsage()
         {
-            double seconds = Math.Max(1, ((Info.Ended ?? DateTimeOffset.UtcNow) - Info.Started).TotalSeconds);
+            double seconds = (_measuredUntil - Info.Started).TotalSeconds;
             return new WorkUsage(Info.Id, Info.Source, Info.Action, Info.Subject, Info.Via, Info.Started, Info.Ended,
-                Math.Min(100, CpuPercentSeconds / seconds), PeakCpu, PeakMemory);
+                seconds > 0 ? _cpuPercentSeconds / seconds : 0, _peakCpu, _peakMemory);
         }
     }
 }
