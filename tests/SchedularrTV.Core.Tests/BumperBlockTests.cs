@@ -263,6 +263,25 @@ public class BumperBlockTests
     }
 
     [Fact]
+    public async Task Long_intro_cannot_spend_time_reserved_for_stacked_episodes()
+    {
+        var shortIntro = Clip("short", 30);
+        var longIntro = Clip("long", 150);
+        var channel = Channel(new ContentInclude
+        {
+            Show = "Shorty",
+            Bumpers = [new() { Name = "Theme", Selection = BumperSelection.LongestThatFits,
+                Clips = [new() { Path = shortIntro.Path! }, new() { Path = longIntro.Path! }] }]
+        });
+        channel.StackToFill = true;
+        var engine = new SchedulingEngine(new FakeMediaLibrary([
+            shortIntro, longIntro, Episode(1, 1, 14), Episode(1, 2, 14)]), new InMemoryPlaybackStateStore());
+        var schedule = await engine.BuildAsync(new SchedulerConfig(), channel, Day, Day.AddMinutes(30));
+        Assert.Equal(["short", "s1e1", "s1e2"], schedule.Entries.Where(e => e.Kind == ScheduleEntryKind.Program).Select(e => e.Item!.Id));
+        Assert.Equal(schedule.End, schedule.Entries[^1].End);
+    }
+
+    [Fact]
     public async Task A_show_level_block_applies_without_the_collection_naming_it()
     {
         MediaItem theme = Clip("theme", 20);

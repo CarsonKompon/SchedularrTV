@@ -211,7 +211,7 @@ public sealed class SchedulingEngine(
                     slotEnd = boundary;
                     if ((activeBlock?.Block.StackToFill ?? channel.StackToFill) == true)
                     {
-                        StackToFill(pick, stack, cursor, slotEnd, media, activeBlock?.Block.MidRoll ?? channel.MidRoll);
+                        media = StackToFill(session, pick, stack, cursor, slotEnd, media, activeBlock?.Block.MidRoll ?? channel.MidRoll);
                     }
                 }
                 else if (padToNearest is { Ticks: > 0 } interval)
@@ -220,7 +220,7 @@ public sealed class SchedulingEngine(
 
                     if ((activeBlock?.Block.StackToFill ?? channel.StackToFill) == true && padded <= boundary)
                     {
-                        media = StackToFill(pick, stack, cursor, padded, media, activeBlock?.Block.MidRoll ?? channel.MidRoll);
+                        media = StackToFill(session, pick, stack, cursor, padded, media, activeBlock?.Block.MidRoll ?? channel.MidRoll);
                     }
 
                     DateTimeOffset naturalEnd = cursor + media;
@@ -307,6 +307,11 @@ public sealed class SchedulingEngine(
 
         progress?.Invoke(new ScheduleBuildProgress("Saving playback state", 99));
         diagnostics.AddRange(session.PackageDiagnostics);
+        foreach (var warning in session.ShortEpisodeWarnings.Values)
+        {
+            diagnostics.Add(warning);
+            _logger.LogWarning("Channel {ChannelId}: {Message}", channel.Id, warning.Message);
+        }
         await session.FlushAsync(cancellationToken).ConfigureAwait(false);
         progress?.Invoke(new ScheduleBuildProgress("Complete", 100));
 
@@ -494,7 +499,7 @@ public sealed class SchedulingEngine(
     /// same title is stacked: two eleven-minute episodes back to back read as one half-hour of that
     /// show, whereas a different show appearing mid-slot would look like the grid had slipped.
     /// </remarks>
-    private static TimeSpan StackToFill(ProgramPick pick, List<MediaItem> stack, DateTimeOffset start, DateTimeOffset slotEnd,
+    private static TimeSpan StackToFill(ScheduleBuildSession session, ProgramPick pick, List<MediaItem> stack, DateTimeOffset start, DateTimeOffset slotEnd,
         TimeSpan media, MidRollConfig? midRoll)
     {
         string title = TitleRotation.TitleOf(pick.Item);
@@ -513,6 +518,7 @@ public sealed class SchedulingEngine(
                         && candidate.Duration <= room
                         && !used.Contains(candidate.Id)
                         && string.Equals(TitleRotation.TitleOf(candidate), title, StringComparison.OrdinalIgnoreCase)
+                        && session.CanAddEpisode(pick.Item, candidate)
                         && candidate.Duration + StackBreakReserve([.. stack, candidate], midRoll) <= room,
                     out MediaItem extra))
             {
@@ -556,11 +562,12 @@ public sealed class SchedulingEngine(
         DateTimeOffset cursor = start;
         string seed = $"{config.Settings.Seed}|{channel.Id}|{start:O}";
 
-        // Outros are reserved before the intros play so a long opening cannot eat the end card.
+        // Both sets of clips can spend only the time left after every whole episode.
+        TimeSpan clipBudget = slotEnd - start - TimeSpan.FromTicks(stack.Sum(i => i.Duration.Ticks));
         List<MediaItem> outros = ChooseClips(
             bumpers.Where(b => b.Block.Position == BumperPosition.Outro),
             stack[^1],
-            slotEnd - (start + TimeSpan.FromTicks(stack.Sum(i => i.Duration.Ticks))),
+            clipBudget,
             seed);
 
         TimeSpan reserved = TimeSpan.FromTicks(outros.Sum(o => o.Duration.Ticks));
@@ -568,7 +575,7 @@ public sealed class SchedulingEngine(
         foreach (MediaItem clip in ChooseClips(
                      bumpers.Where(b => b.Block.Position == BumperPosition.Intro),
                      stack[0],
-                     slotEnd - cursor - reserved,
+                     clipBudget - reserved,
                      seed))
         {
             entries.Add(new ScheduleEntry

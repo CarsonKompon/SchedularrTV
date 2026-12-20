@@ -229,7 +229,8 @@ internal sealed record FollowedSlot(ArchiveSlot Slot, ContentSelector? Selector,
                 for (int index = 0; index < missing; index++)
                 {
                     if (!archiveSequence.TryTake(item => item.Duration > TimeSpan.Zero && item.Duration <= remaining
-                        && matched.All(previous => previous.Id != item.Id), out MediaItem alternate))
+                        && matched.All(previous => previous.Id != item.Id)
+                        && (matched.Count == 0 || session.CanAddEpisode(matched[0], item)), out MediaItem alternate))
                     {
                         break;
                     }

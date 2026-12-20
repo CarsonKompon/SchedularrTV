@@ -915,6 +915,39 @@ public sealed class ArchiveFollowTests : IDisposable
     }
 
     [Theory]
+    [InlineData("Pilot", true)]
+    [InlineData("Pilot / Missing", false)]
+    public async Task Archive_slot_does_not_fill_after_a_full_episode_with_seconds_long_outliers(string listing, bool stack)
+    {
+        WriteSchedule($$"""{"schedule":[{"time":"00:00","end_time":"00:30","show":"Cartoon","episode":"{{listing}}"}]}""");
+        var channel = new ChannelConfig
+        {
+            Id = "test", Name = "Test", Follow = Follow(), StackToFill = stack,
+            MidRoll = new() { Mode = MidRollMode.Auto }
+        };
+        var start = new DateTimeOffset(2026, 9, 15, 0, 0, 0, TimeSpan.Zero);
+        var pilot = new MediaItem
+        {
+            Id = "pilot", SeriesName = "Cartoon", Title = "Pilot", Kind = MediaKind.Episode,
+            Duration = TimeSpan.FromSeconds(23 * 60 + 34)
+        };
+        var library = new FakeMediaLibrary([pilot, Episode("full", "Cartoon", "Another story", 24),
+            .. Enumerable.Range(1, 5).Select(i => new MediaItem
+            {
+                Id = $"tiny-{i}", SeriesName = "Cartoon", Title = $"Short {i}", Kind = MediaKind.Episode,
+                Duration = TimeSpan.FromSeconds(i == 4 ? 23 : 22)
+            })]);
+        var schedule = await new SchedulingEngine(library, new InMemoryPlaybackStateStore())
+            .BuildAsync(new SchedulerConfig(), channel, start, start.AddMinutes(30));
+        var programmes = schedule.Entries.Where(e => e.Kind == ScheduleEntryKind.Program).ToArray();
+        Assert.Equal(2, programmes.Length);
+        Assert.All(programmes, e => Assert.Equal("pilot", e.Item?.Id));
+        Assert.Equal(pilot.Duration.Ticks, programmes.Sum(e => e.Duration.Ticks));
+        Assert.Single(schedule.Diagnostics, d => d.Level == DiagnosticLevel.Warning && d.Message.Contains("tiny-"));
+        AssertContiguous(schedule);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task Mixed_archive_slots_preserve_matched_and_random_episode_origins(bool stackToFill)

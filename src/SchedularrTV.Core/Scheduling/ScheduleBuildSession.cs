@@ -77,6 +77,26 @@ internal sealed class ScheduleBuildSession(
     private readonly Dictionary<(string, bool), IReadOnlyList<MediaItem>> _packages = [];
     public List<ScheduleDiagnostic> PackageDiagnostics { get; } = [];
 
+    public Dictionary<string, ScheduleDiagnostic> ShortEpisodeWarnings { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    // Apply only to automatic additions. A short-form series can stack normally, and an
+    // explicitly requested short segment in an archive listing still plays as authored.
+    public bool CanAddEpisode(MediaItem first, MediaItem candidate)
+    {
+        if (candidate.Kind != MediaKind.Episode || candidate.Duration >= TimeSpan.FromMinutes(1)
+            || candidate.Duration.Ticks * 10 >= first.Duration.Ticks)
+            return true;
+
+        string title = TitleRotation.TitleOf(first);
+        if (!ShortEpisodeWarnings.ContainsKey(title))
+        {
+            ShortEpisodeWarnings[title] = new(DiagnosticLevel.Warning, null,
+                $"Skipped unusually short automatic additions for '{title}': the library reports " +
+                $"'{candidate.Title}' ({candidate.Id}) as {candidate.Duration:g} versus {first.Duration:g} for '{first.Title}'. Check episode runtimes.");
+        }
+        return false;
+    }
+
     public ChannelConfig Channel => channel;
 
     public SchedulerConfig Config => config;

@@ -138,6 +138,31 @@ public class StackToFillTests
     }
 
     [Fact]
+    public async Task Automatic_stacking_skips_runtime_outliers_but_accepts_whole_short_form_episodes()
+    {
+        var channel = new ChannelConfig
+        {
+            Id = "shorts", Name = "Shorts", PadToNearest = TimeSpan.FromMinutes(30), StackToFill = true,
+            BaseRotation = new() { Query = "kind == 'Episode'", Order = PlaybackOrder.SeasonEpisode }
+        };
+        async Task<ScheduleEntry[]> ProgrammesInSlot(params int[] seconds)
+        {
+            var items = seconds.Select((length, index) => TestMedia.Episode("Shorty", 1, index + 1, TimeSpan.FromSeconds(length)));
+            var schedule = await new SchedulingEngine(new FakeMediaLibrary(items), new InMemoryPlaybackStateStore())
+                .BuildAsync(new SchedulerConfig(), channel, Day, Day.AddMinutes(30));
+            return schedule.Entries.Where(e => e.Kind == ScheduleEntryKind.Program).ToArray();
+        }
+
+        var mixed = await ProgrammesInSlot(1414, 22, 387, 386);
+        Assert.Equal([1, 4], mixed.Select(e => e.Item!.EpisodeNumber!.Value));
+        Assert.All(mixed, e => Assert.Equal(e.Item!.Duration, e.Duration));
+        Assert.Equal(Day.AddMinutes(30), mixed[^1].End);
+        var shorts = await ProgrammesInSlot(22, 23, 22);
+        Assert.Equal(3, shorts.Length);
+        Assert.All(shorts, e => Assert.Equal(e.Item!.Duration, e.Duration));
+    }
+
+    [Fact]
     public async Task Stacking_never_runs_past_the_slot()
     {
         ChannelSchedule schedule = await BuildAsync(stack: true, minutes: 7);
