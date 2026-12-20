@@ -7,19 +7,27 @@
 @implements IAsyncDisposable
 
 <div class="visual-editor" @ref="_element" data-canvas-width="@(Canvas?.Width ?? 1280)" data-canvas-ratio="@Canvas?.AspectRatio">
-    <div class="cs-canvas-picker">
+    <div class="cs-toolbar cs-canvas-picker">
+        @DesignMode
+        @if (Look.Canvases.Count > 0)
+        {
         <nav class="cs-ratios" aria-label="Canvas aspect ratios">
         @foreach (var design in Look.Canvases)
         {
             <button type="button" class="btn btn-sm @(ReferenceEquals(design, Canvas) ? "btn-primary" : "")" aria-pressed="@(ReferenceEquals(design, Canvas))" title="@($"Edit {design.AspectRatio} canvas")" @onclick="() => Select(design)"><Icon Name="tv" />@design.AspectRatio</button>
         }
         </nav>
-        <div class="spacer"></div>
-        <select aria-label="New canvas aspect ratio" @bind="_ratio"><option value="">Add aspect ratio…</option>
+        }
+        @if (Look.Canvases.Count < SqueezeCanvas.Ratios.Count)
+        {
+        <div class="cs-actions cs-add-ratio">
+            <select aria-label="New canvas aspect ratio" @bind="_ratio"><option value="">Add aspect ratio…</option>
                 @foreach (string ratio in SqueezeCanvas.Ratios.Where(ratio => Look.Canvases.All(canvas => canvas.AspectRatio != ratio)))
                 { <option value="@ratio">@ratio</option> }
         </select>
         <EditorIconButton Icon="plus" Label="Create canvas for selected aspect ratio" Disabled="@string.IsNullOrEmpty(_ratio)" OnClick="AddCanvas" />
+        </div>
+        }
     </div>
     @if (Canvas is null)
     {
@@ -337,6 +345,7 @@
 
 @code {
     [Parameter, EditorRequired] public SqueezeLook Look { get; set; } = default!;
+    [Parameter] public RenderFragment? DesignMode { get; set; }
     [Parameter] public List<GeneratedSharedImage> Library { get; set; } = [];
     [Parameter] public AutomaticImages? Automatic { get; set; }
     private string _previewCurrent = "Current programme";

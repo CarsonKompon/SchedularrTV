@@ -13,17 +13,13 @@
 {
     <div class="cs-studio">
     <div class="card studio-scope">
-        <div class="card-head"><Icon Name="film" /><h2>Credit Squeeze</h2></div>
-        <details class="studio-section">
-        <summary><Icon Name="book" /> How credit squeezes work</summary>
-        <p class="hint">
-            As the end credits roll, they shrink into a box and the rest of the picture says what's on next, with its picture and time.
-            Automatic OCR detection finds an interval in the original ending. With detection off, credits chapters or media-server markers can be used instead.
-            A show's own outro (an end card played after its episode) can be squeezed too and takes priority when selected.
-        </p>
-        </details>
-        <div class="grid grid-2">
-            <label class="field">
+        <div class="cs-toolbar cs-top">
+            <div class="cs-title">
+                <Icon Name="film" Size="17" /><h2>Credit Squeeze</h2>
+                <button type="button" class="btn btn-sm btn-ghost" aria-expanded="@(_helpOpen ? "true" : "false")"
+                        title="How credit squeezes work" @onclick="() => _helpOpen = !_helpOpen"><Icon Name="book" Size="14" />Help</button>
+            </div>
+            <label class="cs-choice">
                 <span>Settings for</span>
                 <select value="@_blockIndex" @onchange="SelectScope">
                     <option value="-1">The whole channel</option>
@@ -36,7 +32,7 @@
             </label>
             @if (Block is not null)
             {
-                <label class="field">
+                <label class="cs-choice">
                     <span>This block</span>
                     <select value="@Mode" @onchange="SetMode">
                         <option value="@InheritMode">@ModeName(InheritMode)</option>
@@ -45,7 +41,21 @@
                     </select>
                 </label>
             }
+            else if (_section is { } channelSettings)
+            {
+                <label class="check cs-enable">
+                    <input type="checkbox" checked="@channelSettings.Enabled" @onchange="e => Set(() => channelSettings.Enabled = e.Value is true)" />
+                    <span>Enable credit squeezes</span>
+                </label>
+            }
         </div>
+        @if (_helpOpen)
+        {
+            <p class="hint cs-note">
+                While credits roll, the video shrinks to make room for what's next. Automatic detection reads the credits on screen.
+                With detection off, the scheduler can use chapter or media-server markers. A show's own outro takes priority when selected.
+            </p>
+        }
 
         @if (Mode == InheritMode)
         {
@@ -57,81 +67,80 @@
         }
         else if (_section is { } section)
         {
-            @if (Block is null)
-            {
-                <label class="check"><input type="checkbox" checked="@section.Enabled" @onchange="e => Set(() => section.Enabled = e.Value is true)" />
-                    <span>Squeeze credits on this channel</span></label>
-            }
-
             @if (Block is null && !section.Enabled)
             {
-                <p class="hint">Off. Turn it on to set it up; a block can also be turned on by itself, below <em>Settings for</em>.</p>
+                <p class="hint">Enable credit squeezes for this channel or choose a block above to set it up separately.</p>
             }
             else
             {
             SqueezeLook look = Look(section);
-            <div class="card-head cs-template-heading"><h2>Templates</h2><div class="spacer"></div>
-                <EditorIconButton Icon="copy" Label="Create template from this look" OnClick="() => AddTemplate(section)" />
-            </div>
-            <nav class="cs-templates" aria-label="Credit squeeze templates">
-                @if (section.IncludeMain)
+            bool hasTemplates = section.IncludeMain || section.Templates.Count > 0;
+            <div class="cs-toolbar cs-template-bar">
+                @if (hasTemplates)
                 {
-                <button type="button" class="cs-template @(_template < 0 ? "active" : "")" aria-pressed="@(_template < 0)" @onclick="() => SelectTemplate(-1)">
-                    @section.MainName<span class="cs-weight">@(section.UseCanvas ? "Canvas" : "Preset") · @WeightText(section, section)</span></button>
+                    <label class="cs-choice">
+                        <span>Template</span>
+                        <select @bind:get="_template" @bind:set="SelectTemplate">
+                            @if (section.IncludeMain)
+                            {
+                                <option value="-1">@section.MainName · @(section.UseCanvas ? "Canvas" : "Preset") · @WeightText(section, section)</option>
+                            }
+                            @for (int index = 0; index < section.Templates.Count; index++)
+                            {
+                                SqueezeTemplate template = section.Templates[index];
+                                <option value="@index">@template.Name · @(template.UseCanvas ? "Canvas" : "Preset") · @WeightText(section, template)</option>
+                            }
+                        </select>
+                    </label>
+                    <div class="cs-actions">
+                        <button type="button" class="btn btn-sm @(_settingsOpen ? "btn-primary" : "")" aria-expanded="@(_settingsOpen ? "true" : "false")"
+                                @onclick="() => _settingsOpen = !_settingsOpen"><Icon Name="sliders" Size="14" />Template settings</button>
+                        <button type="button" class="btn btn-sm" @onclick="() => AddTemplate(section)"><Icon Name="copy" Size="14" />Duplicate</button>
+                    </div>
                 }
-                @for (int index = 0; index < section.Templates.Count; index++)
-                {
-                    int at = index;
-                    SqueezeTemplate template = section.Templates[at];
-                    <button type="button" class="cs-template @(_template == at ? "active" : "") @(template.Enabled ? "" : "off")" aria-pressed="@(_template == at)" @onclick="() => SelectTemplate(at)">
-                        @template.Name<span class="cs-weight">@(template.UseCanvas ? "Canvas" : "Preset") · @WeightText(section, template)</span></button>
-                }
-            </nav>
-            <TemplatePackageButtons Kind="@SqueezePackages.Kind" What="look" ExportText="@($"Export “{LookName(section)}”")"
-                                    CanExport="@(section.IncludeMain || section.Templates.Count > 0)"
+                <TemplatePackageButtons Kind="@SqueezePackages.Kind" What="template" ExportText="Export"
+                                    CanExport="hasTemplates"
                                     ExportTitle="Export the selected template, including all canvases, layers, animation, fonts, images and videos"
                                     OnExport="@(writer => SqueezePackages.ExportAsync(look, LookName(section), writer, ImageLibrary, Automatic))"
                                     OnImport="@(reader => ImportLook(section, reader))" />
-            @if (!section.IncludeMain && section.Templates.Count == 0)
+            </div>
+            @if (!hasTemplates)
             {
                 <div class="empty"><p>No templates. Create or import one to enable credit squeezes.</p>
                     <button type="button" class="btn btn-primary" @onclick="() => AddTemplate(section)"><Icon Name="plus" />Create template</button></div>
             }
             else
             {
-            <div class="cs-template-edit row row-wrap">
-                <label class="inline-field"><span>Template name</span><input type="text" value="@LookName(section)" @onchange="e => RenameTemplate(section, e)" /></label>
-                <div class="spacer"></div>
-                <button type="button" class="btn btn-sm btn-danger" @onclick="() => DeleteTemplate(section)"><Icon Name="trash" />Delete template</button>
-            </div>
-            <details class="studio-section">
-            <summary><Icon Name="sliders" /> Template settings · @LookName(section)</summary>
-            <div class="grid grid-3" style="align-items:end;">
-                <label class="field"><span>How often it's picked (weight)</span>
+            @if (_settingsOpen)
+            {
+            <div class="cs-note">
+            <div class="cs-toolbar cs-template-edit">
+                <label class="field"><span>Template name</span><input type="text" value="@LookName(section)" @onchange="e => RenameTemplate(section, e)" /></label>
+                <label class="field"><span>Selection weight</span>
                     <input type="number" min="0" max="100" step="0.5" value="@look.Weight.ToString(CultureInfo.InvariantCulture)"
                            @onchange="e => Set(() => look.Weight = Math.Clamp(Number(e, 1), 0, 100))" /></label>
                 @if (look is SqueezeTemplate current)
                 {
-                    <div class="row row-wrap" style="gap:10px;align-items:center;margin-bottom:10px;">
-                        <label class="check" style="margin:0;"><input type="checkbox" checked="@current.Enabled" @onchange="e => Set(() => current.Enabled = e.Value is true)" />
-                            <span>In use</span></label>
-                    </div>
+                    <label class="check"><input type="checkbox" checked="@current.Enabled" @onchange="e => Set(() => current.Enabled = e.Value is true)" />
+                        <span>In use</span></label>
                 }
+                <button type="button" class="btn btn-sm btn-danger" @onclick="() => DeleteTemplate(section)"><Icon Name="trash" />Delete template</button>
             </div>
-            <p class="hint" style="margin-top:-4px;">Each squeeze picks one of these looks at random, by weight (the same airing always gets the same one). Layout and Look below are
-                the selected one's; a weight of 0 keeps it out. How often, and shows' own layouts, are the channel's whichever is picked.</p>
-            </details>
-            <div class="cs-design-mode" role="group" aria-label="Design mode">
-                <button type="button" class="btn btn-sm @(!look.UseCanvas ? "btn-primary" : "")" aria-pressed="@(!look.UseCanvas)" @onclick="() => Set(() => look.UseCanvas = false)"><Icon Name="grid" />Preset layout</button>
-                <button type="button" class="btn btn-sm @(look.UseCanvas ? "btn-primary" : "")" aria-pressed="@look.UseCanvas" @onclick="() => Set(() => look.UseCanvas = true)"><Icon Name="pencil" />Canvas editor</button>
+            <p class="hint">Higher weights make a template more likely to play. Set the weight to 0 to exclude it. The percentage in the template list shows its share.</p>
             </div>
+            }
+            RenderFragment designMode = @<div class="segmented cs-design-mode" role="group" aria-label="Design mode">
+                <button type="button" class="@(!look.UseCanvas ? "on" : "")" aria-pressed="@(!look.UseCanvas ? "true" : "false")" @onclick="() => Set(() => look.UseCanvas = false)"><Icon Name="grid" Size="14" />Preset layout</button>
+                <button type="button" class="@(look.UseCanvas ? "on" : "")" aria-pressed="@(look.UseCanvas ? "true" : "false")" @onclick="() => Set(() => look.UseCanvas = true)"><Icon Name="pencil" Size="14" />Canvas editor</button>
+            </div>;
             @if (look.UseCanvas)
             {
-                <SqueezeCanvasEditor @key="look" Look="look" Channel="Channel" Library="ImageLibrary" Automatic="Automatic"
+                <SqueezeCanvasEditor @key="look" Look="look" Channel="Channel" Library="ImageLibrary" Automatic="Automatic" DesignMode="designMode"
                                      Changed="CommitCanvas" SelectedRatio="ratio => _canvasPreviewRatio = ratio" />
             }
             else
             {
+                <div class="cs-toolbar cs-canvas-picker">@designMode</div>
             <h3 class="cs-heading">Layout <span class="cs-of">(@LookName(section))</span></h3>
             <div class="cs-layout">
                 <div>
@@ -623,27 +632,51 @@
         .cs-for { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 12px; align-items: end; }
         .cs-owned { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: -2px 0 10px; }
         .cs-of { text-transform: none; letter-spacing: 0; font-weight: 400; }
-        .cs-templates { display: flex; overflow-x: auto; gap: 6px; align-items: center; margin-bottom: 10px; padding: 2px 0 6px; scrollbar-width: thin; }
-        .cs-template { display: inline-flex; flex: 0 0 auto; gap: 8px; align-items: center; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--line);
-            background: transparent; color: inherit; cursor: pointer; font: inherit; }
-        .cs-template.active { border-color: var(--accent, #7aa2ff); background: color-mix(in srgb, var(--accent, #7aa2ff) 18%, transparent); }
-        .cs-template.off { opacity: .55; }
-        .cs-weight { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
-        .cs-studio .cs-template-heading { margin: 12px 0 6px; }
-        .cs-design-mode, .cs-canvas-picker, .cs-ratios, .cs-render-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-        .cs-design-mode { margin: 12px 0; }
-        .cs-template-edit { gap: 8px; align-items: center; margin: 10px 0; }
-        .cs-template-edit .spacer { flex: 1; }
-        .cs-template-edit input { min-width: 120px; max-width: 100%; }
-        .cs-canvas-picker { padding: 8px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; }
-        .cs-canvas-picker select { width: auto; min-width: 140px; font-size: 12px; padding: 6px 8px; }
-        .cs-canvas-picker .spacer { flex: 1; }
+        .cs-toolbar, .cs-actions, .cs-title, .cs-ratios, .cs-render-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+        .cs-toolbar { gap: 10px 16px; padding: 12px 0; }
+        .cs-top { padding-top: 2px; }
+        .cs-title { margin-right: auto; }
+        .cs-title h2 { margin: 0; }
+        .cs-title > .icon { color: #ff9081; }
+        .cs-toolbar .check, .cs-studio .cs-toolbar .field { margin: 0; }
+        .cs-choice { display: flex; align-items: center; gap: 10px; min-width: 0; font-size: 13px; font-weight: 600; }
+        .cs-choice span { flex: none; }
+        .cs-toolbar select { width: 240px; min-width: 0; max-width: 100%; min-height: 34px; padding-block: 6px; font-size: 13px; font-weight: 400; text-overflow: ellipsis; }
+        .cs-enable { font-size: 13px; }
+        .cs-template-bar, .cs-canvas-picker { border-top: 1px solid var(--line); }
+        .cs-template-bar .template-package, .cs-template-edit .btn-danger, .cs-add-ratio { margin-left: auto; }
+        .cs-template-bar > .hint, .cs-template-bar > .banner { flex-basis: 100%; }
+        .cs-note { margin: 0 0 12px; padding: 12px; background: var(--panel-2); border-left: 2px solid var(--accent); }
+        .cs-note .hint { margin: 8px 0 0; }
+        .cs-template-edit { padding: 0; align-items: end; }
+        .cs-template-edit .field { min-width: 0; flex: 0 1 150px; }
+        .cs-template-edit .field:first-child { flex: 1 1 220px; max-width: 360px; }
+        .cs-template-edit .check, .cs-template-edit .btn-danger { min-height: 38px; }
+        .cs-canvas-picker { padding-bottom: 4px; }
+        .cs-design-mode button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+        .cs-ratios { gap: 4px; }
+        .cs-add-ratio select { width: 168px; }
+        .cs-studio .studio-scope { container-type: inline-size; }
+        @@container (max-width: 780px) {
+            .cs-toolbar { gap: 8px; }
+            .cs-title { flex-basis: 100%; }
+            .cs-title .btn { margin-left: auto; }
+            .cs-choice { flex: 1 1 270px; }
+            .cs-choice select { flex: 1; }
+            .cs-template-bar .cs-choice { flex-basis: 100%; }
+        }
+        @@container (max-width: 440px) {
+            .cs-toolbar .btn, .cs-toolbar select, .cs-design-mode button { min-height: 40px; }
+            .cs-choice, .cs-design-mode, .cs-actions, .cs-toolbar .template-package { width: 100%; }
+            .cs-actions .btn:not(.btn-icon), .cs-design-mode button, .cs-add-ratio select, .cs-toolbar .template-package .btn { flex: 1; white-space: nowrap; }
+            .cs-design-mode button { padding-inline: 5px; font-size: 12px; }
+            .cs-template-edit .field:first-child { flex-basis: 100%; max-width: none; }
+        }
         .cs-render-bar { margin: 12px 0; }
         .cs-preview-source { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; }
         @@media (max-width: 600px) {
             .cs-for { grid-template-columns: minmax(0, 1fr); }
             .cs-outro { grid-template-columns: minmax(70px, 1fr) minmax(70px, 1fr) 40px 44px; gap: 5px; }
-            .cs-canvas-picker .cs-ratios { width: 100%; }
         }
     </style>
 }
@@ -1298,6 +1331,7 @@
 
     // The template being edited: -1 for the section's own look.
     private int _template = -1;
+    private bool _helpOpen, _settingsOpen;
 
     /// <summary>The look being edited: the selected template, else the section's own.</summary>
     private SqueezeLook Look(CreditSqueezeSection section) =>
@@ -1317,7 +1351,7 @@
         Commit();
     }
 
-    /// <summary>A look's share of the squeezes, as shown on its button.</summary>
+    /// <summary>A look's share of the squeezes in the template selector.</summary>
     private static string WeightText(CreditSqueezeSection section, SqueezeLook look)
     {
         if (look is SqueezeTemplate { Enabled: false })
@@ -1355,6 +1389,7 @@
 
         section.Templates.Add(SqueezeTemplate.Of(!section.IncludeMain && section.Templates.Count == 0 ? new SqueezeLook() : Look(section), name));
         SelectTemplate(section.Templates.Count - 1);
+        _settingsOpen = true;
         Commit();
     }
 
