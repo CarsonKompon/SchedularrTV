@@ -1,4 +1,5 @@
 using System.Globalization;
+using SchedularrTV.Core.Configuration;
 using SchedularrTV.Core.Media;
 using SchedularrTV.Core.Ordering;
 using SchedularrTV.Core.Scheduling;
@@ -115,6 +116,8 @@ public sealed record SqueezeJob(
 /// </summary>
 public sealed record SqueezePlan(int Index, TimeSpan From, bool WholeEntry, SqueezeJob Job, bool PromoPending = false);
 
+public sealed record SqueezeImages(IEnumerable<GeneratedSharedImage> Library, IAutomaticImageLookup? Automatic = null);
+
 /// <summary>
 /// Finds the credits to squeeze in a channel's schedule: the end credits of an episode where they're marked, and the
 /// outros shows play after their episodes, each by its own odds, as long as a programme follows to promote. Seeded by
@@ -137,7 +140,7 @@ public static class SqueezePlanner
         Func<MediaItem, TimeSpan?> creditsOf,
         CreditSqueezeSection? everywhere = null,
         TimeSpan assumedCredits = default,
-        Func<ScheduleEntry, CreditSqueezeSection, CreditsInterval?>? detectedCredits = null)
+        Func<ScheduleEntry, CreditSqueezeSection, CreditsInterval?>? detectedCredits = null, SqueezeImages? images = null)
     {
         List<SqueezePlan> plans = [];
         for (int index = 0; index < entries.Count; index++)
@@ -191,7 +194,7 @@ public static class SqueezePlanner
                 continue;
             }
 
-            var plan = Build(entries, index, next, from, length, whole, section, everywhere, channelId, channelName, zone);
+            var plan = Build(entries, index, next, from, length, whole, section, everywhere, channelId, channelName, zone, images);
             if (!whole && section.AutoDetectCredits && detectedCredits is not null)
                 plan = plan with { Job = plan.Job with { DetectedCredits = true, MaxExtra = TimeSpan.Zero } };
             plans.Add(plan);
@@ -205,7 +208,7 @@ public static class SqueezePlanner
     /// programme <paramref name="next"/>: the layout for its show, what's later, and a promo if one's wanted.
     /// </summary>
     public static SqueezePlan Build(IReadOnlyList<ScheduleEntry> entries, int index, int next, TimeSpan from, TimeSpan length, bool whole,
-        CreditSqueezeSection section, CreditSqueezeSection? everywhere, string channelId, string channelName, TimeZoneInfo zone)
+        CreditSqueezeSection section, CreditSqueezeSection? everywhere, string channelId, string channelName, TimeZoneInfo zone, SqueezeImages? images = null)
     {
         MediaItem item = entries[index].Item!;
 
@@ -294,6 +297,26 @@ public static class SqueezePlanner
             }
         }
 
+        // Resolve on the job's private copies before hashing, independently of the promo selected for the panel.
+        if (job.Canvases is { } canvases && canvases.Any(canvas => canvas.UsesVariableImages))
+        {
+            int current = index;
+            while (current >= 0 && !IsUpcomingProgramme(entries[current])) current--;
+            List<CanvasImages.Subject> upcoming = [];
+            for (int i = next; i < entries.Count && upcoming.Count < GeneratedImageSelectors.MaxAhead; i++)
+            {
+                var entry = entries[i];
+                if (!IsUpcomingProgramme(entry) || entry.ContinuesSlot || entry.SegmentNumber > 1) continue;
+                string title = ShowOf(entry.Item!);
+                if (upcoming.Count == 0 || !string.Equals(upcoming[^1].Title, title, StringComparison.OrdinalIgnoreCase))
+                    upcoming.Add(new(title, entry.BlockName));
+            }
+            var resolver = new CanvasImages(look.VariableImages, new(ending, current >= 0 ? entries[current].BlockName : null),
+                upcoming, images?.Library, images?.Automatic);
+            foreach (var layer in canvases.SelectMany(canvas => canvas.Layers))
+                if (layer.Kind == GeneratedLayerKind.Image && !string.IsNullOrWhiteSpace(layer.VariableImage))
+                    layer.Path = resolver.PathFor(layer.VariableImage, layer.VariableImageShow);
+        }
         return new SqueezePlan(index, from, whole, job, pending);
     }
 
@@ -827,7 +850,7 @@ public static class SqueezePlanner
     /// </summary>
     public static (SqueezePlan Plan, PreviewSource Source)? PreviewFor(IReadOnlyList<ScheduleEntry> entries, string show, CreditSqueezeSection section,
         CreditSqueezeSection? everywhere, string channelId, string channelName, TimeZoneInfo zone, Func<MediaItem, TimeSpan?> creditsOf, TimeSpan length,
-        TimeSpan assumedCredits = default)
+        TimeSpan assumedCredits = default, SqueezeImages? images = null)
     {
         (int Index, int Next, TimeSpan From)? assumed = null;
         if (section.Looks().Count == 0) return null;
@@ -844,14 +867,14 @@ public static class SqueezePlanner
             if (index + 1 < entries.Count && entries[index + 1] is { IsSlotOutro: true, Item.Path.Length: > 0 } outro && outro.Duration >= Shortest)
             {
                 TimeSpan outroLength = outro.Duration < length ? outro.Duration : length;
-                return (Build(entries, index + 1, next, outro.InPoint, outroLength, true, section, everywhere, channelId, channelName, zone), PreviewSource.Outro);
+                return (Build(entries, index + 1, next, outro.InPoint, outroLength, true, section, everywhere, channelId, channelName, zone, images), PreviewSource.Outro);
             }
 
             TimeSpan end = entry.InPoint + entry.Duration;
             if (creditsOf(item) is { } credits && credits >= entry.InPoint + LeastBefore && end - credits >= Shortest)
             {
                 TimeSpan creditsLength = end - credits < length ? end - credits : length;
-                return (Build(entries, index, next, credits, creditsLength, false, section, everywhere, channelId, channelName, zone), PreviewSource.Credits);
+                return (Build(entries, index, next, credits, creditsLength, false, section, everywhere, channelId, channelName, zone, images), PreviewSource.Credits);
             }
 
             if (assumed is null && Assumed(entry, item, section.AssumedCredits(assumedCredits)) is { } guess && guess >= entry.InPoint + LeastBefore
@@ -868,7 +891,7 @@ public static class SqueezePlanner
             ScheduleEntry episodeAssumed = entries[taken.Index];
             TimeSpan stop = episodeAssumed.InPoint + episodeAssumed.Duration;
             TimeSpan assumedLength = stop - taken.From < length ? stop - taken.From : length;
-            return (Build(entries, taken.Index, taken.Next, taken.From, assumedLength, false, section, everywhere, channelId, channelName, zone),
+            return (Build(entries, taken.Index, taken.Next, taken.From, assumedLength, false, section, everywhere, channelId, channelName, zone, images),
                 PreviewSource.Assumed);
         }
 
@@ -880,7 +903,7 @@ public static class SqueezePlanner
         ScheduleEntry episode = entries[last.Index];
         TimeSpan finish = episode.InPoint + episode.Duration;
         TimeSpan from = finish - length > episode.InPoint ? finish - length : episode.InPoint;
-        return (Build(entries, last.Index, last.Next, from, finish - from, false, section, everywhere, channelId, channelName, zone), PreviewSource.LastSeconds);
+        return (Build(entries, last.Index, last.Next, from, finish - from, false, section, everywhere, channelId, channelName, zone, images), PreviewSource.LastSeconds);
     }
 
     /// <summary>

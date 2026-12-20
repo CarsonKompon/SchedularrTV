@@ -90,7 +90,7 @@
             <TemplatePackageButtons Kind="@SqueezePackages.Kind" What="look" ExportText="@($"Export “{LookName(section)}”")"
                                     CanExport="@(section.IncludeMain || section.Templates.Count > 0)"
                                     ExportTitle="Export the selected template, including all canvases, layers, animation, fonts, images and videos"
-                                    OnExport="@(writer => SqueezePackages.ExportAsync(look, LookName(section), writer))"
+                                    OnExport="@(writer => SqueezePackages.ExportAsync(look, LookName(section), writer, ImageLibrary, Automatic))"
                                     OnImport="@(reader => ImportLook(section, reader))" />
             @if (!section.IncludeMain && section.Templates.Count == 0)
             {
@@ -127,7 +127,8 @@
             </div>
             @if (look.UseCanvas)
             {
-                <SqueezeCanvasEditor @key="look" Look="look" Channel="Channel" Changed="CommitCanvas" SelectedRatio="ratio => _canvasPreviewRatio = ratio" />
+                <SqueezeCanvasEditor @key="look" Look="look" Channel="Channel" Library="ImageLibrary" Automatic="Automatic"
+                                     Changed="CommitCanvas" SelectedRatio="ratio => _canvasPreviewRatio = ratio" />
             }
             else
             {
@@ -651,6 +652,9 @@
     [Parameter, EditorRequired] public PluginEditorContext Context { get; set; } = default!;
 
     private void CommitCanvas() => Commit();
+    private List<GeneratedSharedImage> ImageLibrary => Context.Config.Settings.GeneratedPromosSharedImages;
+    private SchedularrTV.Service.Images.AutomaticImages? Automatic =>
+        Services.GetService(typeof(SchedularrTV.Service.Images.AutomaticImages)) as SchedularrTV.Service.Images.AutomaticImages;
     private string? _canvasPreviewRatio;
     private CreditsOcrResult? _creditsTextPreview;
     private string? _previewShow, _sourcePreviewUrl, _sourcePreviewProblem;
@@ -1357,7 +1361,7 @@
     /// <summary>Adds a look from a template package as a new template, and selects it.</summary>
     private async Task<string> ImportLook(CreditSqueezeSection section, SchedularrTV.Service.Editor.TemplatePackageReader reader)
     {
-        SqueezeTemplate template = await SqueezePackages.ImportAsync(reader, TemplateFiles);
+        SqueezeTemplate template = await SqueezePackages.ImportAsync(reader, TemplateFiles, _stop.Token, ImageLibrary, Automatic);
         string name = string.IsNullOrWhiteSpace(template.Name) || template.Name == CreditSqueezeSection.MainLook ? reader.Manifest.Name : template.Name;
         name = string.IsNullOrWhiteSpace(name) || name == CreditSqueezeSection.MainLook ? "Imported look" : name;
         template.Name = name;
@@ -1441,25 +1445,26 @@
         trial.OutroChance = 1;
         trial.Outros.Clear();
         TimeZoneInfo zone = SchedulingEngine.ResolveTimeZone(string.IsNullOrWhiteSpace(Channel.TimeZone) ? Context.Config.Settings.TimeZone : Channel.TimeZone);
+        SqueezeImages images = new(ImageLibrary, Automatic?.Lookup());
         SqueezePlan? plan;
         if (_previewShow is { } show)
         {
             // From the schedule when it airs the show (with its outro), else from one of its episodes in the library, followed by
             // its outro if it has one set up (the schedule only plays a new outro once it's been rebuilt).
             var found = SqueezePlanner.PreviewFor(schedule.Entries, show, trial, _everywhere, Channel.Id, Channel.Name, zone, Credits.CreditsOf, PreviewCredits,
-                Settings.AssumedCredits);
+                Settings.AssumedCredits, images);
             if (found is not { Source: SqueezePlanner.PreviewSource.Outro } && await ConfiguredOutroAsync(show) is { } outro)
             {
                 found = await StandInAsync(show, schedule, outro) is { } withOutro
                     ? SqueezePlanner.PreviewFor(withOutro, show, trial, _everywhere, Channel.Id, Channel.Name, zone, Credits.CreditsOf, PreviewCredits,
-                        Settings.AssumedCredits) ?? found
+                        Settings.AssumedCredits, images) ?? found
                     : found;
             }
 
             if (found is null && await StandInAsync(show, schedule) is { } standIn)
             {
                 found = SqueezePlanner.PreviewFor(standIn, show, trial, _everywhere, Channel.Id, Channel.Name, zone, Credits.CreditsOf, PreviewCredits,
-                    Settings.AssumedCredits);
+                    Settings.AssumedCredits, images);
             }
 
             if (found is null)
@@ -1481,14 +1486,14 @@
         }
         else
         {
-            plan = SqueezePlanner.Plan(schedule.Entries, Channel.Id, Channel.Name, zone, _ => trial, Credits.CreditsOf, _everywhere, Settings.AssumedCredits)
+            plan = SqueezePlanner.Plan(schedule.Entries, Channel.Id, Channel.Name, zone, _ => trial, Credits.CreditsOf, _everywhere, Settings.AssumedCredits, images: images)
                 .FirstOrDefault();
             if (plan is null)
             {
                 // Nothing marked: show the layout against the end of the first show's episode anyway.
                 string? first = SqueezePlanner.ShowsOn(schedule.Entries).FirstOrDefault();
                 if (first is null || SqueezePlanner.PreviewFor(schedule.Entries, first, trial, _everywhere, Channel.Id, Channel.Name, zone, Credits.CreditsOf,
-                        PreviewCredits, Settings.AssumedCredits) is not { } any)
+                        PreviewCredits, Settings.AssumedCredits, images) is not { } any)
                 {
                     _previewProblem = "Nothing to preview: the channel's schedule has no episode with something after it.";
                     return;

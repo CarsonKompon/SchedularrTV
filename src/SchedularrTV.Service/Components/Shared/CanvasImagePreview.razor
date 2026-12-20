@@ -1,0 +1,19 @@
+<details class="ed-plain">
+    <summary>Preview show contexts</summary>
+    <div class="grid grid-2">
+        <label class="field"><span>Currently watching</span>
+            <input type="text" value="@Current" @onchange="e => CurrentChanged.InvokeAsync(e.Value?.ToString() ?? string.Empty)" />
+        </label>
+        <label class="field"><span>Upcoming show titles (one per line, next first)</span>
+            <textarea rows="3" value="@Upcoming" @onchange="e => UpcomingChanged.InvokeAsync(e.Value?.ToString() ?? string.Empty)"></textarea>
+        </label>
+    </div>
+    <p class="hint">These titles only affect the canvas preview. On air, the schedule supplies the shows.</p>
+</details>
+
+@code {
+    [Parameter] public string Current { get; set; } = "";
+    [Parameter] public EventCallback<string> CurrentChanged { get; set; }
+    [Parameter] public string Upcoming { get; set; } = "";
+    [Parameter] public EventCallback<string> UpcomingChanged { get; set; }
+}

@@ -158,8 +158,23 @@ public sealed class SqueezeCanvasEditorTests
         Assert.Contains("layer-row selected", html);
         Assert.Contains("value=\"#123456\"", html);
         Assert.Contains("value=\"#abcdef\"", html);
-        Assert.Contains("value=\"0.25\"", html);
+        Assert.Contains("Opacity 25%", html);
+        Assert.Contains("Degrees, clockwise", html);
         Assert.DoesNotContain("value=\"selected.Color\"", html);
+    }
+
+    [Fact]
+    public async Task Variable_layer_offers_show_selection_instead_of_a_static_file()
+    {
+        var canvas = SqueezeCanvas.Create("16:9");
+        canvas.Layers.Add(new() { Kind = GeneratedLayerKind.Image, VariableImage = "logo", VariableImageShow = "next2", Path = "static.png" });
+        string html = await Render(new SqueezeLook { UseCanvas = true, Canvases = [canvas], VariableImages = [new() { Name = "logo" }] });
+        Assert.Contains("Edit shared images", html);
+        Assert.Contains("Preview show contexts", html);
+        Assert.Contains("Image source", html);
+        Assert.Contains("For which show", html);
+        Assert.Contains("Up next 10", html);
+        Assert.DoesNotContain("static.png", html);
     }
 
     [Fact]

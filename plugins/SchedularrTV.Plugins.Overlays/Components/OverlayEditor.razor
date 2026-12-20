@@ -25,21 +25,14 @@
             </select></label>
     </div>
 
-    <OverlayImagesEditor Overlay="Overlay" Changed="CommitAsync" />
+    <CanvasVariableImages Variables="Overlay.VariableImages" Library="Editor.Working.Settings.GeneratedPromosSharedImages"
+                          Name="@Overlay.Name" AssetCategory="@OverlayPackages.AssetCategory" Removed="RemoveVariable" Changed="CommitAsync">
+        <p class="hint">You can also choose a variable as a screenbug’s file source.</p>
+    </CanvasVariableImages>
     @if (Overlay.VariableImages.Count > 0)
     {
-        <details class="ed-plain">
-            <summary>Preview show contexts</summary>
-            <div class="grid grid-2">
-                <label class="field"><span>Currently watching</span>
-                    <input type="text" @bind="_previewCurrent" @bind:after="RefreshPreview" />
-                </label>
-                <label class="field"><span>Upcoming show titles (one per line, next first)</span>
-                    <textarea rows="3" @bind="_previewUpcoming" @bind:after="RefreshPreview"></textarea>
-                </label>
-            </div>
-            <p class="hint">Try the show titles assigned below. These are preview-only; on air, the schedule supplies the shows.</p>
-        </details>
+        <CanvasImagePreview @bind-Current="_previewCurrent" @bind-Current:after="RefreshPreview"
+                            @bind-Upcoming="_previewUpcoming" @bind-Upcoming:after="RefreshPreview" />
     }
 
     </details>
@@ -388,13 +381,8 @@
                 @if (_layer is { } selected && Overlay.Layers.Contains(selected))
                 {
                     <div class="inspector" aria-label="Layer settings">
-                        <div class="inspector-head">
-                            <span class="insp-kind" title="@KindName(selected.Kind)">@KindName(selected.Kind)</span>
-                            <input type="text" class="insp-name" aria-label="Layer name" placeholder="Layer name" value="@selected.Name"
-                                   @onchange="e => Set(() => selected.Name = Text(e, selected.Name))" />
-                            <EditorIconButton Icon="copy" Label="Duplicate layer" OnClick="() => DuplicateLayer(selected)" />
-                            <EditorIconButton Icon="trash" Label="Delete layer" Danger="true" OnClick="() => RemoveLayer(selected)" />
-                        </div>
+                        <CanvasInspectorHeader Kind="@KindName(selected.Kind)" Name="@selected.Name" Rename="e => Set(() => selected.Name = Text(e, selected.Name))"
+                                               Duplicate="() => DuplicateLayer(selected)" Remove="() => RemoveLayer(selected)" />
 
                         @if (OverlayHierarchy.CanMask(selected))
                         {
@@ -453,20 +441,8 @@
                         }
                         else if (selected.Kind == OverlayLayerKinds.Image)
                         {
-                            <label class="field"><span>Image source</span>
-                                <select value="@selected.VariableImage" @onchange="e => Set(() => selected.VariableImage = Text(e, string.Empty))">
-                                    <option value="">Static picture file</option>
-                                    @foreach (GeneratedVariableImage image in Overlay.VariableImages)
-                                    {
-                                        <option value="@image.Name">@(image.Linked is { } linked ? $"{image.Name} (shared: {linked.Name})" : image.Name)</option>
-                                    }
-                                </select>
-                            </label>
-                            @if (Overlay.VariableImages.FirstOrDefault(image => string.Equals(image.Name, selected.VariableImage, StringComparison.OrdinalIgnoreCase)) is { } selectedVariable)
-                            {
-                                <OverlayImageShowSelect Image="selectedVariable" Value="@selected.VariableImageShow"
-                                                        ValueChanged="value => Set(() => selected.VariableImageShow = value)" />
-                            }
+                            <CanvasImageSource Variables="Overlay.VariableImages" Source="@selected.VariableImage" Show="@selected.VariableImageShow"
+                                               Changed="choice => Set(() => (selected.VariableImage, selected.VariableImageShow) = choice)" />
                             @if (!string.IsNullOrWhiteSpace(selected.VariableImage) && VariableStatus(selected.VariableImage, selected.VariableImageShow) is { } variableStatus)
                             {
                                 <p class="hint">@variableStatus</p>
@@ -625,39 +601,20 @@
                         }
 
                         @{ OverlayPose selectedPose = OverlayAnimation.PoseAt(selected, _time); }
-                        <InspectorSection Title="Transform" Name="transform">
-                        <Extra>
-                            @if (OverlayAnimation.HasKeyframes(selected))
-                            {
-                                <span title="@(CurrentKeyframe is null ? "Changing these adds a keyframe here" : "Editing this keyframe")">
-                                    <Icon Name="keyframe" Size="11" /> @($"{_time:0.00}")s@(CurrentKeyframe is null ? "" : " · key")
-                                </span>
-                            }
-                        </Extra>
-                        <ChildContent>
-                        <div class="grid grid-4">
-                            <label class="field"><span>X</span><input type="number" value="@Number(Math.Round(selectedPose.X, 1))" @onchange="e => SetPoseValue(e, selected, (pose, value) => pose with { X = (float)value })" /></label>
-                            <label class="field"><span>Y</span><input type="number" value="@Number(Math.Round(selectedPose.Y, 1))" @onchange="e => SetPoseValue(e, selected, (pose, value) => pose with { Y = (float)value })" /></label>
-                            <label class="field"><span>Width</span><input type="number" min="1" value="@Number(Math.Round(selectedPose.Width, 1))" @onchange="e => SetPoseValue(e, selected, (pose, value) => pose with { Width = (float)value })" /></label>
-                            <label class="field"><span>Height</span><input type="number" min="1" value="@Number(Math.Round(selectedPose.Height, 1))" @onchange="e => SetPoseValue(e, selected, (pose, value) => pose with { Height = (float)value })" /></label>
-                        </div>
-                        <div class="grid grid-2">
-                            @if (selected.Kind != OverlayLayerKinds.Video)
-                            {
-                                <label class="field" title="Degrees, clockwise"><span>Turn °</span>
-                                    <input type="number" step="1" value="@Number(Math.Round(selectedPose.Rotation ?? 0, 1))"
-                                           @onchange="e => SetPoseValue(e, selected, (pose, value) => pose with { Rotation = (float)value })" /></label>
-                            }
-                            <label class="field"><span>Opacity @selectedPose.Opacity.ToString("0", CultureInfo.InvariantCulture)%</span>
-                                <input type="range" min="0" max="100" step="1" value="@Number(Math.Round(selectedPose.Opacity))"
-                                       @onchange="e => SetPoseValue(e, selected, (pose, value) => pose with { Opacity = Math.Clamp(value, 0, 100) })" /></label>
-                        </div>
+                        <CanvasTransform X="selectedPose.X" Y="selectedPose.Y" Width="selectedPose.Width" Height="selectedPose.Height"
+                                         Rotation="@(selectedPose.Rotation ?? 0)" Opacity="selectedPose.Opacity" CanRotate="@(selected.Kind != OverlayLayerKinds.Video)"
+                                         Animated="OverlayAnimation.HasKeyframes(selected)" Time="_time" AtKey="@(CurrentKeyframe is not null)"
+                                         SetX="e => SetPoseValue(e, selected, (pose, value) => pose with { X = (float)value })"
+                                         SetY="e => SetPoseValue(e, selected, (pose, value) => pose with { Y = (float)value })"
+                                         SetWidth="e => SetPoseValue(e, selected, (pose, value) => pose with { Width = (float)value })"
+                                         SetHeight="e => SetPoseValue(e, selected, (pose, value) => pose with { Height = (float)value })"
+                                         SetRotation="e => SetPoseValue(e, selected, (pose, value) => pose with { Rotation = (float)value })"
+                                         SetOpacity="e => SetPoseValue(e, selected, (pose, value) => pose with { Opacity = Math.Clamp(value, 0, 100) })">
                         @if (OverlayHierarchy.ParentOf(Overlay, selected) is { } holder)
                         {
                             <p class="hint">Inside “@Label(holder)”: these are from the group's top-left corner, turned with it.</p>
                         }
-                        </ChildContent>
-                        </InspectorSection>
+                        </CanvasTransform>
 
                         <InspectorSection Title="Timing" Name="timing">
                         <div class="grid grid-2">
@@ -682,23 +639,11 @@
             else
             {
                 <h3 class="ed-section">File</h3>
-                <label class="field"><span>File source</span>
-                    <select value="@Overlay.VariableImage" @onchange="e => Set(() => Overlay.VariableImage = Text(e, string.Empty))">
-                        <option value="">Static picture or video file</option>
-                        @foreach (GeneratedVariableImage image in Overlay.VariableImages)
-                        {
-                            <option value="@image.Name">@image.Name</option>
-                        }
-                    </select>
-                </label>
-                @if (Overlay.VariableImages.FirstOrDefault(image => string.Equals(image.Name, Overlay.VariableImage, StringComparison.OrdinalIgnoreCase)) is { } fileVariable)
+                <CanvasImageSource Variables="Overlay.VariableImages" Screenbug="true" Source="@Overlay.VariableImage" Show="@Overlay.VariableImageShow"
+                                   Changed="choice => Set(() => (Overlay.VariableImage, Overlay.VariableImageShow) = choice)" />
+                @if (!string.IsNullOrWhiteSpace(Overlay.VariableImage) && VariableStatus(Overlay.VariableImage, Overlay.VariableImageShow) is { } fileStatus)
                 {
-                    <OverlayImageShowSelect Image="fileVariable" Value="@Overlay.VariableImageShow"
-                                            ValueChanged="value => Set(() => Overlay.VariableImageShow = value)" />
-                    @if (VariableStatus(fileVariable.Name, Overlay.VariableImageShow) is { } fileStatus)
-                    {
-                        <p class="hint">@fileStatus</p>
-                    }
+                    <p class="hint">@fileStatus</p>
                 }
                 @if (string.IsNullOrWhiteSpace(Overlay.VariableImage))
                 {
@@ -1105,6 +1050,20 @@
         catch (Exception)
         {
             return (0, 0, 0);
+        }
+    }
+
+    private void RemoveVariable(GeneratedVariableImage image)
+    {
+        if (string.Equals(Overlay.VariableImage, image.Name, StringComparison.OrdinalIgnoreCase))
+        {
+            Overlay.VariableImage = Overlay.VariableImageShow = null;
+            Overlay.File = image.Choices.DefaultPath;
+        }
+        foreach (var layer in Overlay.Layers.Where(layer => string.Equals(layer.VariableImage, image.Name, StringComparison.OrdinalIgnoreCase)))
+        {
+            layer.VariableImage = layer.VariableImageShow = null;
+            layer.Path = image.Choices.DefaultPath;
         }
     }
 

@@ -64,8 +64,7 @@ public static class OverlayImages
 
     /// <summary>A use may override the variable's usual show without changing other layers that use it.</summary>
     public static (GeneratedImageContext Context, int Offset) ContextFor(GeneratedVariableImage image, string? selector) =>
-        GeneratedImageSelectors.TryParse(selector, out GeneratedImageContext context, out int offset)
-            ? (context, offset) : (image.Context, Math.Clamp(image.Offset, 0, GeneratedImageSelectors.MaxAhead - 1));
+        CanvasImages.ContextFor(image, selector);
 
     /// <summary>
     /// A copy of the overlay with its variable images' pictures in place for these shows: each variable's shared image
@@ -78,35 +77,12 @@ public static class OverlayImages
         if (overlay.VariableImages.Count == 0 && string.IsNullOrWhiteSpace(overlay.VariableImage)
             && !overlay.Layers.Any(layer => !string.IsNullOrWhiteSpace(layer.VariableImage))) return overlay;
 
-        Dictionary<string, GeneratedVariableImage> images = new(StringComparer.OrdinalIgnoreCase);
-        foreach (GeneratedVariableImage original in overlay.VariableImages)
-        {
-            GeneratedVariableImage image = original;
-            if (library is not null && image.IsShared)
-            {
-                image = original.Copy();
-                image.Linked = GeneratedSharedImages.Find(library, image.Shared);
-            }
-
-            images[image.Name] = image;
-        }
-
-        Dictionary<(string Name, GeneratedImageContext Context, int Offset), string?> paths = [];
-        string? PathFor(string name, string? selector)
-        {
-            if (!images.TryGetValue(name, out GeneratedVariableImage? image)) return null;
-            var (context, offset) = ContextFor(image, selector);
-            var key = (image.Name, context, offset);
-            if (paths.TryGetValue(key, out string? cached)) return cached;
-            OverlayImageSubject? show = context == GeneratedImageContext.UpNext ? upcoming.ElementAtOrDefault(offset) : current;
-            string path = image.PathFor(show?.Title, show?.Block, automatic);
-            return paths[key] = path.Length == 0 ? null : path;
-        }
-
+        var images = new CanvasImages(overlay.VariableImages, new(current?.Title, current?.Block),
+            [.. upcoming.Select(show => new CanvasImages.Subject(show.Title, show.Block))], library, automatic);
         Overlay copy = overlay.Copy();
-        if (!string.IsNullOrWhiteSpace(copy.VariableImage)) copy.File = PathFor(copy.VariableImage, copy.VariableImageShow);
+        if (!string.IsNullOrWhiteSpace(copy.VariableImage)) copy.File = images.PathFor(copy.VariableImage, copy.VariableImageShow);
         foreach (OverlayLayer layer in copy.Layers.Where(layer => layer.Kind == OverlayLayerKinds.Image && !string.IsNullOrWhiteSpace(layer.VariableImage)))
-            layer.Path = PathFor(layer.VariableImage!, layer.VariableImageShow);
+            layer.Path = images.PathFor(layer.VariableImage!, layer.VariableImageShow);
         return copy;
     }
 }

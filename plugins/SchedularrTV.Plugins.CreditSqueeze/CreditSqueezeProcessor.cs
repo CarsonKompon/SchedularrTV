@@ -9,7 +9,7 @@ namespace SchedularrTV.CreditSqueeze;
 /// credits play as they are. Once one is made, the schedule is published again with it in.
 /// </summary>
 public sealed class CreditSqueezeProcessor(SqueezeRenderer renderer, CreditsMarkers credits, CreditSqueezeSettings settings, IChannelViewers? viewers = null,
-    CreditsDetection? detection = null, TimeProvider? clock = null)
+    CreditsDetection? detection = null, TimeProvider? clock = null, SchedularrTV.Service.Images.AutomaticImages? automaticImages = null)
     : IPlayoutProcessor
 {
     public string Name => "Credit squeeze";
@@ -48,7 +48,8 @@ public sealed class CreditSqueezeProcessor(SqueezeRenderer renderer, CreditsMark
         List<SqueezePlan> plans = SqueezePlanner.Plan(schedule.Entries, channel.Id, schedule.ChannelName, zone,
             entry => context.Settings<CreditSqueezeSection>(CreditSqueezeSection.PluginId, entry), credits.CreditsOf, everywhere, settings.AssumedCredits,
             detection is null ? null : (entry, section) => entry.Start > now + settings.LeadTime ? null
-                : detection.Known(entry.Item!.Path!, entry.Item.Duration, section.LookFor(channel.Id, entry.Start).Recognition)?.Interval);
+                : detection.Known(entry.Item!.Path!, entry.Item.Duration, section.LookFor(channel.Id, entry.Start).Recognition)?.Interval,
+            new(context.Config.Settings.GeneratedPromosSharedImages, automaticImages?.Lookup(queue: make)));
         if (plans.Count == 0)
         {
             return ValueTask.FromResult(schedule);

@@ -20,6 +20,8 @@ public sealed class SqueezeCanvas
     public bool FitTimingToCredits { get; set; } = true;
     public List<GeneratedLayer> Layers { get; set; } = [];
     [System.Text.Json.Serialization.JsonIgnore, YamlDotNet.Serialization.YamlIgnore]
+    public bool UsesVariableImages => Layers.Any(layer => layer.Kind == GeneratedLayerKind.Image && !string.IsNullOrWhiteSpace(layer.VariableImage));
+    [System.Text.Json.Serialization.JsonIgnore, YamlDotNet.Serialization.YamlIgnore]
     public int Height => 720;
     [System.Text.Json.Serialization.JsonIgnore, YamlDotNet.Serialization.YamlIgnore]
     public int Width => SqueezeLayout.Even(Height * Aspect);
@@ -113,7 +115,7 @@ public sealed class SqueezeCanvas
     public static SqueezeCanvas? Select(IReadOnlyList<SqueezeCanvas>? canvases, double? sourceAspect) =>
         canvases?.OrderBy(canvas => Math.Abs(Math.Log(canvas.Aspect / (sourceAspect is > 0 ? sourceAspect.Value : 16 / 9d)))).FirstOrDefault();
 
-    public PromoComposition Compose(SqueezeJob job, int outputHeight = 720)
+    public PromoComposition Compose(SqueezeJob job, int outputHeight = 720, CanvasImages? previewImages = null)
     {
         double timingScale = TimingScale(job.Length);
         float scale = Math.Clamp(outputHeight, 144, 2160) / (float)Height;
@@ -130,6 +132,8 @@ public sealed class SqueezeCanvas
             {
                 Credits => job.SourcePath,
                 Panel => job.PromoPath,
+                _ when previewImages is not null && item.Kind == GeneratedLayerKind.Image && !string.IsNullOrWhiteSpace(item.VariableImage)
+                    => previewImages.PathFor(item.VariableImage, item.VariableImageShow),
                 _ => item.Path
             };
             PromoLayer? layer = item.Kind switch

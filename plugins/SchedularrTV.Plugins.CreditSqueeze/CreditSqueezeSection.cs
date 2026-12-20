@@ -233,6 +233,7 @@ public sealed class CreditSqueezeSection : SqueezeLook
         copy.Shows = Shows.ToDictionary(pair => pair.Key, pair => pair.Value.Copy(), StringComparer.OrdinalIgnoreCase);
         copy.Promos = [.. Promos];
         copy.Canvases = [.. Canvases.Select(canvas => canvas.Copy())];
+        copy.VariableImages = [.. VariableImages.Select(image => image.Copy())];
         copy.Templates = [.. Templates.Select(template => template.Copy())];
         return copy;
     }

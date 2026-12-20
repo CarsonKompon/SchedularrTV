@@ -1,21 +1,16 @@
-@* An overlay's variable images: each shows one of the schedule's shared images (the same ones generated promos use),
-   picking its picture by show. Laid out like the Generated promos template's variable images: keep the two in step. *@
-@inject ConfigEditor Editor
-
-<details class="ed-plain">
-    <summary>Variable images (@Overlay.VariableImages.Count)</summary>
-    <p class="hint">Each variable shows one of the <strong>shared images</strong>, picking its picture by show (or finding one automatically). Shared
-        images are kept once for every overlay and generated promo template, so they're edited in one place:
+<details class="studio-section">
+    <summary><Icon Name="image" /> Variable images (@Variables.Count)</summary>
+    <p class="hint">A variable picks a picture by show or block from the same shared images used by promos, overlays and credit squeezes.
         <button class="btn btn-sm" type="button" @onclick="() => OpenDialog(null)">Edit shared images…</button></p>
-    <p class="hint">Select a variable as a picture layer's image source, or as the screenbug's file source.
-        Use <strong>For which show</strong> there to show the current programme, up next, up next 2, and so on with the same variable.</p>
-    @foreach (GeneratedVariableImage image in Overlay.VariableImages)
+    <p class="hint">Choose the variable under <strong>Image source</strong> on an image layer. Use <strong>For which show</strong> to show different programmes on different layers.</p>
+    @ChildContent
+    @foreach (GeneratedVariableImage image in Variables)
     {
         GeneratedSharedImage? shared = image.IsShared ? GeneratedSharedImages.Find(Library, image.Shared) : null;
         bool ownImages = !image.IsShared && (!string.IsNullOrWhiteSpace(image.DefaultPath) || image.Shows.Count > 0 || image.Automatic is not null);
         <div class="card" @key="image">
             <div class="card-head">
-                <code>@image.Name</code>
+                <code>@(Promo ? $"{{{image.Name}}}" : image.Name)</code>
                 <div class="spacer"></div>
                 <button class="btn btn-sm btn-danger" type="button" @onclick="() => Remove(image)">Remove variable</button>
             </div>
@@ -45,9 +40,9 @@
                 <label class="field"><span>Usual show</span>
                     <select @bind="image.Context" @bind:after="Notify">
                         <option value="@GeneratedImageContext.CurrentlyWatching">Currently watching / before the break</option>
-                        @if (image.Context == GeneratedImageContext.PromotedShow)
+                        @if (Promo || image.Context == GeneratedImageContext.PromotedShow)
                         {
-                            <option value="@GeneratedImageContext.PromotedShow">Current show</option>
+                            <option value="@GeneratedImageContext.PromotedShow">@(Promo ? "The show this promo promotes" : "Current show")</option>
                         }
                         <option value="@GeneratedImageContext.UpNext">Up next</option>
                     </select>
@@ -56,7 +51,7 @@
                 {
                     <label class="field"><span>Upcoming show</span>
                         <select @bind="image.Offset" @bind:after="Notify">
-                            @for (int offset = 0; offset < 10; offset++)
+                            @for (int offset = 0; offset < GeneratedImageSelectors.MaxAhead; offset++)
                             {
                                 <option value="@offset">@(offset == 0 ? "Next show" : $"{offset + 1} shows ahead")</option>
                             }
@@ -83,17 +78,25 @@
         </div>
     }
     <button class="btn btn-sm" type="button" @onclick="Add">+ Variable image</button>
-    <p class="hint">Up next skips continuations of the current programme. A show with no picture of its own (and no automatic one found) uses the
+    <p class="hint">A show with no picture of its own (and no automatic one found) uses the
         shared image's default, also used when there's no such show.</p>
 </details>
 
 @if (_dialogOpen)
 {
-    <SharedImagesWindow Focus="@_focus" Changed="Notify" OnClose="CloseDialog" AssetCategory="@OverlayPackages.AssetCategory" />
+    <SharedImagesWindow Focus="@_focus" Changed="Notify" OnClose="CloseDialog" AssetCategory="@AssetCategory" />
 }
 
 @code {
-    [Parameter, EditorRequired] public Overlay Overlay { get; set; } = new();
+    [Parameter, EditorRequired] public List<GeneratedVariableImage> Variables { get; set; } = [];
+    [Parameter, EditorRequired] public List<GeneratedSharedImage> Library { get; set; } = [];
+    [Parameter, EditorRequired] public string AssetCategory { get; set; } = "";
+    [Parameter] public string? Name { get; set; }
+    [Parameter] public bool Promo { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    [Parameter] public IEnumerable<GeneratedLayer> Layers { get; set; } = [];
+    [Parameter] public Action<GeneratedVariableImage>? Removed { get; set; }
+    [Parameter] public Action<List<GeneratedVariableImage>>? UpdateList { get; set; }
     [Parameter] public EventCallback Changed { get; set; }
 
     // Not a valid id (ids are 32 hex digits), so it can't clash with a shared image.
@@ -102,11 +105,11 @@
     private bool _dialogOpen;
     private string? _focus;
 
-    private List<GeneratedSharedImage> Library => Editor.Working.Settings.GeneratedPromosSharedImages;
-
     private Task Notify()
     {
-        OverlayImages.Link(Overlay, Library);
+        foreach (var image in Variables)
+            image.Linked = GeneratedSharedImages.Find(Library, image.Shared);
+        UpdateList?.Invoke(Variables);
         return Changed.InvokeAsync();
     }
 
@@ -123,29 +126,23 @@
     private Task Add() => Set(() =>
     {
         int number = 1;
-        while (Overlay.VariableImages.Any(image => string.Equals(image.Name, $"variable_image_{number:00}", StringComparison.OrdinalIgnoreCase))) number++;
-        GeneratedVariableImage added = new() { Name = $"variable_image_{number:00}", Context = GeneratedImageContext.CurrentlyWatching };
+        while (Variables.Any(image => string.Equals(image.Name, $"variable_image_{number:00}", StringComparison.OrdinalIgnoreCase))) number++;
+        GeneratedVariableImage added = new() { Name = $"variable_image_{number:00}", Context = Promo ? GeneratedImageContext.PromotedShow : GeneratedImageContext.CurrentlyWatching };
         // With just one shared image there's nothing to choose.
         if (Library.Count == 1) Link(added, Library[0]);
-        Overlay.VariableImages.Add(added);
+        Variables.Add(added);
     });
 
     private Task Remove(GeneratedVariableImage image) => Set(() =>
     {
-        string? fallback = image.Choices.DefaultPath;
-        Overlay.VariableImages.Remove(image);
-        if (string.Equals(Overlay.VariableImage, image.Name, StringComparison.OrdinalIgnoreCase))
-        {
-            Overlay.VariableImage = null;
-            Overlay.VariableImageShow = null;
-            Overlay.File = fallback;
-        }
-
-        foreach (OverlayLayer layer in Overlay.Layers.Where(layer => string.Equals(layer.VariableImage, image.Name, StringComparison.OrdinalIgnoreCase)))
+        image.Linked = GeneratedSharedImages.Find(Library, image.Shared);
+        Variables.Remove(image);
+        Removed?.Invoke(image);
+        foreach (var layer in Layers.Where(layer => string.Equals(layer.VariableImage, image.Name, StringComparison.OrdinalIgnoreCase)))
         {
             layer.VariableImage = null;
             layer.VariableImageShow = null;
-            layer.Path = fallback;
+            layer.Path = image.Choices.DefaultPath;
         }
     });
 
@@ -179,7 +176,7 @@
         GeneratedSharedImage created = new()
         {
             Name = SharedImagesWindow.UniqueName(Library.Select(item => item.Name),
-                string.IsNullOrWhiteSpace(Overlay.Name) ? image.Name : $"{Overlay.Name} {image.Name}"),
+                string.IsNullOrWhiteSpace(Name) ? image.Name : $"{Name} {image.Name}"),
             DefaultPath = image.DefaultPath,
             Shows = image.Shows,
             Automatic = image.Automatic

@@ -101,6 +101,34 @@ public sealed class CreditSqueezeTests
         SqueezePlanner.Plan(entries, "toons", "Toons", TimeZoneInfo.Utc, _ => section, item => item.CreditsStart);
 
     [Fact]
+    public void Canvas_images_follow_current_and_upcoming_programmes_for_credits_and_outros()
+    {
+        var shared = new GeneratedSharedImage
+        {
+            DefaultPath = "default.png",
+            Shows = [new() { Show = "Rugrats", Path = "rugrats.png" }, new() { Show = "Day", Block = true, Path = "day.png" },
+                     new() { Show = "Hey Arnold", Path = "arnold.png" }]
+        };
+        var canvas = SqueezeCanvas.Create("16:9");
+        foreach (var selector in new string?[] { "watching", null, "next2", "next10" })
+            canvas.Layers.Add(new() { Kind = GeneratedLayerKind.Image, VariableImage = "logo", VariableImageShow = selector, Path = "static.png" });
+        var section = new CreditSqueezeSection
+        {
+            UseCanvas = true, Canvases = [canvas], ShowLater = false,
+            VariableImages = [new() { Name = "logo", Context = GeneratedImageContext.UpNext, Shared = shared.Id }]
+        };
+        List<SqueezePlan> Plans() => SqueezePlanner.Plan(Day(), "toons", "Toons", TimeZoneInfo.Utc, _ => section,
+            item => item.CreditsStart, images: new([shared]));
+        var plans = Plans();
+        static string[] Paths(SqueezePlan plan) => [.. plan.Job.Canvases![0].Layers.Skip(1).Select(layer => layer.Path!)];
+        Assert.Equal(["day.png", "rugrats.png", "arnold.png", "default.png"], Paths(plans[0]));
+        Assert.Equal(["rugrats.png", "arnold.png", "day.png", "default.png"], Paths(plans[1]));
+        Assert.All(canvas.Layers.Skip(1), layer => Assert.Equal("static.png", layer.Path));
+        shared.DefaultPath = "new.png";
+        Assert.NotEqual(SqueezeRenderer.Key(plans[0].Job), SqueezeRenderer.Key(Plans()[0].Job));
+    }
+
+    [Fact]
     public void Marked_credits_and_shows_outros_are_squeezed_with_whats_next()
     {
         List<SqueezePlan> plans = Plan(Day(), new CreditSqueezeSection());

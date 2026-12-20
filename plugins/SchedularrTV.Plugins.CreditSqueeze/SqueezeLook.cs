@@ -1,3 +1,5 @@
+using SchedularrTV.Core.Configuration;
+
 namespace SchedularrTV.CreditSqueeze;
 
 /// <summary>What plays in the panel beside the credits.</summary>
@@ -25,6 +27,7 @@ public class SqueezeLook
     /// <summary>Use the canvas designs instead of a preset layout.</summary>
     public bool UseCanvas { get; set; }
     public List<SqueezeCanvas> Canvases { get; set; } = [];
+    public List<GeneratedVariableImage> VariableImages { get; set; } = [];
     public CreditsRecognition Recognition { get; set; } = new();
 
     public SqueezeStyle Style { get; set; } = SqueezeStyle.SideBySide;
@@ -138,6 +141,7 @@ public class SqueezeLook
     {
         target.UseCanvas = UseCanvas;
         target.Canvases = [.. Canvases.Select(canvas => canvas.Copy())];
+        target.VariableImages = [.. VariableImages.Select(image => image.Copy())];
         target.Recognition = Recognition with { };
         target.UseLayout(OwnLayout());
         target.Promos = [.. Promos];
@@ -164,6 +168,9 @@ public class SqueezeLook
 /// <summary>A saved look of a channel's (or block's), picked at random among its others for each squeeze.</summary>
 public sealed class SqueezeTemplate : SqueezeLook
 {
+    // Only populated in exported packages.
+    public List<GeneratedSharedImage>? SharedImages { get; set; }
+    public List<GeneratedFoundPicture>? FoundPictures { get; set; }
     public string Name { get; set; } = "Template";
 
     /// <summary>Off, it's kept but never picked.</summary>

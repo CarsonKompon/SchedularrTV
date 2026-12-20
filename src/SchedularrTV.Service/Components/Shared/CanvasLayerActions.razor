@@ -3,7 +3,10 @@
     <strong class="ed-meta">Layers</strong>
     <span class="ed-meta" title="Selected layers">@Selected</span>
     <div class="spacer"></div>
-    <EditorIconButton Icon="group" Label="Group selected layers" Disabled="@(Selected == 0)" OnClick="Group" />
+    @if (Group.HasDelegate)
+    {
+        <EditorIconButton Icon="group" Label="Group selected layers" Disabled="@(Selected == 0)" OnClick="Group" />
+    }
     @if (CanUngroup)
     {
         <EditorIconButton Icon="ungroup" Label="Ungroup selected group" OnClick="Ungroup" />

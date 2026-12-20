@@ -1,0 +1,64 @@
+<label class="field">
+    <span>@(Screenbug ? "File source" : "Image source")</span>
+    <select value="@(Source ?? "")" @onchange="ChooseSource">
+        <option value="">@(Screenbug ? "Static picture or video file" : "Static image file")</option>
+        @foreach (var image in Variables)
+        {
+            <option value="@image.Name">@(image.Linked is { } linked ? $"{image.Name} (shared: {linked.Name})" : image.Name)</option>
+        }
+        @if (Missing)
+        {
+            <option value="@Source">Missing variable: @Source</option>
+        }
+    </select>
+</label>
+@if (Image is { } variable)
+{
+<label class="field">
+    <span>For which show</span>
+    <select value="@(Show ?? "")" @onchange="Choose">
+        <option value="">Its usual one (@Label(variable.Context, variable.Offset))</option>
+        @if (Promo)
+        {
+            <option value="promoted">The show this promo promotes</option>
+        }
+        <option value="watching">Currently watching / before the break</option>
+        @for (int offset = 0; offset < GeneratedImageSelectors.MaxAhead; offset++)
+        {
+            <option value="@GeneratedImageSelectors.Format(GeneratedImageContext.UpNext, offset)">@Label(GeneratedImageContext.UpNext, offset)</option>
+        }
+    </select>
+</label>
+<p class="hint">The same variable can be used in several places, each for a different show.
+    @if (Promo)
+    {
+        <span>In program arguments: <code>@($"{{{GeneratedImageSelectors.Reference(variable.Name, Show)}}}")</code>.</span>
+    }
+</p>
+}
+else if (Variables.Count == 0)
+{
+    <p class="hint">Add a variable under <strong>Variable images</strong> to change the picture by show.</p>
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<GeneratedVariableImage> Variables { get; set; } = [];
+    [Parameter] public string? Source { get; set; }
+    [Parameter] public string? Show { get; set; }
+    [Parameter] public bool Promo { get; set; }
+    [Parameter] public bool Screenbug { get; set; }
+    [Parameter] public EventCallback<(string? Name, string? Show)> Changed { get; set; }
+
+    private GeneratedVariableImage? Image => Variables.FirstOrDefault(image => string.Equals(image.Name, Source, StringComparison.OrdinalIgnoreCase));
+    private bool Missing => !string.IsNullOrWhiteSpace(Source) && Image is null;
+    private Task ChooseSource(ChangeEventArgs e) => Changed.InvokeAsync(e.Value is string { Length: > 0 } name ? (name, Show) : (null, null));
+
+    private string Label(GeneratedImageContext context, int offset) => context == GeneratedImageContext.UpNext
+        ? offset == 0 ? "Up next" : $"Up next {offset + 1}"
+        : Promo && context == GeneratedImageContext.PromotedShow ? "The show this promo promotes"
+        : "Currently watching / before the break";
+
+    private Task Choose(ChangeEventArgs e) => Changed.InvokeAsync((Source,
+        GeneratedImageSelectors.TryParse(e.Value?.ToString(), out var context, out int offset)
+            ? GeneratedImageSelectors.Format(context, offset) : null));
+}

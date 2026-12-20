@@ -1,0 +1,16 @@
+<div class="inspector-head">
+    <span class="insp-kind" title="@Kind">@Kind</span>
+    <input type="text" class="insp-name" aria-label="Layer name" placeholder="Layer name" value="@Name" @onchange="Rename" />
+    @ChildContent
+    <EditorIconButton Icon="copy" Label="Duplicate layer" OnClick="Duplicate" />
+    <EditorIconButton Icon="trash" Label="Delete layer" Danger="true" OnClick="Remove" />
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Kind { get; set; } = "";
+    [Parameter] public string? Name { get; set; }
+    [Parameter] public EventCallback<ChangeEventArgs> Rename { get; set; }
+    [Parameter] public EventCallback Duplicate { get; set; }
+    [Parameter] public EventCallback Remove { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

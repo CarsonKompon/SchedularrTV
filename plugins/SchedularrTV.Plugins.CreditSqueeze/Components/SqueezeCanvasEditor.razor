@@ -1,4 +1,5 @@
 @using Microsoft.JSInterop
+@using SchedularrTV.Service.Images
 @using SchedularrTV.GeneratedPromos
 @using SkiaSharp
 @inject IJSRuntime JS
@@ -27,6 +28,13 @@
     }
     @if (Canvas is { } canvas)
     {
+        <CanvasVariableImages Variables="Look.VariableImages" Library="Library" Name="@((Look as SqueezeTemplate)?.Name)"
+                              Layers="Look.Canvases.SelectMany(design => design.Layers)" AssetCategory="@SqueezePackages.AssetCategory" Changed="Commit" />
+        @if (Look.VariableImages.Count > 0)
+        {
+            <CanvasImagePreview @bind-Current="_previewCurrent" @bind-Current:after="RefreshImages"
+                                @bind-Upcoming="_previewUpcoming" @bind-Upcoming:after="RefreshImages" />
+        }
         <CanvasWorkspace History="_history" Help="Drag to move; use the corner handle or numeric bounds to resize. Hold Shift while resizing to keep the starting aspect ratio. Ctrl/⌘ + scroll to zoom, middle-drag to pan, Ctrl/⌘ + 0 to fit. Add keyframes to animate the selected layer at the playhead.">
             <Tools><CanvasToolRail /></Tools>
             <Stage>
@@ -42,7 +50,7 @@
                     {
                         var pose = Pose(layer);
                         <div class="layer-box @(ReferenceEquals(_layer, layer) ? "selected" : "") @(layer.Locked ? "locked" : "") @(_time < layer.Start.TotalSeconds || layer.End is { } end && _time >= end.TotalSeconds ? "hidden-now" : "")" @key="layer"
-                             style="left:@Pct(pose.Left, canvas.Width);top:@Pct(pose.Top, canvas.Height);width:@Pct(pose.Width, canvas.Width);height:@Pct(pose.Height, canvas.Height);"
+                             style="left:@Pct(pose.Left, canvas.Width);top:@Pct(pose.Top, canvas.Height);width:@Pct(pose.Width, canvas.Width);height:@Pct(pose.Height, canvas.Height);transform:rotate(@(N(Rotation(layer)))deg);"
                              data-squeeze-layer="@canvas.Layers.IndexOf(layer)">
                             <span class="layer-tag">@layer.Name</span>
                             @if (ReferenceEquals(_layer, layer) && !layer.Locked)
@@ -119,7 +127,7 @@
                 </details>
             </Stage>
             <Inspector>
-                <div class="layer-actions"><Icon Name="layers" Size="14" /><strong class="ed-meta">Layers</strong><span class="ed-meta">@canvas.Layers.Count</span><span class="spacer"></span><span class="ed-meta">top first</span></div>
+                <CanvasLayerActions Selected="@(_layer is null ? 0 : 1)" />
                 <ol class="layer-list layer-tree" aria-label="Layers, top first">
                 @foreach (var item in canvas.Layers.AsEnumerable().Reverse())
                 {
@@ -137,13 +145,9 @@
                 }
                 @if (_layer is { } selected)
                 {
-                    <div class="inspector">
-                    <div class="inspector-head">
-                        <span class="insp-kind" title="@LayerKind(selected)">@LayerKind(selected)</span>
-                        <input class="insp-name" aria-label="Layer name" placeholder="Layer name" @bind="selected.Name" @bind:after="Commit" />
-                        <EditorIconButton Icon="copy" Label="Duplicate layer" OnClick="DuplicateLayer" />
-                        <EditorIconButton Icon="trash" Label="Delete layer" Danger="true" OnClick="RemoveLayer" />
-                    </div>
+                    <div class="inspector" aria-label="Layer settings">
+                    <CanvasInspectorHeader Kind="@LayerKind(selected)" Name="@selected.Name" Duplicate="DuplicateLayer" Remove="RemoveLayer"
+                                           Rename="async e => { selected.Name = e.Value?.ToString() ?? string.Empty; await Commit(); }" />
                     @if (selected.Kind is GeneratedLayerKind.Video or GeneratedLayerKind.Image or GeneratedLayerKind.Text)
                     {
                     <InspectorSection Title="@(selected.Kind == GeneratedLayerKind.Video ? "Video" : selected.Kind == GeneratedLayerKind.Image ? "Image" : selected.CreditsText is not null ? "Credits text" : "Text")"
@@ -179,7 +183,15 @@
                     }
                     @if (selected.Kind == GeneratedLayerKind.Image)
                     {
-                        <FilePathPicker Value="@selected.Path" ValueChanged="SetPath" Extensions="SchedularrTV.Service.Editor.FileBrowsing.Images" KeepCopyIn="@SqueezePackages.AssetCategory" Label="image" />
+                        <CanvasImageSource Variables="Look.VariableImages" Source="@selected.VariableImage" Show="@selected.VariableImageShow"
+                                           Changed="async choice => { (selected.VariableImage, selected.VariableImageShow) = choice; await Commit(); }" />
+                        @if (string.IsNullOrWhiteSpace(selected.VariableImage))
+                        {
+                            <div class="field"><span>Picture</span>
+                                <FilePathPicker Value="@selected.Path" ValueChanged="SetPath" Extensions="SchedularrTV.Service.Editor.FileBrowsing.Images"
+                                                KeepCopyIn="@SqueezePackages.AssetCategory" Label="picture" StartIn="Environment.SpecialFolder.MyPictures" />
+                            </div>
+                        }
                     }
                     @if (selected.Kind == GeneratedLayerKind.Text)
                     {
@@ -259,19 +271,16 @@
                     <InspectorSection Title="Layer FX" Name="layer-fx" IconName="wand" Badge="@FxBadge(FxOf(selected))">
                         <LayerFxEditor @key="selected" Effects="FxOf(selected)" EffectsChanged="SetFx" />
                     </InspectorSection>
-                    <InspectorSection Title="Transform" Name="transform">
-                        <div class="grid grid-4">
-                            @foreach (string field in new[] { "X", "Y", "Width", "Height" })
-                            {
-                                <label class="field"><span>@field</span><input type="number" step="1" value="@N(Coordinate(field))" @onchange="e => SetCoordinate(field, e)" /></label>
-                            }
-                        </div>
-                        <label class="field"><span>Opacity @((Opacity(selected) * 100).ToString("0"))%</span><input type="range" min="0" max="1" step="0.01" value="@N(Opacity(selected))" @onchange="SetOpacity" /></label>
+                    @{ var bounds = Pose(selected); }
+                    <CanvasTransform X="bounds.Left" Y="bounds.Top" Width="bounds.Width" Height="bounds.Height" Rotation="Rotation(selected)" Opacity="@(Opacity(selected) * 100)"
+                                     Animated="@(selected.Keyframes is { Count: > 0 })" Time="_time" AtKey="@(selected.Keyframes?.Any(IsCurrent) == true)"
+                                     SetX='e => SetCoordinate("X", e)' SetY='e => SetCoordinate("Y", e)' SetWidth='e => SetCoordinate("Width", e)' SetHeight='e => SetCoordinate("Height", e)'
+                                     SetRotation="SetRotation" SetOpacity="SetOpacity">
                         @if (selected.Video?.Episode == SqueezeCanvas.Credits)
                         {
                             <button type="button" class="btn btn-sm" title="Replace this layer's keyframes with a one-second full-screen-to-box animation" @onclick="AnimateIn"><Icon Name="keyframe" />Animate squeeze-in</button>
                         }
-                    </InspectorSection>
+                    </CanvasTransform>
                     <InspectorSection Title="Timing" Name="timing">
                         <div class="grid grid-2">
                             <label class="field"><span>Starts (s)</span><input type="number" min="0" step="0.1" value="@N(selected.Start.TotalSeconds)" @onchange="e => SetTiming(e, false)" /></label>
@@ -328,6 +337,12 @@
 
 @code {
     [Parameter, EditorRequired] public SqueezeLook Look { get; set; } = default!;
+    [Parameter] public List<GeneratedSharedImage> Library { get; set; } = [];
+    [Parameter] public AutomaticImages? Automatic { get; set; }
+    private string _previewCurrent = "Current programme";
+    private string _previewUpcoming = "Next programme\nA later programme";
+    private CanvasImages? _previewImages;
+    private string _previewNext = "Next programme";
     [Parameter, EditorRequired] public ChannelConfig Channel { get; set; } = default!;
     [Parameter] public EventCallback Changed { get; set; }
     [Parameter] public EventCallback<string?> SelectedRatio { get; set; }
@@ -555,6 +570,7 @@
     public async ValueTask DisposeAsync()
     {
         _disposed = true;
+        if (Automatic is not null) Automatic.Fetched -= PictureFetched;
         _videoStop.Cancel();
         if (_videoWork is not null) await _videoWork;
         foreach (var frame in _videoImages.Values) frame.Image.Dispose();
@@ -623,7 +639,7 @@
     private async Task SetOpacity(ChangeEventArgs e)
     {
         if (_layer is null || !float.TryParse(e.Value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out float value) || !float.IsFinite(value)) return;
-        value = Math.Clamp(value, 0, 1);
+        value = Math.Clamp(value / 100, 0, 1);
         if (_layer.Keyframes is { Count: > 0 })
         {
             SetPose(Pose(_layer));
@@ -644,7 +660,7 @@
         _previewSeconds = canvas is not null && double.IsFinite(canvas.TimelineSeconds) ? Math.Clamp(canvas.TimelineSeconds, 1, 900) : 60;
         _dragLayer = null;
         _sourceRatio = canvas?.AspectRatio ?? "16:9";
-        Refresh();
+        RefreshImages();
         if (changed) _ = SelectedRatio.InvokeAsync(canvas?.AspectRatio);
     }
     private async Task AddCanvas()
@@ -653,7 +669,7 @@
         var canvas = SqueezeCanvas.Create(_ratio); Look.Canvases.Add(canvas); _ratio = ""; Select(canvas); await Commit();
     }
     private async Task RemoveCanvas() { if (Canvas is not null) Look.Canvases.Remove(Canvas); Select(Look.Canvases.FirstOrDefault()); await Commit(); }
-    private async Task Commit() { Refresh(); await Changed.InvokeAsync(); _history?.Record(); }
+    private async Task Commit() { RefreshImages(); await Changed.InvokeAsync(); _history?.Record(); }
     private async Task Saved() { await Changed.InvokeAsync(); _history?.Record(); }
 
     // ---- Undo and redo ----
@@ -661,8 +677,18 @@
     // Every change committed to the look, to step back and forward through (the editor is made anew for each look).
     private SchedularrTV.Service.Editor.CanvasHistory? _history;
 
-    protected override void OnInitialized() =>
+    protected override void OnInitialized()
+    {
+        if (Automatic is not null) Automatic.Fetched += PictureFetched;
         _history = new SchedularrTV.Service.Editor.CanvasHistory(() => SchedularrTV.Service.Editor.CanvasSnapshots.Capture<SqueezeLook>(Look), RestoreSnapshot);
+    }
+
+    private void PictureFetched(AutomaticImageRequest request) => _ = InvokeAsync(() =>
+    {
+        if (_disposed || Canvas?.UsesVariableImages != true) return;
+        RefreshImages();
+        StateHasChanged();
+    });
 
     /// <summary>
     /// Puts an earlier (or undone) state of the look back, keeping the same canvas and layer selected (by their place)
@@ -683,7 +709,7 @@
         if (canvas is not null && double.IsFinite(canvas.TimelineSeconds)) _previewSeconds = Math.Clamp(canvas.TimelineSeconds, 1, 900);
         _time = Math.Clamp(_time, 0, LastTime);
         if (changed) _ = SelectedRatio.InvokeAsync(canvas?.AspectRatio);
-        Refresh();
+        RefreshImages();
         await Changed.InvokeAsync();
         StateHasChanged();
     }
@@ -801,7 +827,19 @@
         : SKRect.Create(layer.X, layer.Y, layer.Width, layer.Height);
     private float Opacity(GeneratedLayer layer) => DrawLayer(layer) is { } draw
         ? PromoAnimation.Pose(draw.Bounds, draw.Opacity, draw.Keyframes, TimeSpan.FromSeconds(_time)).Opacity : layer.Opacity;
-    private double Coordinate(string field) { var pose = Pose(_layer!); return field switch { "X" => pose.Left, "Y" => pose.Top, "Width" => pose.Width, _ => pose.Height }; }
+    private float Rotation(GeneratedLayer layer) => DrawLayer(layer) is { } draw
+        ? PromoAnimation.RotationAt(draw.Rotation, draw.Keyframes, TimeSpan.FromSeconds(_time)) : layer.Rotation ?? 0;
+    private async Task SetRotation(ChangeEventArgs e)
+    {
+        if (_layer is null || !float.TryParse(e.Value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out float value) || !float.IsFinite(value)) return;
+        if (_layer.Keyframes is { Count: > 0 })
+        {
+            SetPose(Pose(_layer));
+            _layer.Keyframes.First(IsCurrent).Rotation = value;
+        }
+        else _layer.Rotation = value;
+        await Commit();
+    }
     private async Task SetCoordinate(string field, ChangeEventArgs e)
     {
         if (_layer is null || !float.TryParse(e.Value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out float value) || !float.IsFinite(value)) return;
@@ -844,12 +882,24 @@
             new GeneratedKeyframe { At = TimeSpan.FromSeconds(1), X = pose.Left, Y = pose.Top, Width = pose.Width, Height = pose.Height }];
         _time = 1; await Commit();
     }
+    private void RefreshImages()
+    {
+        foreach (var image in Look.VariableImages)
+            image.Linked = GeneratedSharedImages.Find(Library, image.Shared);
+        var upcoming = _previewUpcoming.Split('\n', StringSplitOptions.TrimEntries);
+        _previewNext = upcoming[0];
+        _previewImages = Canvas?.UsesVariableImages == true ? new CanvasImages(Look.VariableImages, new(_previewCurrent),
+            [.. upcoming.Take(GeneratedImageSelectors.MaxAhead).Select(title => new CanvasImages.Subject(title))],
+            automatic: Automatic?.Lookup()) : null;
+        Refresh();
+    }
+
     private void Refresh() => RefreshPreview(requestVideo: true);
     private void RefreshPreview(bool requestVideo)
     {
         if (Canvas is null) return;
-        var job = Renderer.ForChannel(new SqueezeJob("__credits__", TimeSpan.Zero, TimeSpan.FromSeconds(_previewSeconds), new("Next programme", null, "8:30 PM", null), [],
-            Channel.Name, Look.Heading, Look.AccentColor, Canvas.BackgroundColor, 1, false, PromoPath: "__panel__", EndingShow: "Current programme")
+        var job = Renderer.ForChannel(new SqueezeJob("__credits__", TimeSpan.Zero, TimeSpan.FromSeconds(_previewSeconds), new(_previewNext, null, "8:30 PM", null), [],
+            Channel.Name, Look.Heading, Look.AccentColor, Canvas.BackgroundColor, 1, false, PromoPath: "__panel__", EndingShow: _previewCurrent)
         {
             Canvases = [Canvas],
             OcrTranscript = Canvas.UsesCreditsText
@@ -857,7 +907,7 @@
                     : SampleCredits()
                 : null
         }, Channel);
-        _composition = Canvas.Compose(job);
+        _composition = Canvas.Compose(job, previewImages: _previewImages);
         float scale = Math.Min(1, (_interactive ? 480f : 960f) / Math.Max(Canvas.Width, Canvas.Height));
         using var surface = SKSurface.Create(new SKImageInfo(Math.Max(1, (int)(Canvas.Width * scale)), Math.Max(1, (int)(Canvas.Height * scale))));
         surface.Canvas.Scale(scale);

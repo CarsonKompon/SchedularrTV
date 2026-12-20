@@ -190,10 +190,13 @@
     </details>
 
     </details>
-    <details class="studio-section">
-        <summary><Icon Name="image" /> Variable images (@(Template.VariableImages?.Count ?? 0))</summary>
-        <VariableImagesEditor Template="Template" Changed="Commit" />
-    </details>
+    <CanvasVariableImages Variables="@(Template.VariableImages ?? [])" Library="Editor.Working.Settings.GeneratedPromosSharedImages"
+                          Name="@Template.Name" Promo="true" Layers="Template.Layers" AssetCategory="@GeneratedPromoPackages.AssetCategory"
+                          UpdateList="images => Template.VariableImages = images.Count == 0 ? null : images" Changed="Commit">
+        <p class="hint">In external program arguments, use <code>{variable_image_01}</code> for the file path, or select a show with
+            <code>:promoted</code>, <code>:watching</code>, <code>:next</code> through <code>:next10</code>, as in <code>{variable_image_01:next2}</code>.
+            Upcoming shows follow the template’s grouping for Up Next text and TTS.</p>
+    </CanvasVariableImages>
 
     @if (Template.Generator is { } generator)
     {
@@ -563,18 +566,14 @@
             @if (_layer is { } selected)
             {
                 <div class="inspector" aria-label="Layer settings">
-                    <div class="inspector-head">
-                        <span class="insp-kind" title="@KindName(selected.Kind)">@KindName(selected.Kind)</span>
-                        <input type="text" class="insp-name" aria-label="Layer name" placeholder="Layer name" value="@selected.Name"
-                               @onchange="e => Set(() => selected.Name = Text(e))" />
+                    <CanvasInspectorHeader Kind="@KindName(selected.Kind)" Name="@selected.Name" Rename="e => Set(() => selected.Name = Text(e))"
+                                           Duplicate="() => DuplicateLayer(selected)" Remove="() => RemoveLayer(selected)">
                         @if (GeneratedPromoHierarchy.CanConvertToGroup(selected))
                         {
                             <EditorIconButton Icon="group" Label="Turn into a group (it takes the layer's place, animation, timing and Layer FX in every variant)"
                                               OnClick="() => ConvertToGroup(selected)" />
                         }
-                        <EditorIconButton Icon="copy" Label="Duplicate layer" OnClick="() => DuplicateLayer(selected)" />
-                        <EditorIconButton Icon="trash" Label="Delete layer" Danger="true" OnClick="() => RemoveLayer(selected)" />
-                    </div>
+                    </CanvasInspectorHeader>
                     @if (selected.Variant is { } ownerId)
                     {
                         <div class="ed-placing-layer">
@@ -798,33 +797,8 @@
                     }
                     else if (selected.Kind == GeneratedLayerKind.Image)
                     {
-                        <label class="field">
-                            <span>Image source</span>
-                            <select value="@selected.VariableImage" @onchange="e => SetVariableImage(selected, Optional(e))">
-                                <option value="">Static image file</option>
-                                @foreach (GeneratedVariableImage image in Template.VariableImages ?? [])
-                                {
-                                    <option value="@image.Name">@(image.Linked is { } linked ? $"{image.Name} (shared: {linked.Name})" : image.Name)</option>
-                                }
-                            </select>
-                        </label>
-                        @if (Template.VariableImages?.FirstOrDefault(image => string.Equals(image.Name, selected.VariableImage, StringComparison.OrdinalIgnoreCase)) is { } variable)
-                        {
-                            <label class="field">
-                                <span>For which show</span>
-                                <select value="@(selected.VariableImageShow ?? "")" @onchange="e => Set(() => selected.VariableImageShow = ShowSelector(Text(e)))">
-                                    <option value="">@($"Its usual one ({ImageShowName(GeneratedImageSelectors.Format(variable.Context, variable.Offset))})")</option>
-                                    @foreach (string selector in ImageShowSelectors)
-                                    {
-                                        <option value="@selector">@ImageShowName(selector)</option>
-                                    }
-                                </select>
-                            </label>
-                            <p class="hint">
-                                The same variable can be used by several layers, each for a different show. In program arguments this is
-                                <code>@($"{{{GeneratedImageSelectors.Reference(variable.Name, selected.VariableImageShow)}}}")</code>.
-                            </p>
-                        }
+                        <CanvasImageSource Variables="@(Template.VariableImages ?? [])" Promo="true" Source="@selected.VariableImage" Show="@selected.VariableImageShow"
+                                           Changed="choice => Set(() => (selected.VariableImage, selected.VariableImageShow) = choice)" />
                         @if (string.IsNullOrWhiteSpace(selected.VariableImage))
                         {
                         @(LayerFiles(selected, "image", FileBrowsing.Images, @"D:\Media\Promos\Logos\channel.png", Environment.SpecialFolder.MyPictures))
@@ -1077,34 +1051,15 @@
                     </InspectorSection>
 
                     @{ LayerPose selectedPose = GeneratedPromoEditing.PoseAt(Pose(selected), Time); }
-                    <InspectorSection Title="Transform" Name="transform">
-                    <Extra>
-                        @if (GeneratedPromoEditing.HasKeyframes(Pose(selected)))
-                        {
-                            <span title="@(CurrentKeyframe is null ? "Changing these adds a keyframe here" : "Editing this keyframe")">
-                                <Icon Name="keyframe" Size="11" /> @($"{_time:0.00}")s@(CurrentKeyframe is null ? "" : " · key")
-                            </span>
-                        }
-                    </Extra>
-                    <ChildContent>
-                    <div class="grid grid-4">
-                        <label class="field"><span>X</span><input type="number" value="@Number(Math.Round(selectedPose.X, 1))" @onchange="e => SetPoseValue(e, selected, (pose, value) => pose with { X = value })" /></label>
-                        <label class="field"><span>Y</span><input type="number" value="@Number(Math.Round(selectedPose.Y, 1))" @onchange="e => SetPoseValue(e, selected, (pose, value) => pose with { Y = value })" /></label>
-                        <label class="field"><span>Width</span><input type="number" min="1" value="@Number(Math.Round(selectedPose.Width, 1))" @onchange="e => SetPoseValue(e, selected, (pose, value) => pose with { Width = value })" /></label>
-                        <label class="field"><span>Height</span><input type="number" min="1" value="@Number(Math.Round(selectedPose.Height, 1))" @onchange="e => SetPoseValue(e, selected, (pose, value) => pose with { Height = value })" /></label>
-                    </div>
-                    <div class="grid grid-2">
-                        <label class="field" title="Degrees, clockwise">
-                            <span>Turn °</span>
-                            <input type="number" step="1" value="@Number(Math.Round(selectedPose.Rotation ?? 0, 1))"
-                                   @onchange="e => SetPoseValue(e, selected, (pose, value) => pose with { Rotation = value })" />
-                        </label>
-                        <label class="field">
-                            <span>Opacity @($"{selectedPose.Opacity:P0}")</span>
-                            <input type="range" min="0" max="100" value="@Number(Math.Round(selectedPose.Opacity * 100))"
-                                   @onchange="e => SetPoseValue(e, selected, (pose, value) => pose with { Opacity = value / 100 })" />
-                        </label>
-                    </div>
+                    <CanvasTransform X="selectedPose.X" Y="selectedPose.Y" Width="selectedPose.Width" Height="selectedPose.Height"
+                                     Rotation="@(selectedPose.Rotation ?? 0)" Opacity="@(selectedPose.Opacity * 100)"
+                                     Animated="GeneratedPromoEditing.HasKeyframes(Pose(selected))" Time="_time" AtKey="@(CurrentKeyframe is not null)"
+                                     SetX="e => SetPoseValue(e, selected, (pose, value) => pose with { X = value })"
+                                     SetY="e => SetPoseValue(e, selected, (pose, value) => pose with { Y = value })"
+                                     SetWidth="e => SetPoseValue(e, selected, (pose, value) => pose with { Width = value })"
+                                     SetHeight="e => SetPoseValue(e, selected, (pose, value) => pose with { Height = value })"
+                                     SetRotation="e => SetPoseValue(e, selected, (pose, value) => pose with { Rotation = value })"
+                                     SetOpacity="e => SetPoseValue(e, selected, (pose, value) => pose with { Opacity = value / 100 })">
                     <div class="ed-pin-row">
                         <span><Icon Name="perspective" Size="12" /> @(selectedPose.Corners is { IsSquare: false } ? "Corners pulled" : "Square")</span>
                         <div class="spacer"></div>
@@ -1128,8 +1083,7 @@
                     {
                         <p class="hint">Inside “@Label(holder)”: these are from the group's top-left corner, turned with it.</p>
                     }
-                    </ChildContent>
-                    </InspectorSection>
+                    </CanvasTransform>
 
                     @{ IGeneratedTiming timing = Timing(selected); }
                     <InspectorSection Title="Timing" Name="timing">
@@ -2679,18 +2633,6 @@
         .. Enumerable.Range(0, GeneratedImageSelectors.MaxAhead).Select(offset => GeneratedImageSelectors.Format(GeneratedImageContext.UpNext, offset))
     ];
 
-    private static string ImageShowName(string selector) =>
-        GeneratedImageSelectors.TryParse(selector, out GeneratedImageContext context, out int offset)
-            ? context switch
-            {
-                GeneratedImageContext.CurrentlyWatching => "What's on now / before the break",
-                GeneratedImageContext.UpNext => offset == 0 ? "The next show" : $"{offset + 1} shows ahead",
-                _ => "The show this promo is for"
-            }
-            : selector;
-
-    private static string? ShowSelector(string value) => string.IsNullOrWhiteSpace(value) ? null : value;
-
     // ---- Video layers ----
 
     private const string VideoFile = "file";
@@ -2737,15 +2679,6 @@
             : selector;
 
     /// <summary>Picks the variable image a layer shows. Its show choice stays when swapping variables, and goes with a static file.</summary>
-    private Task SetVariableImage(GeneratedLayer layer, string? name) => Set(() =>
-    {
-        layer.VariableImage = name;
-        if (name is null)
-        {
-            layer.VariableImageShow = null;
-        }
-    });
-
     /// <summary>Sets both alignments; top (the old, only, way) is stored as nothing, so older templates keep their render keys.</summary>
     private Task SetAlign(GeneratedLayer layer, GeneratedVerticalAlign vertical, GeneratedTextAlign horizontal) => Set(() =>
     {

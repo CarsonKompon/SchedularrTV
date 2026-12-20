@@ -1,0 +1,51 @@
+@using System.Globalization
+
+<InspectorSection Title="Transform" Name="transform">
+    <Extra>
+        @if (Animated)
+        {
+            <span title="@(AtKey ? "Editing this keyframe" : "Changing these adds a keyframe here")">
+                <Icon Name="keyframe" Size="11" /> @($"{Time:0.00}")s@(AtKey ? " · key" : "")
+            </span>
+        }
+    </Extra>
+    <ChildContent>
+        <div class="grid grid-4">
+            <label class="field"><span>X</span><input type="number" value="@Number(X)" @onchange="SetX" /></label>
+            <label class="field"><span>Y</span><input type="number" value="@Number(Y)" @onchange="SetY" /></label>
+            <label class="field"><span>Width</span><input type="number" min="1" value="@Number(Width)" @onchange="SetWidth" /></label>
+            <label class="field"><span>Height</span><input type="number" min="1" value="@Number(Height)" @onchange="SetHeight" /></label>
+        </div>
+        <div class="grid grid-2">
+            @if (CanRotate)
+            {
+                <label class="field" title="Degrees, clockwise"><span>Turn °</span>
+                    <input type="number" step="1" value="@Number(Rotation)" @onchange="SetRotation" /></label>
+            }
+            <label class="field"><span>Opacity @Math.Round(Opacity)%</span>
+                <input type="range" min="0" max="100" step="1" value="@Number(Math.Round(Opacity))" @onchange="SetOpacity" /></label>
+        </div>
+        @ChildContent
+    </ChildContent>
+</InspectorSection>
+
+@code {
+    [Parameter] public double X { get; set; }
+    [Parameter] public double Y { get; set; }
+    [Parameter] public double Width { get; set; }
+    [Parameter] public double Height { get; set; }
+    [Parameter] public double Rotation { get; set; }
+    [Parameter] public bool CanRotate { get; set; } = true;
+    [Parameter] public double Opacity { get; set; }
+    [Parameter] public double Time { get; set; }
+    [Parameter] public bool Animated { get; set; }
+    [Parameter] public bool AtKey { get; set; }
+    [Parameter] public EventCallback<ChangeEventArgs> SetX { get; set; }
+    [Parameter] public EventCallback<ChangeEventArgs> SetY { get; set; }
+    [Parameter] public EventCallback<ChangeEventArgs> SetWidth { get; set; }
+    [Parameter] public EventCallback<ChangeEventArgs> SetHeight { get; set; }
+    [Parameter] public EventCallback<ChangeEventArgs> SetRotation { get; set; }
+    [Parameter] public EventCallback<ChangeEventArgs> SetOpacity { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    private static string Number(double value) => value.ToString("0.#", CultureInfo.InvariantCulture);
+}

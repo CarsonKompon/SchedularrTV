@@ -375,11 +375,16 @@ public sealed class TemplatePackageTests : IDisposable
         template.Canvases[0].Layers.Add(new() { Kind = GeneratedLayerKind.Text, Text = "{next}", FontSize = 48, FontWeight = 600, Italic = true, X = 500, Width = 600, Height = 400,
             CreditsText = new() { FallbackText = "Thanks for watching {show}.", LinesPerPage = 5, MatchSourcePages = true } });
         template.Canvases[1].Layers.Add(new() { Kind = GeneratedLayerKind.Image, Path = Write("media/canvas-logo.png", "logo") });
+        var shared = new GeneratedSharedImage { DefaultPath = Write("media/default.png", "default"),
+            Shows = [new() { Show = "Example", Path = Write("media/example.png", "example") }] };
+        template.VariableImages.Add(new() { Name = "banner", Shared = shared.Id });
+        template.Canvases[1].Layers.Add(new() { Kind = GeneratedLayerKind.Image, VariableImage = "banner", VariableImageShow = "next2" });
         SqueezeLook original = mainLook ? new CreditSqueezeSection().WithOnly(template) : template;
-        string zip = await ExportAsync(_data, writer => SqueezePackages.ExportAsync(original, template.Name, writer));
+        string zip = await ExportAsync(_data, writer => SqueezePackages.ExportAsync(original, template.Name, writer, [shared]));
         await using var stream = File.OpenRead(zip);
         using var reader = await new TemplatePackages(_otherData).OpenAsync(stream);
-        var imported = await SqueezePackages.ImportAsync(reader, new TemplateAssets(_otherData));
+        List<GeneratedSharedImage> library = [];
+        var imported = await SqueezePackages.ImportAsync(reader, new TemplateAssets(_otherData), library: library);
         var saved = SchedulerConfigLoader.ConvertSection<CreditSqueezeSection>(new CreditSqueezeSection { Templates = [imported] })!;
         var loaded = Assert.Single(saved.Templates);
         Assert.True(loaded.UseCanvas);
@@ -397,6 +402,11 @@ public sealed class TemplatePackageTests : IDisposable
         Assert.True(loaded.Canvases[0].Layers[1].CreditsText!.MatchSourcePages);
         Assert.Equal(75, loaded.Recognition.MinimumConfidence);
         Assert.Equal("logo", File.ReadAllText(loaded.Canvases[1].Layers[1].Path!));
+        Assert.Equal("next2", loaded.Canvases[1].Layers[2].VariableImageShow);
+        var image = Assert.Single(library);
+        Assert.Equal(image.Id, Assert.Single(loaded.VariableImages).Shared);
+        Assert.Equal("default", File.ReadAllText(image.DefaultPath!));
+        Assert.Equal("example", File.ReadAllText(Assert.Single(image.Shows).Path!));
     }
 
     [Fact]
