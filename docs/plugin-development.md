@@ -35,6 +35,7 @@ The reference path above assumes a project under **`samples/<project>`**. Regist
 {
   "id": "acme.screen-bug",
   "name": "Screen bug",
+  "icon": "logo.png",
   "version": "1.0.0",
   "apiVersion": "1.12",
   "entryAssembly": "Acme.ScreenBug.dll",
@@ -55,6 +56,7 @@ The reference path above assumes a project under **`samples/<project>`**. Regist
 | Field | Contract |
 | --- | --- |
 | **`id`** | Stable lowercase identifier using letters, digits, dots, and dashes |
+| **`icon`** | Optional Plugins page artwork. Use a built-in icon name such as `image`, or package a square PNG, JPEG, WebP or SVG (up to 256 KiB) beside `plugin.json`. Use the filename only. The fallback is the first known page icon, then a puzzle piece. |
 | **`apiVersion`** | Same major as the host and no newer minor; current API is **1.8** |
 | **`entryAssembly`** | Assembly filename in the plugin folder |
 | **`entryType`** | Required when the entry assembly has multiple `IPlugin` implementations |

@@ -1,5 +1,25 @@
 .show-section { margin: 24px 0; }
-.show-season { border: 1px solid var(--line-strong); border-radius: 10px; margin: 12px 0; }
-.show-season summary { padding: 16px; cursor: pointer; font-weight: 600; }
-.show-season-body { padding: 0 16px 16px; }
+.collection-target { width: min(100%, 18rem); }
+.show-season { background: var(--panel-2); border-radius: var(--r); margin-top: 10px; }
+.show-season summary {
+    display: flex; align-items: center; gap: 10px; padding: 14px 16px; cursor: pointer;
+    list-style: none; border-radius: inherit;
+}
+.show-season summary::-webkit-details-marker { display: none; }
+.show-season summary:hover { background: var(--panel-3); }
+.show-season summary ::deep .season-chevron { color: var(--muted); transition: transform .15s; }
+.show-season[open] summary ::deep .season-chevron { transform: rotate(90deg); color: var(--accent); }
+.season-title { font-weight: 600; }
+.season-name { flex: 1; color: var(--muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.show-season-body { padding: 16px; border-top: 1px solid var(--line-strong); }
+.season-actions { margin-bottom: 10px; }
+.season-actions h3 { margin: 0; }
+.show-season-body .field { margin-top: 16px; }
 .show-season-body .media-table-wrap { margin-top: 16px; }
+@media (max-width: 600px) {
+    .show-season summary { flex-wrap: wrap; padding: 12px; gap: 8px; }
+    .season-title { margin-right: auto; }
+    .season-name { order: 1; flex-basis: 100%; padding-left: 24px; }
+    .season-name:empty { display: none; }
+    .show-season-body { padding: 12px; }
+}

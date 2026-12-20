@@ -294,7 +294,7 @@
         <li>On air, the songs play one after another from the music library (or the station is relayed), a hidden browser draws the page, and
             ffmpeg draws the visualizer from the sound itself, so it's always in step.</li>
         <li>Lyrics come from the library (Jellyfin's, or <code>.lrc</code> files beside songs in a music folder; timed where they are), else from LRCLIB online.</li>
-        <li>Add music folders in <a href="settings/app#local-library">App settings → Media library</a>.</li>
+        <li>Add music folders in <a href="settings/app#local-library">Settings → Media library</a>.</li>
     </ul>
 </details>
 
@@ -580,7 +580,7 @@
 
         if (library is not { IsConfigured: true })
         {
-            _choicesProblem = "No music library is set up: connect Jellyfin, or add a music folder, under App settings.";
+            _choicesProblem = "Connect Jellyfin or add a music folder in Settings.";
             return;
         }
 

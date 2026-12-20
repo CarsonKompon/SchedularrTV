@@ -1,0 +1,176 @@
+@implements IDisposable
+@inject PluginManager Manager
+@inject IJSRuntime JS
+
+<dialog class="modal installer" @ref="_dialog" aria-labelledby="install-heading">
+    <div class="modal-head">
+        <Icon Name="puzzle" Size="20" />
+        <h2 id="install-heading">@(_package is null ? "Install a plugin" : "Review installation")</h2>
+        <div class="spacer"></div>
+        <button type="button" class="btn btn-ghost btn-icon" aria-label="Close" disabled="@_installing" @onclick="Cancel">
+            <Icon Name="x" />
+        </button>
+    </div>
+    @if (_package is null)
+    {
+        <div class="drop-zone @(_dragging ? "dragging" : "")">
+            <Icon Name="upload" Size="28" />
+            @if (_reading)
+            {
+                <strong role="status">Reading @_filename…</strong>
+            }
+            else
+            {
+                <strong>Drop a plugin ZIP here</strong>
+                <span>or <span class="browse">choose a file</span></span>
+                <small>Single plugin or bundle · Up to @(PluginManager.MaxPackageBytes / 1024 / 1024) MB</small>
+            }
+            <InputFile OnChange="Read" accept=".zip" aria-label="Choose a plugin ZIP" disabled="@_reading"
+                       @ondragenter="() => _dragging = true" @ondragleave="() => _dragging = false" />
+        </div>
+        <p class="hint">You’ll review the plugin details before installing.</p>
+        <p class="hint">Plugins folder: <code>@Manager.Registry.UserDirectory</code></p>
+    }
+    else
+    {
+        <p class="hint">@_filename</p>
+        @foreach (var entry in _package.Entries)
+        {
+            <div class="review">
+                @if (entry.Manifest is { } plugin)
+                {
+                    <div class="row row-wrap">
+                        <strong>@(string.IsNullOrWhiteSpace(plugin.Name) ? plugin.Id : plugin.Name)</strong>
+                        <span class="pill pill-accent">@plugin.Version</span>
+                        @if (Manager.Registry.Find(plugin.Id) is { } current)
+                        {
+                            <span class="pill pill-warn">Replaces @current.Manifest.Version</span>
+                        }
+                    </div>
+                    @if (!string.IsNullOrWhiteSpace(plugin.Description)) { <p>@plugin.Description</p> }
+                    <div class="hint">
+                        @if (!string.IsNullOrWhiteSpace(plugin.Author)) { <span>By @plugin.Author · </span> }
+                        <code>@plugin.Id</code> · API @plugin.ApiVersion
+                    </div>
+                    @if (plugin.Dependencies.Count > 0)
+                    {
+                        <div class="hint">Dependencies: @string.Join(", ", plugin.Dependencies.Select(d => d.Optional ? $"{d.Id} (optional)" : d.Id))</div>
+                    }
+                }
+                @if (!entry.Ok) { <p class="field-error" role="alert">@entry.Message</p> }
+            </div>
+        }
+        @if (_package.CanInstall)
+        {
+            <p>Install @(_package.Entries.Count == 1 ? "this plugin" : $"these {_package.Entries.Count} plugins") on the next restart?</p>
+            <p class="hint">Only install plugins you trust. They run with the scheduler’s system access.</p>
+        }
+        else
+        {
+            <p class="hint">Nothing was installed. Choose a compatible ZIP to continue.</p>
+        }
+    }
+    @if (_error is not null) { <p class="field-error" role="alert">@_error</p> }
+    <div class="row row-wrap installer-actions">
+        @if (_package is not null)
+        {
+            <button class="btn btn-ghost" type="button" disabled="@_installing" @onclick="Reset">Change file</button>
+        }
+        <div class="spacer"></div>
+        <button class="btn" type="button" disabled="@_installing" @onclick="Cancel">Cancel</button>
+        @if (_package?.CanInstall == true)
+        {
+            <button class="btn btn-primary" type="button" disabled="@_installing" @onclick="Install">
+                @(_installing ? "Installing…" : _package.Entries.Count == 1 ? "Install" : "Install all")
+            </button>
+        }
+    </div>
+</dialog>
+
+@code {
+    [CascadingParameter] private LocalAccess Local { get; set; } = new(false);
+    [Parameter] public EventCallback<PluginInstallResult?> Closed { get; set; }
+    private readonly CancellationTokenSource _life = new();
+    private ElementReference _dialog;
+    private PluginPackage? _package;
+    private string? _filename, _error;
+    private bool _reading, _installing, _dragging;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        await using var module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/dialog.js");
+        await module.InvokeVoidAsync("showWithCancel", _dialog);
+    }
+
+    private async Task Read(InputFileChangeEventArgs e)
+    {
+        if (!Local.IsLocal || _reading || _package is not null) return;
+        _dragging = false;
+        _error = null;
+        if (e.FileCount != 1 || !e.File.Name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+        {
+            _error = "Choose one ZIP file.";
+            return;
+        }
+        if (e.File.Size > PluginManager.MaxPackageBytes)
+        {
+            _error = $"Choose a ZIP no larger than {PluginManager.MaxPackageBytes / 1024 / 1024} MB.";
+            return;
+        }
+        _reading = true;
+        _filename = e.File.Name;
+        var token = _life.Token;
+        try
+        {
+            await using var upload = e.File.OpenReadStream(PluginManager.MaxPackageBytes, token);
+            var package = await Manager.PreviewAsync(upload, token);
+            if (token.IsCancellationRequested) package.Dispose();
+            else _package = package;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception ex) { _error = $"Couldn’t read the ZIP: {ex.GetBaseException().Message}"; }
+        finally { _reading = false; }
+    }
+
+    private async Task Install()
+    {
+        if (!Local.IsLocal || _installing || _package?.CanInstall != true) return;
+        _installing = true;
+        _error = null;
+        try
+        {
+            var result = await Manager.InstallAsync(_package, CancellationToken.None);
+            await Close(result);
+        }
+        catch (Exception ex) { _error = $"Couldn’t install: {ex.GetBaseException().Message}"; }
+        finally
+        {
+            _installing = false;
+            if (_life.IsCancellationRequested) Reset();
+        }
+    }
+
+    private Task Cancel() => _installing ? Task.CompletedTask : Close(null);
+
+    private async Task Close(PluginInstallResult? result)
+    {
+        await using var module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/dialog.js");
+        await module.InvokeVoidAsync("close", _dialog);
+        await Closed.InvokeAsync(result);
+    }
+
+    private void Reset()
+    {
+        _package?.Dispose();
+        _package = null;
+        _error = null;
+    }
+
+    public void Dispose()
+    {
+        _life.Cancel();
+        _life.Dispose();
+        if (!_installing) Reset();
+    }
+}

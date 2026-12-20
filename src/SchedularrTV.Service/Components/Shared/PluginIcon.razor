@@ -1,0 +1,54 @@
+<span class="plugin-icon" aria-hidden="true">
+    @if (_image is not null)
+    {
+        <img src="@_image" alt="" width="32" height="32" @onerror="() => _image = null" />
+    }
+    else
+    {
+        <Icon Name="@_fallback" Size="22" />
+    }
+</span>
+
+@code {
+    [Parameter, EditorRequired] public PluginDescriptor Plugin { get; set; } = default!;
+    private PluginDescriptor? _previous;
+    private string? _image;
+    private string _fallback = "puzzle";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (ReferenceEquals(Plugin, _previous)) return;
+        var plugin = _previous = Plugin;
+        _image = null;
+        string? icon = plugin.Manifest.Icon;
+        _fallback = Icon.Exists(icon) ? icon! : plugin.Manifest.Pages.Select(page => page.Icon).FirstOrDefault(Icon.Exists) ?? "puzzle";
+        if (string.IsNullOrWhiteSpace(icon) || Icon.Exists(icon)) return;
+
+        if (plugin.Source == PluginSource.BuiltIn)
+        {
+            _image = icon;
+            return;
+        }
+
+        // Disabled plugins don't serve their wwwroot. Read only a small, local image beside the manifest.
+        if (plugin.Directory is null || icon.IndexOfAny(['/', '\\', ':', '\0']) >= 0) return;
+        string? type = Path.GetExtension(icon).ToLowerInvariant() switch
+        {
+            ".png" => "png", ".jpg" or ".jpeg" => "jpeg", ".webp" => "webp", ".svg" => "svg+xml", _ => null
+        };
+        if (type is null) return;
+        try
+        {
+            var file = new FileInfo(Path.Combine(plugin.Directory, icon));
+            if (!file.Exists || file.LinkTarget is not null || file.Length is 0 or > 262144) return;
+            byte[] bytes = new byte[file.Length];
+            await using var stream = file.OpenRead();
+            await stream.ReadExactlyAsync(bytes);
+            if (Plugin == plugin) _image = $"data:image/{type};base64,{Convert.ToBase64String(bytes)}";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            // Missing or unreadable artwork must not prevent plugin management.
+        }
+    }
+}

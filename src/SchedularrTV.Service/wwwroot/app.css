@@ -191,7 +191,20 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 18px 0; }
     content: ""; position: absolute; left: -14px; top: 9px; bottom: 9px; width: 3px;
     border-radius: 0 3px 3px 0; background: var(--accent-gradient);
 }
-.nav-item.active .icon { color: var(--accent); }
+/* Unassigned destinations, including plugin pages, inherit the label colour. */
+.nav-item .icon { color: var(--nav-color, inherit); }
+.nav-item[href=""] { --nav-color: #91a7ff; }
+.nav-item[href="channels"] { --nav-color: #5cd5ff; }
+.nav-item[href="collections"] { --nav-color: #b897ff; }
+.nav-item[href="ad-breaks"] { --nav-color: #ffac70; }
+.nav-item[href="library/shows"] { --nav-color: #57dfc4; }
+.nav-item[href="library/movies"] { --nav-color: #ff8fac; }
+.nav-item[href="settings"] { --nav-color: #87baff; }
+.nav-item[href="settings/app"] { --nav-color: #ccd5e4; }
+.nav-item[href="settings/plugins"] { --nav-color: #c499ff; }
+.nav-item[href="stats"] { --nav-color: #f6cf69; }
+.nav-item[href="performance"] { --nav-color: #8add8d; }
+.nav-item[href="docs"] { --nav-color: #bcd98a; }
 .nav-badge { margin-left: auto; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; display: grid; place-items: center; font-size: 11px; font-weight: 600; background: rgba(242, 103, 109, .18); color: var(--error); }
 
 .sidebar-foot { flex: none; padding-top: 16px; display: flex; flex-direction: column; gap: 8px; }
@@ -289,7 +302,6 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 18px 0; }
 .help-details > summary { cursor: pointer; color: var(--muted); padding: 6px 0; font-size: 13px; }
 .help-details[open] > summary { margin-bottom: 8px; }
 .help-details > summary:hover { color: var(--text); }
-.plugin-search { margin-bottom: 18px; max-width: 520px; }
 .heading-toggle { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .heading-toggle .collection-title { font-size: 17px; font-weight: 600; overflow-wrap: anywhere; }
 p.subtitle { margin: 4px 0 20px; }

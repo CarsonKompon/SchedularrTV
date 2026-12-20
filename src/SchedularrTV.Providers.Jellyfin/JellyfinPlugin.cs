@@ -13,6 +13,7 @@ public sealed class JellyfinPlugin : IBuiltInPlugin
     {
         Id = PluginId,
         Name = "Jellyfin",
+        Icon = "jellyfin.png",
         Version = typeof(JellyfinPlugin).Assembly.GetName().Version?.ToString(3) ?? "1.0.0",
         Description = "Reads shows, movies, collections and artwork from a Jellyfin server.",
         Author = "SchedularrTV",

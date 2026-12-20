@@ -8,6 +8,21 @@ namespace SchedularrTV.Service.Plugins;
 
 public sealed record PluginInstallResult(bool Ok, string Message, PluginManifest? Manifest = null);
 
+/// <summary>Holds the reviewed archive open until confirmation or dismissal. No files have been extracted.</summary>
+public sealed class PluginPackage : IDisposable
+{
+    internal PluginPackage(ZipArchive zip, IReadOnlyList<PluginInstallResult> entries)
+    {
+        Archive = zip;
+        Entries = entries;
+    }
+
+    internal ZipArchive Archive { get; }
+    public IReadOnlyList<PluginInstallResult> Entries { get; }
+    public bool CanInstall => Entries.Count > 0 && Entries.All(entry => entry.Ok);
+    public void Dispose() => Archive.Dispose();
+}
+
 /// <summary>
 /// Installs, removes, switches and configures plugins. Switching a plugin on or off and changing its settings apply
 /// at once; installing, updating and removing are staged for the next start, because a loaded plugin's code can't be
@@ -22,52 +37,66 @@ public sealed class PluginManager(PluginRegistry registry, AppRuntime runtime, I
 
     public PluginRegistry Registry => registry;
 
-    /// <summary>
-    /// Unpacks a plugin zip into the pending folder; it's moved into place and loaded on the next start. A zip of
-    /// several plugin folders (such as a release's all-plugins zip) installs each of them.
-    /// </summary>
-    public async Task<PluginInstallResult> InstallAsync(Stream package, CancellationToken cancellationToken)
+    public async Task<PluginPackage> PreviewAsync(Stream package, CancellationToken cancellationToken)
     {
         string temp = Path.Combine(Path.GetTempPath(), $"plugin-{Guid.NewGuid():N}.zip");
+        var file = new FileStream(temp, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 81920,
+            FileOptions.Asynchronous | FileOptions.DeleteOnClose);
+        ZipArchive? zip = null;
         try
         {
-            await using (FileStream file = File.Create(temp))
-            {
-                await package.CopyToAsync(file, cancellationToken).ConfigureAwait(false);
-            }
-
-            using ZipArchive zip = ZipFile.OpenRead(temp);
+            await package.CopyToAsync(file, cancellationToken).ConfigureAwait(false);
+            file.Position = 0;
+            zip = new ZipArchive(file, ZipArchiveMode.Read);
             IReadOnlyList<ZipArchiveEntry> manifests = Manifests(zip);
             if (manifests.Count == 0)
             {
-                return new PluginInstallResult(false, $"This zip has no {PluginLoader.ManifestFileName} at its top level or in its folders, so it isn't a plugin.");
+                throw new InvalidDataException($"No {PluginLoader.ManifestFileName} found. Choose a plugin ZIP or bundle.");
             }
 
-            if (manifests.Count == 1)
+            List<PluginInstallResult> entries = [];
+            HashSet<string> ids = new(StringComparer.OrdinalIgnoreCase);
+            foreach (var entry in manifests)
             {
-                return await InstallOneAsync(zip, manifests[0], cancellationToken).ConfigureAwait(false);
+                var result = await ProcessOneAsync(zip, entry, preview: true, cancellationToken).ConfigureAwait(false);
+                if (result.Manifest is { } manifest && !ids.Add(manifest.Id))
+                    throw new InvalidDataException($"The ZIP contains more than one plugin with ID '{manifest.Id}'.");
+                entries.Add(result);
             }
-
-            List<PluginInstallResult> results = [];
-            foreach (ZipArchiveEntry manifest in manifests)
-            {
-                results.Add(await InstallOneAsync(zip, manifest, cancellationToken).ConfigureAwait(false));
-            }
-
-            return new PluginInstallResult(results.All(result => result.Ok), string.Join(" ", results.Select(result => result.Message)));
+            return new PluginPackage(zip, entries);
         }
-        catch (InvalidDataException)
+        catch
         {
-            return new PluginInstallResult(false, "That file isn't a valid zip.");
+            zip?.Dispose();
+            await file.DisposeAsync().ConfigureAwait(false);
+            throw;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
+    }
+
+    public async Task<PluginInstallResult> InstallAsync(Stream package, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var preview = await PreviewAsync(package, cancellationToken).ConfigureAwait(false);
+            return await InstallAsync(preview, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
         {
             return new PluginInstallResult(false, $"Couldn't install the plugin: {ex.Message}");
         }
-        finally
-        {
-            File.Delete(temp);
-        }
+    }
+
+    public async Task<PluginInstallResult> InstallAsync(PluginPackage package, CancellationToken cancellationToken)
+    {
+        if (!package.CanInstall)
+            return new(false, string.Join(" ", package.Entries.Where(entry => !entry.Ok).Select(entry => entry.Message)));
+
+        List<PluginInstallResult> results = [];
+        foreach (var entry in Manifests(package.Archive))
+            results.Add(await ProcessOneAsync(package.Archive, entry, preview: false, cancellationToken).ConfigureAwait(false));
+
+        return results.Count == 1 ? results[0]
+            : new(results.All(result => result.Ok), string.Join(" ", results.Select(result => result.Message)));
     }
 
     /// <summary>
@@ -84,18 +113,22 @@ public sealed class PluginManager(PluginRegistry registry, AppRuntime runtime, I
             List<ZipArchiveEntry> found = [.. all.Where(entry => Depth(entry) == depth)];
             if (found.Count > 0)
             {
-                return depth == 0 ? [found[0]] : found;
+                if (depth == 0 && found.Count > 1)
+                    throw new InvalidDataException($"The ZIP contains multiple copies of {PluginLoader.ManifestFileName} at its root.");
+                return found;
             }
         }
 
         return [];
     }
 
-    private async Task<PluginInstallResult> InstallOneAsync(ZipArchive zip, ZipArchiveEntry manifestEntry, CancellationToken cancellationToken)
+    private async Task<PluginInstallResult> ProcessOneAsync(ZipArchive zip, ZipArchiveEntry manifestEntry, bool preview, CancellationToken cancellationToken)
     {
         try
         {
             string prefix = manifestEntry.FullName[..^manifestEntry.Name.Length];
+            if (manifestEntry.Length > 1024 * 1024)
+                return new(false, $"{manifestEntry.FullName} exceeds the 1 MB metadata limit.");
             PluginManifest? manifest;
             await using (Stream stream = manifestEntry.Open())
             {
@@ -133,11 +166,6 @@ public sealed class PluginManager(PluginRegistry registry, AppRuntime runtime, I
             }
 
             string staging = Path.Combine(registry.UserDirectory, PluginLoader.PendingFolder, manifest.Id);
-            if (Directory.Exists(staging))
-            {
-                Directory.Delete(staging, recursive: true);
-            }
-
             List<ZipArchiveEntry> files = [.. zip.Entries.Where(entry => entry.FullName.StartsWith(prefix, StringComparison.Ordinal) && entry.FullName.Length > prefix.Length)];
 
             // The upload limit applies to the compressed file; this stops a small zip unpacking to fill the disk.
@@ -146,19 +174,22 @@ public sealed class PluginManager(PluginRegistry registry, AppRuntime runtime, I
                 return new PluginInstallResult(false, $"This plugin unpacks to more than {MaxUnpackedBytes / 1024 / 1024} MB.", manifest);
             }
 
-            Directory.CreateDirectory(staging);
             string root = Path.GetFullPath(staging) + Path.DirectorySeparatorChar;
+            foreach (var entry in files)
+            {
+                string path = entry.FullName[prefix.Length..];
+                if (Path.IsPathRooted(path) || !Path.GetFullPath(path, root).StartsWith(root, StringComparison.Ordinal))
+                    return new(false, $"The ZIP contains an unsafe path: {entry.FullName}", manifest);
+            }
+            if (preview) return new(true, string.Empty, manifest);
+
+            if (Directory.Exists(staging)) Directory.Delete(staging, recursive: true);
+            Directory.CreateDirectory(staging);
             try
             {
                 foreach (ZipArchiveEntry entry in files)
                 {
-                    // Refuse entries that would escape the plugin's folder ("zip slip").
-                    string destination = Path.GetFullPath(Path.Combine(staging, entry.FullName[prefix.Length..]));
-                    if (!destination.StartsWith(root, StringComparison.OrdinalIgnoreCase))
-                    {
-                        Directory.Delete(staging, recursive: true);
-                        return new PluginInstallResult(false, $"The zip contains an unsafe path: {entry.FullName}", manifest);
-                    }
+                    string destination = Path.GetFullPath(entry.FullName[prefix.Length..], root);
 
                     if (entry.FullName.EndsWith('/') || entry.FullName.EndsWith('\\'))
                     {

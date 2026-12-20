@@ -1,0 +1,9 @@
+.plugin-icon {
+    display: grid; place-items: center; flex: none; width: 44px; height: 44px;
+    border-radius: 12px; color: var(--muted); background: var(--panel-2);
+}
+.plugin-icon img { object-fit: contain; border-radius: 6px; }
+@media (max-width: 580px) {
+    .plugin-icon { width: 34px; height: 34px; }
+    .plugin-icon img { width: 26px; height: 26px; }
+}

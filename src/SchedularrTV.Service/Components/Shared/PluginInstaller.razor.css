@@ -1,0 +1,19 @@
+.installer { width: min(540px, calc(100vw - 24px)); overflow-wrap: anywhere; }
+.drop-zone {
+    position: relative; display: grid; justify-items: center; text-align: center; gap: 6px;
+    padding: 32px 14px; background: var(--panel-2); border: 2px dashed var(--line-strong);
+    border-radius: var(--r-lg); color: var(--muted);
+}
+.drop-zone ::deep .icon { margin-bottom: 6px; color: var(--accent); }
+.drop-zone strong { color: var(--text); font-size: 16px; }
+.drop-zone .browse { color: var(--accent); text-decoration: underline; }
+.drop-zone small { margin-top: 10px; }
+.drop-zone:hover, .drop-zone:focus-within, .drop-zone.dragging {
+    border-color: var(--accent); background: var(--panel-3);
+}
+.drop-zone ::deep input[type=file] {
+    position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer;
+}
+.review { padding: 16px; margin-bottom: 10px; border-radius: var(--r); background: var(--panel-2); }
+.review p, .review .hint { margin: 8px 0 0; }
+.installer-actions { margin-top: 20px; }

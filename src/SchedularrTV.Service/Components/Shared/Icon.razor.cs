@@ -9,6 +9,7 @@ public partial class Icon
         ["lock"] = """<rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V6a4 4 0 0 1 8 0v4"/>""",
         ["unlock"] = """<rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V6a4 4 0 0 1 8 0"/>""",
         ["arrow-up"] = """<path d="m5 12 7-7 7 7M12 5v14"/>""",
+        ["upload"] = """<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 8l5-5 5 5M12 3v13"/>""",
         ["arrow-down"] = """<path d="m5 12 7 7 7-7M12 5v14"/>""",
         ["cursor"] = """<path d="m4 3 7 18 2-8 8-2L4 3Z"/>""",
         ["perspective"] = """<path d="m4 6 16-3v18L4 18V6ZM4 12h16M12 5v15"/><path d="M3 5h2v2H3zM19 2h2v2h-2zM3 17h2v2H3zM19 20h2v2h-2z"/>""",

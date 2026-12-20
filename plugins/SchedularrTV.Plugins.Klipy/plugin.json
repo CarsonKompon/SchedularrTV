@@ -1,6 +1,7 @@
 {
   "id": "images-klipy",
   "name": "Klipy GIF search",
+  "icon": "image",
   "version": "1.0.0",
   "description": "Powered by KLIPY. Finds animated GIFs for Variable Images in generated promos and overlays. Uses sticker search when transparent backgrounds are requested. Needs a Klipy API key; pictures are kept and reused with their animation intact.",
   "author": "SchedularrTV",

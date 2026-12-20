@@ -214,7 +214,7 @@
                     else
                     {
                         <p class="hint">
-                            No commercials found. Add them in <strong>App settings → Commercials library</strong>, then set up ad
+                            No commercials found. Add them in <strong>Settings → Commercials library</strong>, then set up ad
                             breaks under <strong>Ad Breaks</strong>.
                         </p>
                     }
@@ -479,7 +479,7 @@
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            _libraryError = $"Couldn't read the library ({ex.GetBaseException().Message}). Check your media sources under App settings.";
+            _libraryError = $"Couldn't read the library ({ex.GetBaseException().Message}). Check your media sources under Settings.";
         }
         finally
         {

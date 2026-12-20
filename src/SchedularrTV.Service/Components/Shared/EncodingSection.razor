@@ -1,0 +1,16 @@
+<details class="encoding-section">
+    <summary>
+        <Icon Name="@Symbol" Size="18" />
+        <strong>@Title</strong>
+        <span>@Summary</span>
+        <Icon Name="chevron-right" Class="disclosure" />
+    </summary>
+    <div class="encoding-controls">@ChildContent</div>
+</details>
+
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter, EditorRequired] public string Symbol { get; set; } = "";
+    [Parameter, EditorRequired] public string Summary { get; set; } = "";
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

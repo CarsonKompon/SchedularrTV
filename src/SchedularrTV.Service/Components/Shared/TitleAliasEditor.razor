@@ -1,15 +1,15 @@
 <div class="alias-editor">
     @foreach (TitleAlias alias in Aliases)
     {
-        <div class="row" @key="alias">
-            <span style="flex:1;">@alias.Name</span>
-            <label><input type="checkbox" checked="@alias.Preferred" @onchange="() => Prefer(alias)" /> Preferred name</label>
+        <div class="row row-wrap" @key="alias">
+            <span class="alias-name">@alias.Name</span>
+            <label class="check"><input type="checkbox" checked="@alias.Preferred" @onchange="() => Prefer(alias)" /> Preferred name</label>
             <button class="btn btn-sm btn-ghost" aria-label="@($"Remove alias {alias.Name}")" @onclick="() => Remove(alias)">Remove</button>
         </div>
     }
-    <div class="row">
-        <input aria-label="New alias" placeholder="Add an alternate name…" @bind="_name" @bind:event="oninput" @onkeydown="KeyDown" />
-        <button class="btn btn-sm" disabled="@(!CanAdd)" @onclick="Add">Add alias</button>
+    <div class="row row-wrap">
+        <input type="text" aria-label="New alias" placeholder="Add an alternate name…" @bind="_name" @bind:event="oninput" @onkeydown="KeyDown" />
+        <button class="btn" type="button" disabled="@(!CanAdd)" @onclick="Add"><Icon Name="plus" Size="14" />Add alias</button>
     </div>
 </div>
 

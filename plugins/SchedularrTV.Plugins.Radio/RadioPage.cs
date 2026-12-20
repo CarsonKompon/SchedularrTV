@@ -130,7 +130,7 @@ public sealed class RadioPreviews(RadioStore store, OnlineLookups online, IServi
         }
         else
         {
-            state = new NowPlayingState(null, now, null, "No music library is set up (Jellyfin, or a music folder under App settings).");
+            state = new NowPlayingState(null, now, null, "Connect Jellyfin or add a music folder in Settings.");
         }
 
         _samples[stationId] = (now, state);

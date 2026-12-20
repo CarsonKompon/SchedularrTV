@@ -1,6 +1,7 @@
 {
   "id": "generated-promos",
   "name": "Generated promos",
+  "icon": "wand",
   "version": "1.0.0",
   "description": "Renders promos from your own templates (text, artwork, music and voice-over) for the shows actually coming up. Install voice plugins for the voice-overs.",
   "author": "SchedularrTV",

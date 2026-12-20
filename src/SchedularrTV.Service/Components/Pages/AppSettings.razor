@@ -8,7 +8,7 @@
 @inject NavigationManager Navigation
 @implements IDisposable
 
-<PageHeader Title="App settings" Eyebrow="System">
+<PageHeader Title="Settings" Eyebrow="System">
     <ChildContent>Manage media, playback and startup.</ChildContent>
     <Actions>
         <button class="btn" type="button" @onclick="Onboarding.Open"><Icon Name="sparkles" Size="15" />Setup guide</button>
@@ -38,18 +38,10 @@ else if (_saved && !Form.IsDirty)
     <div class="banner banner-error" role="alert">@_error</div>
 }
 
-<nav class="settings-jump" aria-label="App settings sections">
-    <a href="settings/app#system">System</a>
-    <a href="settings/app#local-library">Media library</a>
-    <a href="settings/app#playout">ErsatzTV Next</a>
-    <a href="settings/app#tools">ffmpeg</a>
-    <a href="settings/app#commercials">Commercials</a>
-    <a href="settings/app#hardware">Video encoding</a>
-</nav>
 <UpdateSettings />
 
 <div class="card system-settings" id="system">
-    <div class="card-head"><h2>System and startup</h2><span class="muted">v@AppRuntime.Version</span></div>
+    <div class="card-head"><h2>System and startup</h2><span class="muted">v@(AppRuntime.Version)</span></div>
     <div class="system-controls">
         <label class="field">
             <span>Web UI port</span>
@@ -129,7 +121,7 @@ else if (_saved && !Form.IsDirty)
     <PerformanceSettings Form="Form" Changed="Edited" />
 </div>
 
-<div class="save-dock" role="region" aria-label="App settings" style="@(Form.IsDirty ? "" : "display:none;")">
+<div class="save-dock" role="region" aria-label="Settings" style="@(Form.IsDirty ? "" : "display:none;")">
     <div class="save-dock-text">
         <span class="status-dot warn"></span>
         <span>Unsaved app settings</span>

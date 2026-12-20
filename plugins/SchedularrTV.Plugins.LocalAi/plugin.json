@@ -1,6 +1,7 @@
 {
   "id": "local-ai",
   "name": "Local AI writer",
+  "icon": "sparkles",
   "version": "1.0.0",
   "description": "A free language model that runs on this computer and writes promo voice-overs and on-screen text naturally (\"Coming up next, SpongeBob, followed by even more SpongeBob!\"), even joking about the episode. No account or API costs. Or use a model from Ollama or LM Studio. Also transcribes episodes with Whisper, so promos can pick out their best moments.",
   "author": "SchedularrTV",

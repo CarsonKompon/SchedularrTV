@@ -191,7 +191,7 @@ public sealed class MusicPicker : ComponentBase
         {
             builder.AddContent(40, Hint(library is null
                 ? "That music library's plugin isn't installed or is switched off; there'll be no music."
-                : $"{library.Name} isn't set up yet (App settings); there'll be no music until it is.", warn: true));
+                : $"{library.Name} isn't set up yet (Settings); there'll be no music until it is.", warn: true));
             return;
         }
 

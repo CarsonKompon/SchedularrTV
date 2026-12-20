@@ -89,7 +89,7 @@ public static class FolderLayouts
         string promoFolder = clipRoots.Select(root => root.PromoFolder).FirstOrDefault(name => !string.IsNullOrWhiteSpace(name)) ?? "Promos";
         List<string> notes = [];
         List<FolderLevel> start = Start(promos.BaseQuery, null, brands, library, clipRoots, notes, "Leave the brand folder out to use promos from every brand.");
-        FolderLevel promoLevel = new("promo folder", [new FolderChoice(promoFolder, FolderState.Fixed, "Set per media folder in App settings")]);
+        FolderLevel promoLevel = new("promo folder", [new FolderChoice(promoFolder, FolderState.Fixed, "Set per media folder in Settings")]);
 
         List<FolderChoice> shows = [.. exampleShows.Take(3).Select(show => new FolderChoice(show, FolderState.Placeholder, "A show on this channel"))];
         if (exampleShows.Count == 0)
@@ -218,7 +218,7 @@ public static class FolderLayouts
         if (rootChoices.Count == 0)
         {
             rootChoices.Add(rootTag is null
-                ? new FolderChoice("‹a media folder›", FolderState.Placeholder, "Add one under App settings → Commercials library")
+                ? new FolderChoice("‹a media folder›", FolderState.Placeholder, "Add one under Settings → Commercials library")
                 : new FolderChoice(rootTag, library.Roots.Contains(rootTag, StringComparer.OrdinalIgnoreCase) ? FolderState.Found : FolderState.Missing,
                     $"A media folder tagged {rootTag}, or a folder named {rootTag}"));
         }

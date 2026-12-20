@@ -69,7 +69,10 @@ else
         }
     </label>
 }
-<p class="hint">Match source keeps each video's frame rate; fixed rates drop or repeat frames to match the selected rate.</p>
+@if (AllowInheritance)
+{
+    <p class="hint">Match source keeps each video's frame rate; fixed rates drop or repeat frames to match the selected rate.</p>
+}
 
 @code {
     [Parameter, EditorRequired] public ChannelEncodingConfig Value { get; set; } = default!;

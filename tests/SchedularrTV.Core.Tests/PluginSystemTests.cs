@@ -1,4 +1,6 @@
+using System.IO.Compression;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using SchedularrTV.Core.Configuration;
@@ -40,6 +42,41 @@ public sealed class PluginSystemTests : IDisposable
 
     private static IConfiguration Config(params (string Key, string Value)[] values) =>
         new ConfigurationBuilder().AddInMemoryCollection(values.Select(pair => KeyValuePair.Create(pair.Key, (string?)pair.Value))).Build();
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Bundle_preview_stages_nothing_until_confirmed_and_requires_all_plugins_to_be_valid(bool complete)
+    {
+        using var host = Host.CreateDefaultBuilder().Build();
+        var runtime = new Service.Hosting.AppRuntime(_data, _data, host.Services.GetRequiredService<IHostApplicationLifetime>());
+        var registry = new PluginRegistry([], _data, null);
+        var manager = new PluginManager(registry, runtime, NullLogger<PluginManager>.Instance);
+        using var upload = new MemoryStream();
+        using (var zip = new ZipArchive(upload, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            foreach (var id in new[] { "first", "second" })
+            {
+                using (var writer = new StreamWriter(zip.CreateEntry($"{id}/plugin.json").Open()))
+                    writer.Write($$"""{"id":"{{id}}","name":"{{id}} plugin","version":"1.2.3","entryAssembly":"entry.dll"}""");
+                if (complete || id == "first") zip.CreateEntry($"{id}/entry.dll");
+            }
+        }
+        upload.Position = 0;
+        using var preview = await manager.PreviewAsync(upload, CancellationToken.None);
+        Assert.Equal(["first plugin", "second plugin"], preview.Entries.Select(entry => entry.Manifest!.Name));
+        Assert.All(preview.Entries, entry => Assert.Equal("1.2.3", entry.Manifest!.Version));
+        Assert.Equal(complete, preview.CanInstall);
+        Assert.False(registry.RestartRequired);
+        Assert.False(manager.IsPendingInstall("first"));
+
+        upload.SetLength(0); // Confirmation uses the reviewed copy, not the original upload.
+        var result = await manager.InstallAsync(preview, CancellationToken.None);
+        Assert.Equal(complete, result.Ok);
+        Assert.Equal(complete, registry.RestartRequired);
+        Assert.Equal(complete, manager.IsPendingInstall("first"));
+        Assert.Equal(complete, manager.IsPendingInstall("second"));
+    }
 
     [Fact]
     public void A_missing_dependency_keeps_a_plugin_from_loading_but_a_switched_off_one_only_makes_it_wait()

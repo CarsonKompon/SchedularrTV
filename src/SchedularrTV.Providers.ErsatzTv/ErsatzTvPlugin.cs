@@ -13,6 +13,7 @@ public sealed class ErsatzTvPlugin : IBuiltInPlugin
     {
         Id = PluginId,
         Name = "ErsatzTV Next",
+        Icon = "ersatztv.png",
         Version = typeof(ErsatzTvPlugin).Assembly.GetName().Version?.ToString(3) ?? "1.0.0",
         Description = "Writes channel lineups, playouts and guides for ErsatzTV Next, and can start and stop it with the scheduler.",
         Author = "SchedularrTV",

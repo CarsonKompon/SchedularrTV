@@ -1,0 +1,18 @@
+.encoding-section { margin-top: 10px; background: var(--panel-2); border-radius: var(--r); }
+summary {
+    display: grid; grid-template-columns: auto 1fr auto auto; align-items: center; gap: 12px;
+    list-style: none; cursor: pointer; padding: 15px 16px; border-radius: inherit;
+}
+summary::-webkit-details-marker { display: none; }
+summary:hover { background: var(--panel-3); }
+summary span { color: var(--muted); font-size: 13px; }
+summary ::deep .icon { color: var(--muted); }
+details[open] summary ::deep .disclosure { transform: rotate(90deg); color: var(--accent); }
+.encoding-controls { padding: 14px 16px; border-top: 1px solid var(--line-strong); }
+.encoding-controls ::deep > :first-child { margin-top: 0; margin-bottom: 14px; }
+.encoding-controls ::deep > :last-child { margin-bottom: 0; }
+@media (max-width: 760px) {
+    summary { grid-template-columns: auto 1fr auto; row-gap: 5px; padding: 12px; }
+    summary span { grid-column: 2; grid-row: 2; overflow-wrap: anywhere; }
+    .encoding-controls { padding: 12px; }
+}

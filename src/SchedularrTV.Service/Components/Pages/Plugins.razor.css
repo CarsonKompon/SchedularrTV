@@ -1,0 +1,14 @@
+.plugin-toolbar .search-field { min-width: min(100%, 15rem); }
+.plugin-toolbar input[type=search], .plugin-toolbar select {
+    background-color: var(--panel-2);
+    border: 1px solid var(--line-strong);
+}
+.plugin-toolbar .btn-primary { margin-left: auto; }
+@media (max-width: 600px) {
+    .plugin-head { align-items: flex-start; }
+    .plugin-info { overflow-wrap: anywhere; }
+    .plugin-actions { flex: 1 0 100%; justify-content: flex-end; flex-wrap: wrap; }
+}
+@media (max-width: 520px) {
+    .plugin-toolbar .search-field, .plugin-toolbar .btn-primary { flex-basis: 100%; max-width: none; }
+}

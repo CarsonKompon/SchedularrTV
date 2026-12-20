@@ -105,7 +105,7 @@ public sealed class RadioSound(
             if (library is not { IsConfigured: true } || song is null || stream is null)
             {
                 players.Set(station.Id, new NowPlayingState(null, DateTimeOffset.UtcNow, null,
-                    library is not { IsConfigured: true } ? "No music library is set up (Jellyfin, or a music folder under App settings)." : "No songs match this station's music."));
+                    library is not { IsConfigured: true } ? "Connect Jellyfin or add a music folder in Settings." : "No songs match this station's music."));
                 await PlayAsync(output, Silence(TimeSpan.FromSeconds(15), clock.Elapsed), clock, null, cancellationToken).ConfigureAwait(false);
                 continue;
             }

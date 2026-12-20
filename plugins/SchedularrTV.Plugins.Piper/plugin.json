@@ -1,6 +1,7 @@
 {
   "id": "tts-piper",
   "name": "Piper voices",
+  "icon": "mic",
   "version": "1.0.0",
   "description": "Free voices for generated promos that run offline on this computer. Download Piper and voices from this plugin's settings.",
   "author": "SchedularrTV",

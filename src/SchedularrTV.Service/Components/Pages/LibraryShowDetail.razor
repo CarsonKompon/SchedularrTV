@@ -85,7 +85,7 @@ else
             <div class="card-head">
                 <h2>Seasons &amp; episodes</h2>
                 <div class="spacer"></div>
-                <select aria-label="Collection to add to" @bind="_target">
+                <select class="collection-target" aria-label="Collection to add to" @bind="_target">
                     <option value="">Add to a collection…</option>
                     @foreach (string key in Editor.Working.GlobalCollections.Keys.OrderBy(key => key))
                     {
@@ -106,10 +106,15 @@ else
             {
                 SeasonDefaults settings = Season(season.Key);
                 <details class="show-season" @key="season.Key">
-                    <summary>@(season.Key == 0 ? "Specials" : $"Season {season.Key}") @SeasonName(settings) <span class="muted">· @season.Count() episodes</span></summary>
+                    <summary>
+                        <Icon Name="chevron-right" Class="season-chevron" />
+                        <span class="season-title">@(season.Key == 0 ? "Specials" : $"Season {season.Key}")</span>
+                        <span class="season-name">@SeasonName(settings)</span>
+                        <span class="pill pill-muted">@season.Count() @(season.Count() == 1 ? "episode" : "episodes")</span>
+                    </summary>
                     <div class="show-season-body">
-                        <div class="row"><h3>Season aliases</h3><div class="spacer"></div>
-                            <button class="btn btn-sm btn-primary" disabled="@(!HasTarget)" @onclick="() => Add(season.Key, null)">Add season to collection</button>
+                        <div class="row row-wrap season-actions"><h3>Season aliases</h3><div class="spacer"></div>
+                            <button class="btn btn-sm btn-primary" disabled="@(!HasTarget)" @onclick="() => Add(season.Key, null)"><Icon Name="plus" Size="14" />Add season to collection</button>
                         </div>
                         <TitleAliasEditor Aliases="settings.Aliases" Changed="Save" />
                         <label class="field" style="max-width:320px;"><span>Screen bug burned in</span>

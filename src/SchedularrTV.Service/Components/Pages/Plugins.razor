@@ -34,33 +34,7 @@ else if (Registry.RestartRequired)
     <div class="banner @(_messageOk ? "banner-ok" : "banner-error")" role="status">@_message</div>
 }
 
-<details class="card">
-    <summary>Install a plugin</summary>
-    @if (Local.IsLocal)
-    {
-        <p class="hint">
-            Upload a plugin or all-plugins <code>.zip</code>. Only install trusted plugins; they have the scheduler's system access.
-        </p>
-        <div class="row row-wrap" style="gap:10px;align-items:center;">
-            <InputFile OnChange="Install" accept=".zip" disabled="@_installing" aria-label="Plugin ZIP file" />
-            @if (_installing)
-            {
-                <span class="hint" style="margin:0;">Unpacking…</span>
-            }
-        </div>
-    }
-    else
-    {
-        <p class="hint">
-            Manage plugins from a browser on the scheduler's computer.
-        </p>
-    }
-    <p class="hint" style="margin-top:10px;">
-        Folder: <code>@Registry.UserDirectory</code>. Replace a plugin's folder and restart to update it.
-    </p>
-</details>
-
-<div class="toolbar">
+<div class="toolbar plugin-toolbar">
     <div class="search-field">
         <Icon Name="search" Size="15" />
         <input type="search" placeholder="Find a plugin…" aria-label="Find a plugin" @bind="_search" @bind:event="oninput" />
@@ -73,7 +47,21 @@ else if (Registry.RestartRequired)
     </select>
     @{ var results = FilteredPlugins().ToList(); }
     <span class="muted" role="status">@results.Count of @_plugins.Length</span>
+    @if (Local.IsLocal)
+    {
+        <button class="btn btn-primary" type="button" aria-haspopup="dialog" @onclick="() => _installerOpen = true">
+            <Icon Name="plus" Size="16" />Install a plugin
+        </button>
+    }
 </div>
+@if (!Local.IsLocal)
+{
+    <p class="hint">To install plugins, open this page on the scheduler’s computer.</p>
+}
+else if (_installerOpen)
+{
+    <PluginInstaller Closed="CloseInstaller" />
+}
 @if (results.Count == 0)
 {
     <div class="empty">No matching plugins. <button class="btn btn-sm" @onclick="ResetFilters">Clear filters</button></div>
@@ -88,6 +76,7 @@ else if (Registry.RestartRequired)
         bool wanted = row.Wanted;
         <div class="card plugin-card" @key="plugin.Id">
             <div class="plugin-head">
+                <PluginIcon Plugin="plugin" />
                 <div class="plugin-info">
                     <div class="row row-wrap" style="gap:8px;align-items:center;">
                         <strong>@plugin.Manifest.Name</strong>
@@ -165,6 +154,7 @@ else if (Registry.RestartRequired)
     <div class="modal-backdrop">
         <div class="modal" role="dialog" aria-modal="true" aria-label="@open.Manifest.Name settings">
             <div class="modal-head">
+                <PluginIcon Plugin="open" />
                 <h2>@open.Manifest.Name</h2>
                 <div class="spacer"></div>
                 <button class="btn btn-sm btn-icon btn-ghost" type="button" aria-label="Close" @onclick="CloseSettings"><Icon Name="x" Size="15" /></button>
@@ -253,7 +243,7 @@ else if (Registry.RestartRequired)
 
     private void ResetFilters() { _search = ""; _filter = "all"; }
 
-    private bool _installing;
+    private bool _installerOpen;
     private bool _restarting;
     private string? _message;
     private bool _messageOk;
@@ -323,38 +313,12 @@ else if (Registry.RestartRequired)
         plugin.Manifest.SettingsComponent is { Length: > 0 } name && plugin.Assembly?.GetType(name) is { } type
         && typeof(IComponent).IsAssignableFrom(type) ? type : null;
 
-    private async Task Install(InputFileChangeEventArgs e)
+    private void CloseInstaller(PluginInstallResult? result)
     {
-        if (!Local.IsLocal)
-        {
-            return;
-        }
-
-        _installing = true;
-        _message = null;
-        try
-        {
-            await using Stream upload = e.File.OpenReadStream(PluginManager.MaxPackageBytes);
-            PluginInstallResult result = await Manager.InstallAsync(upload, CancellationToken.None);
-            _message = result.Message;
-            _messageOk = result.Ok;
-        }
-        catch (IOException ex)
-        {
-            _message = ex.Message.Contains("exceeds", StringComparison.OrdinalIgnoreCase)
-                ? $"That file is larger than {PluginManager.MaxPackageBytes / 1024 / 1024} MB."
-                : $"Couldn't read the file: {ex.Message}";
-            _messageOk = false;
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            _message = $"Couldn't install the plugin: {ex.GetBaseException().Message}";
-            _messageOk = false;
-        }
-        finally
-        {
-            _installing = false;
-        }
+        _installerOpen = false;
+        if (result is null) return;
+        _message = result.Message;
+        _messageOk = result.Ok;
     }
 
     // Each action checks again: the controls are hidden or disabled for remote browsers, but a crafted event mustn't get through.

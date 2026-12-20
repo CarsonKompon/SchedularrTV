@@ -1,6 +1,7 @@
 {
   "id": "tts-minimax",
   "name": "MiniMax voices",
+  "icon": "mic",
   "version": "1.0.0",
   "description": "Natural-sounding paid voices for generated promos, including your account's cloned and designed ones.",
   "author": "SchedularrTV",

@@ -1,0 +1,7 @@
+Jellyfin icon (jellyfin.png), Jellyfin contributors, CC BY-SA 4.0
+https://github.com/jellyfin/jellyfin-ux/blob/master/branding/web/icon-transparent.png
+https://creativecommons.org/licenses/by-sa/4.0/
+
+ErsatzTV icon (ersatztv.png), ErsatzTV contributors
+https://github.com/ErsatzTV/ErsatzTV/blob/main/ErsatzTV/wwwroot/apple-touch-icon.png
+https://github.com/ErsatzTV/ErsatzTV/blob/main/LICENSE

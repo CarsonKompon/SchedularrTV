@@ -13,6 +13,7 @@ public sealed class PromosPlugin : IBuiltInPlugin
     {
         Id = BuiltInPluginIds.Promos,
         Name = "Promos",
+        Icon = "megaphone",
         Version = BuiltInPlugins.Version,
         Description = "Airs promo clips from your commercials library in breaks: what's up next, what's on later, and trailers for later in the week.",
         Author = "SchedularrTV",

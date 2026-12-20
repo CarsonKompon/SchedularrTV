@@ -85,7 +85,7 @@ public sealed class LowPowerNotice : ComponentBase
         builder.AddAttribute(41, "class", "meta");
         builder.AddAttribute(42, "style", "margin:6px 0 0;");
         builder.AddContent(43, $"Shown because SchedularrTV is using its low-power defaults on {HardwareProfile.Detected.Summary}. "
-                               + "Change this under App settings → Hardware and video encoding.");
+                               + "Change this under Settings → Video encoding.");
         builder.CloseElement();
 
         builder.CloseElement();

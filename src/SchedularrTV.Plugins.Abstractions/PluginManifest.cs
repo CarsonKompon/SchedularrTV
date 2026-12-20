@@ -40,6 +40,9 @@ public sealed class PluginManifest
 
     public string Name { get; set; } = string.Empty;
 
+    /// <summary>Icon name or an image filename beside plugin.json, for the Plugins page.</summary>
+    public string? Icon { get; set; }
+
     /// <summary>The plugin's own version, e.g. <c>1.2.0</c>.</summary>
     public string Version { get; set; } = "1.0.0";
 

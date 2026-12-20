@@ -738,7 +738,7 @@ public sealed class ResourceMonitor(
         {
             advice.Add(new PerformanceAdvice(AdviceLevel.Warning, "The CPU is nearly flat out",
                 $"The computer has averaged {systemCpu:0}% CPU over the last minute. Channels that can't encode in real time stutter and buffer. "
-                + "Turn off 24/7 on channels nobody needs instantly, lower the picture size or bitrate, or move encoding to the graphics card (App settings › Hardware and video encoding)."));
+                + "Turn off 24/7 on channels nobody needs instantly, lower the picture size or bitrate, or move encoding to the graphics card (Settings › Video encoding)."));
         }
 
         // The heaviest named work over the last minute (not ErsatzTV's channels, nor the app's own idling): the likeliest cause of a hitch.
@@ -777,13 +777,13 @@ public sealed class ResourceMonitor(
         {
             advice.Add(new PerformanceAdvice(AdviceLevel.Info, "ErsatzTV is encoding on the CPU",
                 $"{software} of {channels} channel{(channels == 1 ? " is" : "s are")} encoded on the processor. Choosing your graphics card under "
-                + "App settings › Hardware and video encoding › ErsatzTV channels (or on a channel's General tab, for just that one) usually cuts a channel's CPU by most of it."));
+                + "Settings › Video encoding › ErsatzTV channels (or on a channel's Playback tab, for just that one) usually cuts a channel's CPU by most of it."));
         }
 
         if (helperCpu > 20 && !LiveEncodingSettings.Current.Video.Encoder.Hardware)
         {
             advice.Add(new PerformanceAdvice(AdviceLevel.Info, "Live page channels are encoding on the CPU",
-                $"SchedularrTV's helpers are averaging {helperCpu:0}% CPU. Live page channels can encode on the graphics card instead: App settings › Hardware and video encoding."));
+                $"SchedularrTV's helpers are averaging {helperCpu:0}% CPU. Live page channels can encode on the graphics card instead: Settings › Video encoding."));
         }
 
         if (alwaysOn.Channels.Count > 0)

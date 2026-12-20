@@ -481,7 +481,7 @@ public static class SchedulerHost
             context.Response.StatusCode = StatusCodes.Status403Forbidden;
             context.Response.ContentType = "text/plain; charset=utf-8";
             await context.Response.WriteAsync(
-                "SchedularrTV only answers this computer. Turn on \"Allow other devices\" in App settings to open it from elsewhere.");
+                "SchedularrTV only answers this computer. Turn on \"Allow other devices\" in Settings to open it from elsewhere.");
         });
     }
 

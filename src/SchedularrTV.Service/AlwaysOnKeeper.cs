@@ -141,7 +141,7 @@ public sealed class AlwaysOnKeeper(
         }
         catch (UriFormatException)
         {
-            problem = $"ErsatzTV's address ({upstream}) isn't valid; check its bind address and port in App settings";
+            problem = $"ErsatzTV's address ({upstream}) isn't valid; check its bind address and port in Settings";
         }
 
         DateTimeOffset now = clock.GetUtcNow();

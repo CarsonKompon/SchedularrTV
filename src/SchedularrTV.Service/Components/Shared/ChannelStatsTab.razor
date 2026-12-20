@@ -638,7 +638,7 @@ else
                 ? $"Each user watching through {viewers.Name} Live TV."
                 : viewers.Name == "Plex"
                     ? "Add Plex's address and token below to count its Live TV viewers."
-                    : $"Set up {viewers.Name} (App settings or its plugin) to count its Live TV viewers.");
+                    : $"Set up {viewers.Name} in Settings or its plugin to count its Live TV viewers.");
         }
 
         yield return ("Direct", Audience.Sources.Contains("Direct") ? "Players pulling a channel straight from ErsatzTV (VLC, IPTV apps), counted as one."

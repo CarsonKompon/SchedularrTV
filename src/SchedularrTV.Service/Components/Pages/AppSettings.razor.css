@@ -1,5 +1,3 @@
-.settings-jump { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: -6px 0 18px; font-size: 13px; }
-.settings-jump a { padding: 4px 0; }
 .card[id] { scroll-margin-top: 16px; }
 .system-paths code { overflow-wrap: anywhere; }
 @media (max-width: 960px) {
