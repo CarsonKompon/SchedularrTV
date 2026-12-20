@@ -1,0 +1,49 @@
+@implements IDisposable
+@inject ConfigEditor Editor
+@inject ScheduleCoordinator Coordinator
+
+<div class="sidebar-foot">
+    <div class="status-card" role="status">
+        <span class="status-dot @_status.Style"></span>
+        <div style="min-width:0;">
+            <div class="status-title">@_status.Title</div>
+            <div class="status-sub">@_status.Detail</div>
+        </div>
+    </div>
+</div>
+
+@code {
+    private (string Style, string Title, string Detail) _status;
+
+    protected override void OnInitialized()
+    {
+        Editor.Changed += Refresh;
+        Coordinator.StateChanged += Refresh;
+        _status = ReadStatus();
+    }
+
+    private void Refresh() => InvokeAsync(() =>
+    {
+        var next = ReadStatus();
+        if (_status == next) return;
+        _status = next;
+        StateHasChanged();
+    });
+
+    private (string, string, string) ReadStatus()
+    {
+        string detail = Coordinator.LastBuiltAt is { } built ? $"Last build {built.ToLocalTime():HH:mm}" : "Not built yet";
+        if (Editor.Errors.Count is int count and > 0)
+            return ("error", count == 1 ? "1 config issue" : $"{count} config issues", detail);
+        if (Coordinator.IsBuilding)
+            return ("busy", "Building schedules", Coordinator.Progress is { } progress ? $"{progress.Percent:0}% complete" : detail);
+        if (Editor.IsDirty) return ("warn", "Unsaved changes", detail);
+        return ("", Coordinator.LastBuiltAt is null ? "Ready to set up" : "Schedules ready", detail);
+    }
+
+    public void Dispose()
+    {
+        Editor.Changed -= Refresh;
+        Coordinator.StateChanged -= Refresh;
+    }
+}

@@ -13,12 +13,19 @@
 @inject NavigationManager Navigation
 @inject IJSRuntime JS
 
+@{
+    UpdateSchedules();
+    int failures = Coordinator.Failures.Count;
+}
 <header class="dashboard-heading">
     <div><h1>Dashboard</h1><span class="dashboard-date">@DateTimeOffset.Now.ToString("dddd, d MMMM")</span></div>
-    <span class="pill @(Coordinator.Failures.Count > 0 ? "pill-warn" : Coordinator.IsBuilding ? "pill-accent" : "pill-muted")">
-        @if (Coordinator.IsBuilding) { <span class="spinner spinner-sm"></span> }
-        @(Coordinator.IsBuilding ? "Building schedules" : Coordinator.Failures.Count > 0 ? $"{Coordinator.Failures.Count} build failure(s)" : "Schedule overview")
-    </span>
+    @if (Coordinator.IsBuilding || failures > 0)
+    {
+        <span class="pill @(failures > 0 ? "pill-warn" : "pill-accent")" role="status">
+            @if (Coordinator.IsBuilding) { <span class="spinner spinner-sm"></span> }
+            @(Coordinator.IsBuilding ? "Building schedules" : failures == 1 ? "1 build failed" : $"{failures} builds failed")
+        </span>
+    }
 </header>
 
 <PluginFaultBanner Faults="Coordinator.PluginFaults" />
@@ -48,6 +55,10 @@
             {
                 <span class="copy-problem">Clipboard unavailable. Select and copy the address.</span>
             }
+            else if (_copied is not null)
+            {
+                <span>Address copied.</span>
+            }
             else
             {
                 <span>Add both URLs to your IPTV player.</span>
@@ -64,12 +75,12 @@
             <h2 id="audience-heading"><Icon Name="activity" Size="17" />Viewing</h2>
             <span class="panel-caption">Last 24 hours</span>
         </div>
-        <div class="audience-total">
-            <strong>@(_statsLoaded ? Duration(_recent.Sum(row => row.ViewerMinutes)) : "—")</strong>
-            <span>viewer time <span aria-hidden="true">·</span> @(_statsLoaded ? $"{_recent.Count} watched channels" : "awaiting history")</span>
-        </div>
         @if (_recent.Count > 0)
         {
+            <div class="audience-total">
+                <strong>@Duration(_recentMinutes)</strong>
+                <span>watched on @_recent.Count @(_recent.Count == 1 ? "channel" : "channels")</span>
+            </div>
             <ol class="audience-ranking" aria-label="Most watched channels in the last 24 hours">
                 @foreach (ChannelViewingTotal top in _recent.Take(3))
                 {
@@ -92,7 +103,7 @@
         }
         else
         {
-            <p class="audience-empty">@(_statsError is not null ? "Viewing history unavailable" : _statsLoaded ? "No viewing recorded in the last 24 hours" : "Loading viewing history…")</p>
+            <p class="audience-empty">@(_statsError is not null ? "Viewing history unavailable" : _statsLoaded ? "No viewing recorded" : "Loading viewing history…")</p>
         }
         <div class="history-leader" title="Based on retained viewing history">
             <span>Most watched overall</span>
@@ -111,7 +122,7 @@
     <dl class="dashboard-status" aria-label="Live overview">
         <div>
             <dt>On air</dt>
-            <dd><strong>@OnAirCount</strong><span>/ @(Editor.Working.Channels.Count(Editor.Working.IsActive) + Coordinator.External.Count) channels</span></dd>
+            <dd><strong>@_onAirCount</strong><span>/ @(Editor.Working.Channels.Count(Editor.Working.IsActive) + _external.Count) channels</span></dd>
         </div>
         <div title="@SampleDescription">
             <dt>Current viewers</dt>
@@ -119,7 +130,7 @@
         </div>
         <div>
             <dt>TV shows</dt>
-            <dd><strong>@(_showCount?.ToString("N0") ?? "—")</strong><span>@(_episodeCount is { } episodes ? $"{episodes:N0} episodes" : "loading library")</span></dd>
+            <dd><strong>@(_showCount?.ToString("N0") ?? "—")</strong><span>@(_episodeCount is { } episodes ? $"{episodes:N0} episodes" : _libraryError is null ? "loading library" : "unavailable")</span></dd>
         </div>
         <div>
             <dt>Movies</dt>
@@ -139,7 +150,7 @@
 @if (Editor.Warnings.Count > 0)
 {
     <details class="card">
-        <summary>@Editor.Warnings.Count configuration warning(s)</summary>
+        <summary>@Editor.Warnings.Count configuration @(Editor.Warnings.Count == 1 ? "warning" : "warnings")</summary>
         <ul>@foreach (string warning in Editor.Warnings) { <li>@warning</li> }</ul>
     </details>
 }
@@ -213,16 +224,16 @@
 <section class="card" aria-label="Channel guide">
     <div class="card-head">
         <h2>Guide</h2>
-        <span class="muted">@AllSchedules.Count channels · Local time</span>
-        <button type="button" class="btn btn-sm" style="margin-left:auto" disabled="@Coordinator.IsBuilding"
+        <span class="muted">@_schedules.Count @(_schedules.Count == 1 ? "channel" : "channels") · Local time</span>
+        <button type="button" class="btn btn-sm refresh-schedule" disabled="@Coordinator.IsBuilding"
                 title="Rebuild and publish all schedules from saved settings" @onclick="RefreshSchedule">
             @if (Coordinator.IsBuilding) { <span class="spinner spinner-sm"></span> }
             @(Coordinator.IsBuilding ? "Building schedule…" : "Refresh schedule")
         </button>
     </div>
-    @if (AllSchedules.Count > 0)
+    @if (_schedules.Count > 0)
     {
-        <GuideGrid Schedules="AllSchedules" />
+        <GuideGrid Schedules="_schedules" />
     }
     else
     {
@@ -242,6 +253,7 @@
     private IMediaSourceInfo[] _sources = [];
     private IReadOnlyList<MediaSourceActivity> _serverActivity = [];
     private IReadOnlyList<ChannelViewingTotal> _allTime = [], _recent = [];
+    private long _recentMinutes;
     private bool _statsLoaded, _copyFailed;
     private string? _statsError, _copied, _rebuilding, _rebuildError;
     private DateTimeOffset _statsAt = DateTimeOffset.MinValue;
@@ -250,8 +262,43 @@
     private string? _libraryError;
     private int _libraryVersion;
 
-    private IReadOnlyList<ChannelSchedule> AllSchedules => [.. Coordinator.Latest, .. Coordinator.External.Select(e => e.Schedule)];
-    private int OnAirCount => AllSchedules.Count(s => s.Entries.Any(e => e.Start <= DateTimeOffset.UtcNow && e.End > DateTimeOffset.UtcNow));
+    private IReadOnlyList<ChannelSchedule> _latest = [], _schedules = [];
+    private IReadOnlyList<ExternalChannel> _external = [];
+    private int _onAirCount;
+    private DateTimeOffset _nextAirChange;
+
+    private void UpdateSchedules()
+    {
+        var latest = Coordinator.Latest;
+        var external = Coordinator.External;
+        var now = DateTimeOffset.UtcNow;
+        if (!ReferenceEquals(latest, _latest) || !ReferenceEquals(external, _external))
+        {
+            _latest = latest;
+            _external = external;
+            _schedules = external.Count == 0 ? latest : [.. latest, .. external.Select(e => e.Schedule)];
+        }
+        else if (now < _nextAirChange) return;
+
+        // Progress events and audience polls don't affect airtime. Recheck at the next start or end.
+        _onAirCount = 0;
+        _nextAirChange = DateTimeOffset.MaxValue;
+        foreach (var schedule in _schedules)
+        {
+            foreach (var entry in schedule.Entries)
+            {
+                if (entry.End <= now) continue;
+                if (entry.Start > now)
+                {
+                    if (entry.Start < _nextAirChange) _nextAirChange = entry.Start;
+                    continue;
+                }
+                _onAirCount++;
+                if (entry.End < _nextAirChange) _nextAirChange = entry.End;
+                break;
+            }
+        }
+    }
     private string ChannelName(string id) => Editor.FindChannel(id)?.Name ?? Coordinator.External.FirstOrDefault(e => e.Schedule.ChannelId == id)?.Schedule.ChannelName ?? id;
     private bool HasRecentSample => Recorder.LastSample is { } sample && DateTimeOffset.UtcNow - sample < TimeSpan.FromMinutes(2);
     private string SampleDescription => Recorder.LastSample is { } sample ? $"Last sampled {sample.ToLocalTime():ddd HH:mm:ss}" : "No audience sample recorded yet";
@@ -321,6 +368,7 @@
                         var totals = await Task.Run(() => (Viewing.ChannelTotals(0, now + 1), Viewing.ChannelTotals(now + 1 - 1440, now + 1)), token);
                         _allTime = totals.Item1;
                         _recent = totals.Item2;
+                        _recentMinutes = _recent.Sum(row => row.ViewerMinutes);
                         _statsLoaded = true;
                         _statsError = null;
                     }
@@ -347,15 +395,26 @@
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
     }
 
+    private int _copyVersion;
     private async Task Copy(string url)
     {
+        int version = ++_copyVersion;
+        var token = _life.Token;
         try
         {
             await JS.InvokeVoidAsync("navigator.clipboard.writeText", url);
+            if (version != _copyVersion || token.IsCancellationRequested) return;
             _copied = url;
             _copyFailed = false;
+            StateHasChanged();
+            await Task.Delay(TimeSpan.FromSeconds(2), token);
+            if (version == _copyVersion) _copied = null;
         }
-        catch (JSException) { _copyFailed = true; }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (JSException)
+        {
+            if (version == _copyVersion) { _copied = null; _copyFailed = true; }
+        }
         catch (JSDisconnectedException) { }
     }
 

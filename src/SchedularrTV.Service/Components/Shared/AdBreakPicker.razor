@@ -15,11 +15,11 @@
         </span>
     }
 
-    @if (Available.Count > 0)
+    @if (Available is { Count: > 0 } available)
     {
         <select class="ab-add" aria-label="Add an ad break" value="" @onchange="AddFromSelect">
             <option value="">+ Add an ad break…</option>
-            @foreach (string name in Available)
+            @foreach (string name in available)
             {
                 <option value="@name">@name</option>
             }

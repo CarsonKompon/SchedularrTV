@@ -71,15 +71,15 @@ else
             <label class="field">
                 <span>Source channel</span>
                 <select @bind="_copySourceId">
-                    <option value="">-- pick a channel --</option>
+                    <option value="">Choose a channel</option>
                     @foreach (var source in Editor.Working.Channels.Where(channel => channel.Id != _channel.Id).OrderBy(channel => channel.Number))
                     {
                         <option value="@source.Id">@source.Number - @source.Name</option>
                     }
                 </select>
             </label>
-            <p class="hint">Replaces this channel's settings. Its name, number, ID, and logo are kept.</p>
-            <div class="row">
+            <p class="hint">Replaces settings but keeps this channel’s name, number, ID, logo, enabled status and mirror settings.</p>
+            <div class="row row-wrap">
                 <button class="btn btn-primary btn-sm" type="button" disabled="@string.IsNullOrWhiteSpace(_copySourceId)" @onclick="CopyFrom">Copy settings</button>
                 <button class="btn btn-sm" type="button" @onclick="() => _copyOpen = false">Cancel</button>
             </div>
@@ -96,18 +96,16 @@ else
 
     <div @key="_channel">
     <nav class="tabs channel-tabs" aria-label="Channel sections">
-        @foreach ((string key, string label, string icon) in AllTabs)
+        @foreach (var tab in _tabs)
         {
-            <a class="tab @(_tab == key ? "active" : "")" aria-current="@(_tab == key ? "page" : null)"
-               href="@Nav.GetUriWithQueryParameter("tab", key == "general" ? null : key)"><Icon Name="@icon" Size="15" />@label</a>
+            <a @key="tab.Key" class="tab @(_tab == tab.Key ? "active" : "")" aria-current="@(_tab == tab.Key ? "page" : null)"
+               href="@tab.Href"><Icon Name="@tab.Icon" Size="15" />@tab.Label</a>
         }
     </nav>
 
     <div @key="_tab">
-    @if (_tab is "general" or "playback")
+    @if (_tab == "general")
     {
-        @if (_tab == "general")
-        {
         <div class="card">
             <label class="check">
                 <input type="checkbox" checked="@(_channel.Disabled != true)"
@@ -155,9 +153,9 @@ else
 
             <div class="field">
                 <span>Logo</span>
-                <div class="row" style="gap:14px;align-items:flex-start;">
+                <div class="logo-fields">
                     <div class="logo-drop">
-                        <InputFile OnChange="OnLogoSelected" accept="@LogoStore.Accept" title="Drop an image here, or click to choose one" />
+                        <InputFile OnChange="OnLogoSelected" accept="@LogoStore.Accept" disabled="@_uploading" aria-label="Upload channel logo" title="Drop or choose an image" />
                         @if (string.IsNullOrWhiteSpace(_channel.Logo))
                         {
                             <span>Drop an image here<br />or click to choose</span>
@@ -168,34 +166,58 @@ else
                         }
                     </div>
 
-                    <div style="flex:1;">
-                        @if (_logoError is not null)
+                    <div class="logo-options">
+                        @if (_uploading)
+                        {
+                            <p class="hint" role="status">Uploading logo…</p>
+                        }
+                        else if (_logoError is not null)
                         {
                             <p class="field-error" role="alert" style="margin:0 0 6px;">@_logoError</p>
                         }
                         else
                         {
                             <p class="hint" style="margin:0 0 6px;">
-                                PNG, JPEG, GIF or WebP, up to @(LogoStore.MaxBytes / (1024 * 1024))MB.
-                                Shown in the guide and the channel list.
+                                PNG, JPEG, GIF or WebP up to @(LogoStore.MaxBytes / (1024 * 1024)) MB.
                             </p>
                         }
 
-                        <input type="text" value="@_channel.Logo" aria-label="Logo URL" placeholder="Or paste an image URL"
-                               @onchange="e => { _channel.Logo = Text(e); Editor.MarkDirty(); }" />
+                        <input type="text" value="@_channel.Logo" disabled="@_uploading" aria-label="Logo URL" placeholder="Or paste an image URL"
+                               @onchange="e => { _logoError = null; _channel.Logo = Text(e); Editor.MarkDirty(); }" />
 
                         @if (!string.IsNullOrWhiteSpace(_channel.Logo))
                         {
-                            <button class="btn btn-sm btn-danger" type="button" style="margin-top:8px;" @onclick="RemoveLogo">Remove logo</button>
+                            <button class="btn btn-sm btn-danger" type="button" disabled="@_uploading" style="margin-top:8px;" @onclick="RemoveLogo">Remove logo</button>
                         }
                     </div>
                 </div>
             </div>
         </div>
 
+        @if (_channel.MirrorOf is null)
+        {
+            <div class="card">
+                <div class="card-head"><h2>Default programming</h2></div>
+                <p class="hint">Plays between scheduled blocks and fixed starts.</p>
+                @if (_channel.BaseRotation is null)
+                {
+                    <button class="btn btn-sm" @onclick="() => { _channel.BaseRotation = new ContentSelector(); Editor.MarkDirty(); }">
+                        Choose what plays
+                    </button>
+                }
+                else
+                {
+                    <SelectorEditor Selector="_channel.BaseRotation" Label="Fallback programming"
+                                    Changed="Editor.MarkDirty"
+                                    OnRemove="() => { _channel.BaseRotation = null; Editor.MarkDirty(); }" />
+                }
+            </div>
+            <ChannelSchedulingGrid Channel="_channel" Resetting="_resetting" ResetMessage="@_resetMessage" OnReset="ResetRotation" />
         }
-
-        RenderFragment playback = @<div class="card">
+    }
+    else if (_tab == "playback")
+    {
+        <div class="card">
             <div class="card-head"><h2>Playback</h2></div>
             <label class="check">
                 <input type="checkbox" checked="@(_channel.AlwaysOn ?? false)"
@@ -215,7 +237,7 @@ else
                     </select>
                 </label>
                 <p class="hint">
-                    Choose how watched-only features treat 24/7 playback. Keep-alive playback is excluded from viewing stats.
+                    Automatic 24/7 playback never counts towards viewing stats.
                 </p>
                 @if (AlwaysOn.Statuses.FirstOrDefault(candidate => candidate.Number == _channel.Number) is { } status)
                 {
@@ -229,7 +251,7 @@ else
                     }
                 }
             }
-        </div>;
+        </div>
 
         RenderFragment encoding = @<div class="card">
             <div class="card-head"><h2>Encoding</h2></div>
@@ -262,12 +284,12 @@ else
                 Blank dimensions use the source size or app defaults. Dimensions round down to even pixels.
             </p>
             <p class="hint">
-                Overrides <a href="settings/app">app encoding defaults</a>. Explicit overrides re-encode video, including passthrough channels.
+                Overriding <a href="settings/app">app defaults</a> re-encodes video, even on passthrough channels.
                 Saving encoding changes restarts ErsatzTV and briefly interrupts viewers.
             </p>
         </div>;
 
-        RenderFragment tracks = @<div class="card">
+        <div class="card">
             <div class="card-head"><h2>Audio and subtitles</h2></div>
             <div class="grid grid-2">
                 <label class="field">
@@ -285,7 +307,7 @@ else
                 </label>
             </div>
             <p class="hint">
-                Enter languages in order, separated by commas (English, Japanese or en, ja). Falls back to the file's default audio.
+                List languages in preference order (English, Japanese or en, ja). If none match, the file’s default audio plays.
             </p>
             @if ((_channel.Tracks?.EffectiveSubtitles ?? SubtitleMode.Off) != SubtitleMode.Off)
             {
@@ -300,7 +322,7 @@ else
                     <span>Only when the audio is in another language</span>
                 </label>
                 <p class="hint">
-                    Programmes already in a subtitle language then get only a forced track (signs and foreign dialogue), if they have one.
+                    If the audio matches a subtitle language, only forced subtitles (signs and foreign dialogue) appear.
                 </p>
                 <label class="check">
                     <input type="checkbox" checked="@(_channel.Tracks?.AvoidHearingImpaired ?? false)"
@@ -310,14 +332,13 @@ else
                 <p class="hint">
                     @if (_channel.Tracks?.EffectiveSubtitles == SubtitleMode.Selectable)
                     {
-                        <text>Viewers switch the track on in their player. Only text subtitles (SRT, ASS, WebVTT) can be a track;
-                            programmes with only picture subtitles (PGS, DVD) go without. </text>
+                        <text>Players can switch on text subtitles (SRT, ASS, WebVTT). Picture subtitles (PGS, DVD) are skipped. </text>
                     }
                     else
                     {
-                        <text>Every viewer sees them. Burning in re-encodes the video, including on passthrough channels. </text>
+                        <text>Burn-in shows subtitles to everyone and re-encodes video, even on passthrough channels. </text>
                     }
-                    Subtitles inside the file and subtitle files beside it (<code>Episode.en.srt</code>, <code>Episode.en.forced.srt</code>) are both used.
+                    Supports embedded subtitles and nearby files such as <code>Episode.en.srt</code> and <code>Episode.en.forced.srt</code>.
                 </p>
             }
             <datalist id="track-languages">
@@ -330,99 +351,19 @@ else
                 Tracks are read from each file before it airs, so the files must be reachable from this computer.
                 Changing the subtitle setting restarts ErsatzTV and briefly interrupts viewers.
             </p>
-        </div>;
-
-        RenderFragment grid = @<div class="card">
-            <div class="card-head"><h2>Scheduling grid</h2></div>
-            <div class="grid grid-2">
-                <DurationInput Label="Programme start interval" Value="_channel.PadToNearest"
-                               ValueChanged="v => { _channel.PadToNearest = v; Editor.MarkDirty(); }" />
-                <DurationInput Label="Maximum ad break" Value="_channel.MaxBreak"
-                               ValueChanged="v => { _channel.MaxBreak = v; Editor.MarkDirty(); }" />
-                <DurationInput Label="Minimum time between ad breaks" Value="_channel.MinTimeBetweenBreaks"
-                               ValueChanged="v => { _channel.MinTimeBetweenBreaks = v; Editor.MarkDirty(); }" />
-            </div>
-            <p class="hint">
-                Leave the grid blank for back-to-back programming with no advert breaks at all. With a minimum time between
-                breaks, short programmes (music videos, say) play back to back until that long has passed since the last
-                break, rather than each getting its own. Mid-rolls keep their own settings and don't count.
-            </p>
-
-            <label class="check">
-                <input type="checkbox" checked="@(_channel.StackToFill ?? false)"
-                       @onchange="e => { _channel.StackToFill = (bool)(e.Value ?? false); Editor.MarkDirty(); }" />
-                <span>Fill a slot with more episodes of the same show</span>
-            </label>
-            <p class="hint">
-                Adds whole episodes to fill a slot, with breaks between them.
-            </p>
-
-            <label class="field">
-                <span>Grid anchor <span class="opt">(blank = local midnight)</span></span>
-                <input type="datetime-local" value="@AnchorText()" @onchange="SetAnchor" />
-            </label>
-            <p class="hint">
-                Slot boundaries and rebuilds align to this time.
-            </p>
-
-            <p class="hint">
-                Reset to start each collection from its first episode.
-            </p>
-            <div class="row row-wrap">
-                <button class="btn btn-sm btn-danger" type="button" disabled="@_resetting" @onclick="ResetRotation">
-                    @(_resetting ? "Resetting…" : "Start this channel over")
-                </button>
-                @if (_resetMessage is not null)
-                {
-                    <span class="hint inline">@_resetMessage</span>
-                }
-            </div>
-        </div>;
-
-        RenderFragment rotation = @<div class="card">
-            <div class="card-head"><h2>Default programming</h2></div>
-            <p class="hint">Plays between scheduled blocks and fixed starts.</p>
-            @if (_channel.BaseRotation is null)
-            {
-                <button class="btn btn-sm" @onclick="() => { _channel.BaseRotation = new ContentSelector(); Editor.MarkDirty(); }">
-                    Choose what plays
-                </button>
-            }
-            else
-            {
-                <SelectorEditor Selector="_channel.BaseRotation" Label="Fallback programming"
-                                Changed="Editor.MarkDirty"
-                                OnRemove="() => { _channel.BaseRotation = null; Editor.MarkDirty(); }" />
-            }
-        </div>;
-        @if (_tab == "general")
-        {
-            @if (_channel.MirrorOf is null)
-            {
-                @rotation
-                @grid
-            }
-        }
-        else
-        {
-            @playback
-            @tracks
-            @encoding
-        }
+        </div>
+        @encoding
     }
     else if (_tab == "schedule")
     {
         <div class="card">
             <div class="card-head"><h2>@(_channel.Themes.Count > 0 ? "Regular day at a glance" : "Day at a glance")</h2></div>
-            <DayTimeline Blocks="_channel.Blocks" AnchorTimes="AnchorTimes" />
+            <ChannelTimeline Channel="_channel" Revision="_revision" />
         </div>
 
         <ThemeListEditor Channel="_channel" />
-
         <ChannelBlockList Blocks="_channel.Blocks" Changed="Editor.MarkDirty" />
-
         <AnchorListEditor Anchors="_channel.Anchors" Label="Channel anchors" Changed="Editor.MarkDirty" />
-
         <HolidayListEditor Holidays="_channel.Holidays" Channel="_channel" Changed="Editor.MarkDirty" />
     }
     else if (_tab == "breaks")
@@ -437,7 +378,6 @@ else
                 Combine sets from <a href="ad-breaks">Ad breaks</a>. Individual blocks can override these on the Schedule tab.
             </p>
         </div>
-
         <InterstitialsEditor Interstitials="ChannelBreaks" ShowAds="false" Changed="CommitBreaks"
                              ShowsOverride="_channel.InterstitialShows" ClearShowsOverride="() => _channel.InterstitialShows = null" />
 
@@ -466,7 +406,6 @@ else
     }
     else if (ChannelSections.FirstOrDefault(section => SectionTab(section) == _tab) is { } pluginSection)
     {
-        @* Promos, Generated Promos, Archive Follow and any installed plugin's channel tab. *@
         <DynamicComponent @key="pluginSection.Id" Type="pluginSection.Component" Parameters="SectionParameters(pluginSection)" />
     }
     </div>
@@ -498,13 +437,25 @@ else
     private IEnumerable<PluginEditorSection> ChannelSections =>
         EditorSections.Where(section => section.Surface == EditorSurface.Channel);
 
-    private IEnumerable<(string Key, string Label, string Icon)> AllTabs =>
-        CoreTabs
-            .Where(tab => _channel?.MirrorOf is null || tab.Key is "general" or "playback" or "stats")
-            .Where(tab => tab.Key != "drops" || HasDrops)
+    private (string Key, string Label, string Icon, string Href)[] _tabs = [];
+    private (bool Mirror, bool Drops, string Uri)? _tabState;
+
+    private void RefreshTabs()
+    {
+        bool mirror = _channel?.MirrorOf is not null;
+        bool drops = !mirror && HasDrops;
+        var state = (mirror, drops, Nav.Uri);
+        if (_tabState is { } previous && previous == state) return;
+        _tabState = state;
+        _tabs = CoreTabs
+            .Where(tab => !mirror || tab.Key is "general" or "playback" or "stats")
+            .Where(tab => tab.Key != "drops" || drops)
             .Concat(ChannelSections.Select(section => (SectionTab(section), section.Title, section.Icon ?? "puzzle", section.Order)))
             .OrderBy(tab => tab.Item4)
-            .Select(tab => (tab.Item1, tab.Item2, tab.Item3));
+            .Select(tab => (tab.Item1, tab.Item2, tab.Item3, Nav.GetUriWithQueryParameter("tab", tab.Item1 == "general" ? null : tab.Item1)))
+            .ToArray();
+        _tab = Tab is { Length: > 0 } wanted && _tabs.Any(tab => tab.Key == wanted) ? wanted : "general";
+    }
 
     private static string SectionTab(PluginEditorSection section) => $"plugin:{section.Id}";
 
@@ -524,6 +475,10 @@ else
     };
 
     private ChannelConfig? _channel;
+    private int _revision;
+    private bool _uploading;
+    private bool _resetting;
+    private string? _resetMessage;
     private InterstitialsConfig _emptyBreaks = new();
     private InterstitialsConfig ChannelBreaks => _channel!.Interstitials ?? _emptyBreaks;
 
@@ -534,8 +489,6 @@ else
     }
 
     private string _tab = "general";
-    private bool _resetting;
-    private string? _resetMessage;
     private string? _idError;
     private int _idVersion;
     private string? _logoError;
@@ -562,7 +515,6 @@ else
             _copyMessage = $"Copied settings from {sourceName}. Save to apply.";
             _idError = null;
             _logoError = null;
-            _resetMessage = null;
         }
         catch (InvalidOperationException exception)
         {
@@ -572,6 +524,7 @@ else
 
     private async Task OnLogoSelected(InputFileChangeEventArgs e)
     {
+        if (_uploading || _channel is not { } channel) return;
         _logoError = null;
 
         IBrowserFile file = e.File;
@@ -582,20 +535,31 @@ else
             return;
         }
 
+        _uploading = true;
         try
         {
             await using Stream content = file.OpenReadStream(LogoStore.MaxBytes);
 
             // BaseUri is the origin this browser reached the app on, so the URL recorded here is one
             // a player on the same network can also fetch.
-            string? previous = _channel!.Logo;
-            _channel.Logo = await Logos.SaveAsync(_channel.Id, file.Name, content, Nav.BaseUri);
+            string? previous = channel.Logo;
+            string saved = await Logos.SaveAsync(channel.Id, file.Name, content, Nav.BaseUri);
+            if (!ReferenceEquals(channel, _channel) || channel.Logo != previous)
+            {
+                Logos.Release(saved, []);
+                return;
+            }
+            channel.Logo = saved;
             Logos.Release(previous, LogosStillUsed());
             Editor.MarkDirty();
         }
         catch (Exception ex)
         {
-            _logoError = ex.Message;
+            if (ReferenceEquals(channel, _channel)) _logoError = ex.Message;
+        }
+        finally
+        {
+            if (ReferenceEquals(channel, _channel)) _uploading = false;
         }
     }
 
@@ -687,37 +651,24 @@ else
         Editor.MarkDirty();
     }
 
-    private string AnchorText() =>
-        _channel?.ScheduleStart?.ToLocalTime().ToString("yyyy-MM-ddTHH:mm") ?? string.Empty;
-
-    private void SetAnchor(ChangeEventArgs e)
-    {
-        string value = e.Value?.ToString() ?? string.Empty;
-
-        _channel!.ScheduleStart = DateTimeOffset.TryParse(value, out DateTimeOffset parsed)
-            ? parsed
-            : null;
-
-        Editor.MarkDirty();
-    }
-
+    // Keep the pending reset and its result across tab changes, but not a channel replacement.
     private async Task ResetRotation()
     {
+        if (_resetting || _channel is not { } channel) return;
         _resetting = true;
         _resetMessage = null;
-
         try
         {
             await Rotation.ResetAsync(ChannelId);
-            _resetMessage = "Rotation cleared; the channel will start from the top of each collection.";
+            if (ReferenceEquals(channel, _channel)) _resetMessage = "Reset. Each collection will start from its first episode.";
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException)
         {
-            _resetMessage = ex.Message;
+            if (ReferenceEquals(channel, _channel)) _resetMessage = ex.Message;
         }
         finally
         {
-            _resetting = false;
+            if (ReferenceEquals(channel, _channel)) _resetting = false;
         }
     }
 
@@ -726,32 +677,32 @@ else
 
     protected override void OnParametersSet()
     {
-        _channel = Editor.FindChannel(ChannelId);
-        _tab = Tab is { Length: > 0 } wanted && AllTabs.Any(tab => tab.Key == wanted) ? wanted : "general";
+        _tabState = null;
+        RefreshChannel();
     }
 
-    protected override void OnInitialized()
+    private void RefreshChannel()
     {
-        base.OnInitialized();
-        _channel = Editor.FindChannel(ChannelId);
+        var channel = Editor.FindChannel(ChannelId);
+        if (!ReferenceEquals(channel, _channel))
+        {
+            _channel = channel;
+            _emptyBreaks = new();
+            _resetting = _uploading = _copyOpen = false;
+            _resetMessage = _idError = _logoError = _copyError = _copyMessage = null;
+        }
+        RefreshTabs();
     }
 
     // A discard or an external reload replaces the whole working copy, so the cached channel has to
     // be looked up again or the page keeps editing an object nothing else references.
     protected override void OnEditorChanged()
     {
-        _emptyBreaks = new();
-        _channel = Editor.FindChannel(ChannelId);
+        _revision++;
+        RefreshChannel();
         _copyMessage = null;
         base.OnEditorChanged();
     }
-
-    private List<TimeSpan> AnchorTimes => _channel is null
-        ? []
-        : _channel.Anchors.Select(a => a.Time)
-            .Concat(_channel.Blocks.Where(b => b.IsAnchorSlot && b.Time is not null).Select(b => b.Time!.Value))
-            .Concat(_channel.Blocks.SelectMany(b => b.Anchors).Select(a => a.Time))
-            .ToList();
 
     private void Rename(string? id)
     {
@@ -770,7 +721,7 @@ else
         _idError = null;
         _channel.Id = id;
         Editor.MarkDirty();
-        Nav.NavigateTo($"channels/{id}");
+        Nav.NavigateTo($"channels/{Uri.EscapeDataString(id)}");
     }
 
     private static string? Text(ChangeEventArgs e) =>

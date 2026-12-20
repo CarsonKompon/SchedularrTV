@@ -38,22 +38,22 @@
             else
             {
                 <div class="query-preview-summary">
-                    <span class="pill pill-accent">@_results.Count.ToString("N0") item(s)</span>
+                    <span class="pill pill-accent">@CountLabel(_count, "item")</span>
                     @if (_shows > 0)
                     {
-                        <span class="pill">@_shows.ToString("N0") show(s)</span>
+                        <span class="pill">@CountLabel(_shows, "show")</span>
                     }
                     @if (_movies > 0)
                     {
-                        <span class="pill">@_movies.ToString("N0") movie(s)</span>
+                        <span class="pill">@CountLabel(_movies, "movie")</span>
                     }
-                    <span class="pill">@Runtime(_total) in all</span>
+                    <span class="pill">@Runtime(_total) total</span>
                 </div>
                 <div class="query-preview-list">
                     <table class="media-table">
                         <thead><tr><th>Title</th><th>Show / kind</th><th>Episode</th><th>Year</th><th>Length</th></tr></thead>
                         <tbody>
-                            @foreach (MediaItem item in _results.Take(Shown))
+                            @foreach (MediaItem item in _results)
                             {
                                 <tr>
                                     <td>@item.Title</td>
@@ -66,9 +66,9 @@
                         </tbody>
                     </table>
                 </div>
-                @if (_results.Count > Shown)
+                @if (_count > Shown)
                 {
-                    <p class="hint">Showing the first @Shown.ToString("N0") of @_results.Count.ToString("N0").</p>
+                    <p class="hint">Showing the first @Shown.ToString("N0") of @_count.ToString("N0").</p>
                 }
             }
         </div>
@@ -92,6 +92,8 @@
     [Parameter] public string? Scope { get; set; } = "searched across the whole library";
 
     private const int Shown = 200;
+    private int _count;
+    private static string CountLabel(int count, string label) => $"{count:N0} {label}{(count == 1 ? "" : "s")}";
 
     private string _typed = string.Empty;
     private string? _lastValue;
@@ -132,7 +134,7 @@
 
         if (!QueryParser.TryParse(_previewed, out QueryExpression expression, out string? problem))
         {
-            _error = $"That query doesn't read: {problem}";
+            _error = $"Invalid query: {problem}";
             return;
         }
 
@@ -144,14 +146,24 @@
                 return;
             }
 
+            // Keep only the preview rows; the totals still describe the entire library match.
+            _count = found.Count;
             _results = [.. found
                 .OrderBy(item => item.SeriesName ?? item.Title, StringComparer.OrdinalIgnoreCase)
                 .ThenBy(item => item.SeasonNumber ?? 0)
                 .ThenBy(item => item.EpisodeNumber ?? 0)
-                .ThenBy(item => item.Title, StringComparer.OrdinalIgnoreCase)];
-            _shows = _results.Where(item => item.SeriesName is { Length: > 0 }).Select(item => item.SeriesName!).Distinct(StringComparer.OrdinalIgnoreCase).Count();
-            _movies = _results.Count(item => item.Kind == MediaKind.Movie);
-            _total = TimeSpan.FromTicks(_results.Sum(item => item.Duration.Ticks));
+                .ThenBy(item => item.Title, StringComparer.OrdinalIgnoreCase)
+                .Take(Shown)];
+            HashSet<string> shows = new(StringComparer.OrdinalIgnoreCase);
+            _movies = 0;
+            _total = TimeSpan.Zero;
+            foreach (var item in found)
+            {
+                if (item.SeriesName is { Length: > 0 } name) shows.Add(name);
+                if (item.Kind == MediaKind.Movie) _movies++;
+                _total += item.Duration;
+            }
+            _shows = shows.Count;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

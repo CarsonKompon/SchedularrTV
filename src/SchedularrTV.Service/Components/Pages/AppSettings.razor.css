@@ -1,3 +1,10 @@
+.settings-jump { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: -6px 0 18px; font-size: 13px; }
+.settings-jump a { padding: 4px 0; }
+.card[id] { scroll-margin-top: 16px; }
+.system-paths code { overflow-wrap: anywhere; }
+@media (max-width: 960px) {
+    .card[id] { scroll-margin-top: 80px; }
+}
 .system-controls { display: grid; grid-template-columns: minmax(120px, 180px) minmax(0, 1fr); gap: 12px 24px; align-items: center; margin-bottom: 12px; }
 .system-controls .field, .system-options .check:last-child { margin-bottom: 0; }
 .system-options .hint { margin: 0 0 8px; }

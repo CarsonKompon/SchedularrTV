@@ -1,0 +1,39 @@
+.guide-scroll { max-height: 72dvh; isolation: isolate; }
+.guide-content { --channel-width: 200px; }
+.guide-channel { width: var(--channel-width); z-index: 5; }
+.guide-ruler { z-index: 6; background: #131722; }
+.guide-ruler .guide-channel { padding-block: 0; font-size: 12px; color: var(--muted); }
+.guide-playhead { top: 31px; z-index: 4; }
+.guide-track { content-visibility: auto; }
+.guide-ruler .guide-track { content-visibility: visible; }
+.guide-archive-empty { left: calc(var(--channel-width) + 8px); }
+
+@container (max-width: 650px) {
+    .guide-content { --channel-width: clamp(96px, 32cqi, 140px); }
+    .guide-channel {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-content: center;
+        gap: 3px;
+        padding: 4px 7px;
+    }
+    .guide-channel img { display: none; }
+    .guide-name {
+        grid-column: 1 / -1;
+        grid-row: 2;
+        white-space: normal;
+        overflow-wrap: anywhere;
+        font-size: 12px;
+        line-height: 1.25;
+        max-height: 2.5em;
+    }
+    .guide-compare-toggle { grid-area: 1 / 2; width: 36px; min-height: 36px; }
+    .guide-ruler .guide-channel, .guide-archive-row .guide-channel { display: flex; }
+    .guide-archive-empty { max-width: calc(100cqi - var(--channel-width) - 12px); padding: 4px 0; }
+}
+
+@media (pointer: coarse), (max-width: 760px) {
+    .zoom-hint { display: none; }
+    .guide-toolbar .segmented button { min-width: 44px; }
+    .guide-legend { margin-left: 0; gap: 4px 10px; }
+}

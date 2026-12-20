@@ -6,11 +6,11 @@
 
 <label class="check">
     <input type="checkbox" checked="@Form.ErsatzManage" @onchange="e => Edit(() => Form.ErsatzManage = e.Value is true)" />
-    <span>Start and stop ErsatzTV Next together with the scheduler</span>
+    <span>Manage ErsatzTV Next automatically</span>
 </label>
 <p class="hint">
-    ErsatzTV starts once the first playouts are written, restarts if it stops or the channel list changes, and is closed
-    (with its transcoders) when the scheduler stops. Leave this off if you run ErsatzTV yourself, e.g. as a service.
+    Starts after the first build, restarts on failure or channel changes, and stops with the scheduler.
+    Leave off if you run ErsatzTV separately.
 </p>
 <label class="field">
     <span>ErsatzTV Next program</span>
@@ -24,7 +24,7 @@
 }
 <div class="grid grid-2">
     <label class="field">
-        <span>Lineup folder (playouts and guide are written here)</span>
+        <span>Lineup folder</span>
         <FilePathPicker Value="@Form.ErsatzRoot" ValueChanged="v => Edit(() => Form.ErsatzRoot = v ?? string.Empty)" Extensions="SettingsFiles.None"
                         PickFolder="true" Label="the lineup folder" Placeholder="@DefaultRoot" StartIn="Environment.SpecialFolder.UserProfile" />
     </label>
@@ -35,9 +35,7 @@
     </label>
 </div>
 <p class="hint">
-    ErsatzTV Next has no config folder of its own: it's started with a <code>lineup.json</code>, and SchedularrTV writes
-    that file, the playouts and the guide into this folder (<code>@DefaultRoot</code> unless you choose another).
-    When it manages ErsatzTV, it starts it with this folder's lineup.
+    SchedularrTV writes <code>lineup.json</code>, playouts and the guide here. Use this lineup when starting ErsatzTV manually.
 </p>
 <LowPowerNotice Title="@($"ErsatzTV does most of the work on {HardwareProfile.DeviceName}")" Advice="ErsatzAdvice" />
 @if (_autoPicked is not null)
@@ -47,8 +45,7 @@
 else if (OtherLineups.FirstOrDefault() is { } found)
 {
     <p class="hint warn">
-        There's already a lineup at <code>@found</code>, beside ErsatzTV. If you start ErsatzTV yourself with that one, use its folder
-        here so it gets the playouts and guide.
+        Found another lineup at <code>@found</code>. Use its folder if that’s the one you run.
         <button class="btn btn-sm" type="button" style="margin-left:6px;" @onclick="() => Edit(() => Form.ErsatzRoot = found)">Use this folder</button>
     </p>
 }

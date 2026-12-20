@@ -6,7 +6,10 @@
 <PageHeader Title="Ad breaks" Eyebrow="Programming">
     <ChildContent>Reusable sets of ads, bumpers and promos.</ChildContent>
     <Actions>
-        <button class="btn btn-primary" type="button" @onclick="OpenCreate"><Icon Name="plus" Size="15" />New ad break</button>
+        <button class="btn btn-primary" type="button" @onclick="OpenCreate" disabled="@_loading">
+            @if (_loading) { <span class="spinner spinner-sm"></span> <span>Loading folders…</span> }
+            else { <Icon Name="plus" Size="15" /><span>New ad break</span> }
+        </button>
     </Actions>
 </PageHeader>
 
@@ -23,15 +26,30 @@
         <div>
             Choose a commercials folder, then assign the set to a channel.
         </div>
-        <button class="btn btn-primary" @onclick="OpenCreate">New ad break</button>
+        <button class="btn btn-primary" disabled="@_loading" @onclick="OpenCreate">New ad break</button>
     </div>
 }
 else
 {
+    string term = _search.Trim();
+    var matches = Editor.Working.AdBreaks.Where(entry => entry.Key.Contains(term, StringComparison.OrdinalIgnoreCase)
+        || entry.Value.Root?.Contains(term, StringComparison.OrdinalIgnoreCase) == true)
+        .OrderBy(entry => entry.Key, StringComparer.OrdinalIgnoreCase).ToList();
+    <div class="toolbar">
+        <div class="search-field">
+            <Icon Name="search" Size="15" />
+            <input type="search" aria-label="Find an ad break" placeholder="Find an ad break or folder…" @bind="_search" @bind:event="oninput" />
+        </div>
+        <span class="muted" role="status">@matches.Count of @Editor.Working.AdBreaks.Count</span>
+    </div>
+    @if (matches.Count == 0)
+    {
+        <div class="empty">No matching ad breaks. <button class="btn btn-sm" @onclick="() => _search = string.Empty">Clear search</button></div>
+    }
     <div class="card ab-list">
-        @foreach ((string key, AdBreakConfig adBreak) in Editor.Working.AdBreaks.OrderBy(entry => entry.Key, StringComparer.OrdinalIgnoreCase))
+        @foreach ((string key, AdBreakConfig adBreak) in matches)
         {
-            int users = UsedBy(key);
+            int users = _usage.GetValueOrDefault(key);
             <div class="list-row" @key="key" @oncontextmenu="e => _menu = (e.ClientX, e.ClientY, key)" @oncontextmenu:preventDefault="true">
                 <a class="ab-list-main" href="@Href(key)">
                     <Icon Name="megaphone" Size="18" />
@@ -43,7 +61,7 @@ else
                             {
                                 <text> · <code>@AdBreakPaths.Name(adBreak.Root)</code></text>
                             }
-                            · @(users == 0 ? "not used by any channel" : users == 1 ? "1 channel" : $"{users} channels")
+                            · @(users == 0 ? "Unused" : users == 1 ? "1 channel" : $"{users} channels")
                         </div>
                     </div>
                 </a>
@@ -83,7 +101,7 @@ else
 @if (_renaming is { } renaming)
 {
     <RenamePopup Title="Rename ad break" Label="Ad break name" Name="@renaming"
-                 Hint="Channels and blocks that use it, and the default ad breaks, are updated to the new name."
+                 Hint="Channels, blocks and defaults update automatically."
                  Apply="name => Rename(renaming, name)" OnClose="() => _renaming = null" />
 }
 
@@ -108,6 +126,8 @@ else
     }
 
     private IReadOnlyList<CommercialFolder> _roots = [];
+    private string _search = "";
+    private bool _loading;
     private bool _wizardOpen;
     private string? _confirmDelete;
 
@@ -115,8 +135,14 @@ else
 
     private async Task OpenCreate()
     {
-        _roots = await Tree.GetRootsAsync();
-        _wizardOpen = true;
+        if (_loading) return;
+        _loading = true;
+        try
+        {
+            _roots = await Tree.GetRootsAsync();
+            _wizardOpen = true;
+        }
+        finally { _loading = false; }
     }
 
     private void Created(string name)
@@ -125,7 +151,33 @@ else
         Nav.NavigateTo(Href(name));
     }
 
-    private int UsedBy(string name) => Editor.Working.Channels.Count(channel => AdBreakNames.Uses(Editor.Working, channel, name));
+    private readonly Dictionary<string, int> _usage = new(StringComparer.OrdinalIgnoreCase);
+
+    protected override void OnInitialized()
+    {
+        base.OnInitialized();
+        CountChannels();
+    }
+
+    protected override void OnEditorChanged()
+    {
+        CountChannels();
+        base.OnEditorChanged();
+    }
+
+    private void CountChannels()
+    {
+        _usage.Clear();
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var channel in Editor.Working.Channels)
+        {
+            names.Clear();
+            names.UnionWith(AdBreakCompiler.Names(Editor.Working, channel));
+            foreach (var block in channel.Blocks)
+                if (block.AdBreaks is { } picks) names.UnionWith(picks);
+            foreach (string name in names) _usage[name] = _usage.GetValueOrDefault(name) + 1;
+        }
+    }
 
     private void Remove(string key)
     {
@@ -144,6 +196,10 @@ else
             return "empty";
         }
 
-        return $"{folders} folder(s) · {promos} promo folder(s){(tagRules ? " · tag rules" : "")}";
+        List<string> parts = [];
+        if (folders > 0) parts.Add(folders == 1 ? "1 folder" : $"{folders} folders");
+        if (promos > 0) parts.Add(promos == 1 ? "1 promo folder" : $"{promos} promo folders");
+        if (tagRules) parts.Add("Tag rules");
+        return string.Join(" · ", parts);
     }
 }

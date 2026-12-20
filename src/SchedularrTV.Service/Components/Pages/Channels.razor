@@ -7,7 +7,7 @@
 @inject SuggestionStore IgnoredSuggestions
 
 <PageHeader Title="Channels" Eyebrow="Programming">
-    <ChildContent>@Editor.Working.Channels.Count configured channels</ChildContent>
+    <ChildContent>@Editor.Working.Channels.Count configured @(Editor.Working.Channels.Count == 1 ? "channel" : "channels")</ChildContent>
     <Actions>
         @if (Editor.Working.Channels.Count > 0)
         {
@@ -41,10 +41,13 @@
     </Actions>
 </PageHeader>
 
-<PluginFaultBanner Faults="Coordinator.PluginFaults" />
+@{
+    var faults = Coordinator.PluginFaults;
+}
+<PluginFaultBanner Faults="faults" />
 
 <div class="tile-grid">
-    @foreach ((ChannelConfig? own, ExternalChannel? external) in Tiles())
+    @foreach ((ChannelConfig? own, ExternalChannel? external) in _tiles)
     {
         if (external is not null)
         {
@@ -56,16 +59,16 @@
                     <div class="logo-tile lg">
                         @if (!string.IsNullOrWhiteSpace(schedule.ChannelLogo))
                         {
-                            <img src="@schedule.ChannelLogo" alt="" />
+                            <img src="@schedule.ChannelLogo" alt="" loading="lazy" decoding="async" />
                         }
                         else
                         {
                             <Icon Name="plug" Size="24" StrokeWidth="1.6" />
                         }
                     </div>
-                    <div style="flex:1;min-width:0;">
-                        <h2>@schedule.ChannelName</h2>
-                        <div class="row">
+                    <div class="tile-title">
+                        <h2 title="@schedule.ChannelName">@schedule.ChannelName</h2>
+                        <div class="row row-wrap">
                             <span class="channel-number">@schedule.ChannelNumber</span>
                             <span class="pill pill-muted" title="Made by a plugin">@external.Source</span>
                             @if (disabled)
@@ -79,7 +82,7 @@
                                 @onclick="() => _previewing = (schedule.ChannelNumber, schedule.ChannelName)">
                             <Icon Name="play" Size="14" />
                         </button>
-                        <button class="btn btn-sm btn-icon" disabled="@disabled" title="Guide: what airs and when" aria-label="@($"Guide for {schedule.ChannelName}")"
+                        <button class="btn btn-sm btn-icon" disabled="@disabled" title="Programme guide" aria-label="@($"Guide for {schedule.ChannelName}")"
                                 @onclick="() => _guide = new GuideTarget(schedule.ChannelId, schedule.ChannelNumber, schedule.ChannelName, schedule.ChannelLogo, schedule)">
                             <Icon Name="calendar-clock" Size="14" />
                         </button>
@@ -99,7 +102,6 @@
                                @onchange="e => Editor.SetExternalDisabled(schedule.ChannelId, e.Value is not true)" />
                         <span>Include in schedule and guide</span>
                     </label>
-                    <span class="meta-chip"><Icon Name="plug" Size="13" />Set up in <strong>@external.Source</strong></span>
                     @if (!string.IsNullOrWhiteSpace(schedule.ChannelGroup))
                     {
                         <span class="meta-chip">Group <strong>@schedule.ChannelGroup</strong></span>
@@ -113,44 +115,45 @@
         }
         else if (own is { } channel)
         {
+        bool active = Editor.Working.IsActive(channel);
         <article class="card channel-tile" @key="channel" @onclick="() => Open(channel)">
             <div class="channel-tile-head">
                 <div class="logo-tile lg">
                     @if (!string.IsNullOrWhiteSpace(channel.Logo))
                     {
-                        <img src="@channel.Logo" alt="" />
+                        <img src="@channel.Logo" alt="" loading="lazy" decoding="async" />
                     }
                     else
                     {
                         <Icon Name="tv" Size="24" StrokeWidth="1.6" />
                     }
                 </div>
-                <div style="flex:1;min-width:0;">
-                    <h2><a href="@($"channels/{Uri.EscapeDataString(channel.Id)}")" @onclick:stopPropagation="true">@channel.Name</a></h2>
-                    <div class="row">
+                <div class="tile-title">
+                    <h2 title="@channel.Name"><a href="@($"channels/{Uri.EscapeDataString(channel.Id)}")" @onclick:stopPropagation="true">@channel.Name</a></h2>
+                    <div class="row row-wrap">
                         <span class="channel-number">@channel.Number</span>
-                        @if (!Editor.Working.IsActive(channel))
+                        @if (!active)
                         {
                             <span class="pill pill-warn">@(channel.Disabled == true ? "Disabled" : "Source unavailable")</span>
                         }
-                        @if (Coordinator.PluginFaultsFor(channel.Id) is { Count: > 0 } channelFaults)
+                        @if (faults.Count > 0 && FaultSummary(faults, channel.Id) is { Length: > 0 } summary)
                         {
-                            <span class="pill pill-warn" title="@FaultSummary(channelFaults)"><Icon Name="alert" Size="12" />Plugin error</span>
+                            <span class="pill pill-warn" title="@summary"><Icon Name="alert" Size="12" />Plugin error</span>
                         }
                     </div>
                 </div>
                 <div class="channel-tile-actions" @onclick:stopPropagation="true">
-                    <button class="btn btn-sm btn-icon" disabled="@(!Editor.Working.IsActive(channel))" title="Watch live" aria-label="@($"Watch {channel.Name} live")" @onclick="() => _previewing = (channel.Number, channel.Name)">
+                    <button class="btn btn-sm btn-icon" disabled="@(!active)" title="Watch live" aria-label="@($"Watch {channel.Name} live")" @onclick="() => _previewing = (channel.Number, channel.Name)">
                         <Icon Name="play" Size="14" />
                     </button>
-                    <button class="btn btn-sm btn-icon" disabled="@(!Editor.Working.IsActive(channel))" title="Guide: what airs and when" aria-label="@($"Guide for {channel.Name}")"
+                    <button class="btn btn-sm btn-icon" disabled="@(!active)" title="Programme guide" aria-label="@($"Guide for {channel.Name}")"
                             @onclick="() => _guide = new GuideTarget(channel.Id, channel.Number, channel.Name, channel.Logo, null)">
                         <Icon Name="calendar-clock" Size="14" />
                     </button>
                     <button class="btn btn-sm btn-icon" title="Edit" aria-label="@($"Edit {channel.Name}")" @onclick="() => Open(channel)">
                         <Icon Name="pencil" Size="14" />
                     </button>
-                    @if (Editor.Working.Channels.Any(c => string.Equals(c.MirrorOf, channel.Id, StringComparison.OrdinalIgnoreCase)))
+                    @if (_mirrorSources.Contains(channel.Id))
                     {
                         <button class="btn btn-sm btn-icon" disabled title="Reassign or remove this channel's mirrors before deleting it."><Icon Name="trash" Size="14" /></button>
                     }
@@ -181,12 +184,12 @@
             {
             <div class="meta-row">
                 <span class="meta-chip"><Icon Name="layers" Size="13" /><strong>@channel.Blocks.Count</strong> @(channel.Blocks.Count == 1 ? "block" : "blocks")</span>
-                <span class="meta-chip"><Icon Name="clock" Size="13" /><strong>@channel.Anchors.Count</strong> fixed starts</span>
+                <span class="meta-chip"><Icon Name="clock" Size="13" /><strong>@channel.Anchors.Count</strong> @(channel.Anchors.Count == 1 ? "fixed start" : "fixed starts")</span>
                 <span class="meta-chip">Grid <strong>@(channel.PadToNearest is { } p ? DurationText.Format(p) : "off")</strong></span>
                 <span class="meta-chip">Mid-roll <strong>@(channel.MidRoll?.Mode.ToString().ToLowerInvariant() ?? "off")</strong></span>
             </div>
 
-            <DayTimeline Blocks="channel.Blocks" AnchorTimes="AnchorTimes(channel)" />
+            <ChannelTimeline Channel="channel" Revision="_revision" />
             }
         </article>
         }
@@ -208,16 +211,15 @@
 }
 
 @{
-    List<SuggestedChannel> allSuggestions = _suggestionsLoading ? [] : Suggestions;
-    List<SuggestedChannel> suggestions = [.. allSuggestions.Where(s => !s.Ignored)];
-    List<SuggestedChannel> ignored = [.. allSuggestions.Where(s => s.Ignored)];
+    var suggestions = _suggestions;
+    var ignored = _ignored;
     bool paged = suggestions.Count > SuggestionPageSize;
     // Hidden suggestions go after the whole visible list, so they're only offered once it's all on screen.
     bool canShowHidden = ignored.Count > 0 && (!paged || _showAllSuggestions);
     IEnumerable<SuggestedChannel> shown = suggestions.Take(paged && !_showAllSuggestions ? SuggestionPageSize : int.MaxValue)
         .Concat(canShowHidden && _showHiddenSuggestions ? ignored : []);
 }
-@if (_suggestionsLoading || allSuggestions.Count > 0)
+@if (_suggestionsLoading || suggestions.Count > 0 || ignored.Count > 0)
 {
     <div class="section-title">
         <Icon Name="sparkles" Size="16" />
@@ -231,7 +233,7 @@
 
     @if (_suggestionsLoading)
     {
-        <p class="hint">Reading your library…</p>
+        <p class="hint" role="status">Reading your library…</p>
     }
     else
     {
@@ -243,9 +245,9 @@
                         <div class="logo-tile lg">
                             <Icon Name="radio" Size="24" StrokeWidth="1.6" />
                         </div>
-                        <div style="flex:1;min-width:0;">
+                        <div class="tile-title">
                             <h2 title="@suggestion.Network">@suggestion.Network</h2>
-                            <div class="row">
+                            <div class="row row-wrap">
                                 <span class="pill pill-network">Network</span>
                                 @if (suggestion.Ignored)
                                 {
@@ -275,17 +277,12 @@
                     </div>
 
                     <div class="meta-row">
-                        <span class="meta-chip"><Icon Name="tv" Size="13" /><strong>@suggestion.Shows.Count</strong> show(s)</span>
-                        <span class="meta-chip"><strong>@suggestion.Episodes.ToString("N0")</strong> episode(s)</span>
+                        <span class="meta-chip"><Icon Name="tv" Size="13" /><strong>@suggestion.Shows.Count</strong> shows</span>
+                        <span class="meta-chip"><strong>@suggestion.Episodes.ToString("N0")</strong> @(suggestion.Episodes == 1 ? "episode" : "episodes")</span>
                         <span class="meta-chip"><Icon Name="clock" Size="13" /><strong>@suggestion.Runtime</strong></span>
                     </div>
 
-                    <div class="suggested-shows">
-                        @foreach (LibraryShow show in suggestion.Shows)
-                        {
-                            <span class="pill pill-muted" @key="show.Id" title="@show.Name">@show.Name</span>
-                        }
-                    </div>
+                    <ChannelSuggestionShows Shows="suggestion.Shows" />
                 </article>
             }
         </div>
@@ -320,7 +317,7 @@
 
 @if (_wizardOpen)
 {
-    <ChannelWizard @key="_wizardSuggestion" SuggestedName="@_wizardSuggestion?.Network" SuggestedShows="_wizardSuggestion?.Shows"
+    <ChannelWizard @key="_wizardSuggestion?.Network" SuggestedName="@_wizardSuggestion?.Network" SuggestedShows="_wizardSuggestion?.Shows"
                    OnCreated="Created" OnCancel="CloseWizard" />
 }
 
@@ -356,25 +353,29 @@
     private GuideTarget? _guide;
 
     /// <summary>A network with enough shows in the library to make a channel of its own.</summary>
-    private sealed record SuggestedChannel(string Network, IReadOnlyList<LibraryShow> Shows, bool Ignored)
+    private sealed record SuggestedChannel(string Network, IReadOnlyList<LibraryShow> Shows)
     {
-        public int Episodes => Shows.Sum(show => show.EpisodeCount);
+        public bool Ignored { get; set; }
+        public int Episodes { get; } = Shows.Sum(show => show.EpisodeCount);
+        public string Runtime { get; } = FormatRuntime(Shows.Aggregate(TimeSpan.Zero, (sum, show) => sum + show.TotalRuntime));
 
-        public string Runtime
-        {
-            get
-            {
-                TimeSpan total = Shows.Aggregate(TimeSpan.Zero, (sum, show) => sum + show.TotalRuntime);
-                return total.TotalHours >= 1 ? $"{(int)total.TotalHours:N0}h" : $"{total.Minutes}m";
-            }
-        }
+        private static string FormatRuntime(TimeSpan total) =>
+            total.TotalHours >= 1 ? $"{(int)total.TotalHours:N0}h" : $"{total.Minutes}m";
     }
 
-    // One show isn't much of a channel; two or more from the same network is.
     private const int MinimumShows = 4;
     private const int SuggestionPageSize = 9;
 
-    private IReadOnlyList<LibraryShow> _shows = [];
+    private int _revision;
+    private IReadOnlyList<ExternalChannel> _external = [];
+    private (ChannelConfig? Own, ExternalChannel? External)[] _tiles = [];
+    private HashSet<string> _mirrorSources = new(StringComparer.OrdinalIgnoreCase);
+    private int _loadVersion;
+    private bool _disposed;
+    private IReadOnlyList<LibraryShow>? _shows;
+    private List<SuggestedChannel> _networks = [];
+    private readonly List<SuggestedChannel> _suggestions = [];
+    private readonly List<SuggestedChannel> _ignored = [];
     private bool _suggestionsLoading = true;
     private bool _showAllSuggestions;
     private bool _showHiddenSuggestions;
@@ -385,77 +386,88 @@
         base.OnInitialized();
         Coordinator.StateChanged += OnCoordinatorChanged;
         Library.Changed += OnLibraryChanged;
-        IgnoredSuggestions.Changed += OnCoordinatorChanged;
+        IgnoredSuggestions.Changed += OnIgnoredChanged;
+        RefreshTiles();
     }
 
-    protected override async Task OnInitializedAsync()
+    // Process ?wizard=1 before awaiting a cold library, so setup opens immediately.
+    protected override Task OnParametersSetAsync() => _loadVersion == 0 ? LoadSuggestions() : Task.CompletedTask;
+
+    private async Task LoadSuggestions()
     {
+        int version = ++_loadVersion;
         try
         {
-            _shows = await Library.GetShowsAsync();
+            var shows = await Library.GetShowsAsync();
+            if (_disposed || version != _loadVersion || ReferenceEquals(_shows, shows)) return;
+
+            // LibraryBrowser publishes a new snapshot on refresh. Group it once, off the circuit.
+            var networks = await Task.Run(() => BuildSuggestions(shows));
+            if (_disposed || version != _loadVersion) return;
+            _shows = shows;
+            _networks = networks;
+            FilterSuggestions();
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            // Suggestions are a nicety; a library that can't be read just means there are none.
-            _shows = [];
+            // Keep the last successful suggestions if the library is unavailable.
         }
         finally
         {
-            _suggestionsLoading = false;
+            if (version == _loadVersion) _suggestionsLoading = false;
         }
     }
 
     public override void Dispose()
     {
+        _disposed = true;
         Coordinator.StateChanged -= OnCoordinatorChanged;
         Library.Changed -= OnLibraryChanged;
-        IgnoredSuggestions.Changed -= OnCoordinatorChanged;
+        IgnoredSuggestions.Changed -= OnIgnoredChanged;
         base.Dispose();
     }
 
     private void OnLibraryChanged() => _ = InvokeAsync(async () =>
     {
-        if (!Library.Updating)
-        {
-            try { _shows = await Library.GetShowsAsync(); }
-            catch (Exception ex) when (ex is not OperationCanceledException) { }
-        }
-
-        StateHasChanged();
+        if (_disposed || Library.Updating) return;
+        await LoadSuggestions();
+        if (!_disposed) StateHasChanged();
     });
 
-    /// <summary>
-    /// Networks from the shows' metadata, biggest first, skipping any that already have a channel
-    /// of the same name.
-    /// </summary>
-    private List<SuggestedChannel> Suggestions
+    private void FilterSuggestions()
     {
-        get
+        _suggestions.Clear();
+        _ignored.Clear();
+        if (_networks.Count == 0) return;
+        HashSet<string> existing = new(
+            Editor.Working.Channels.Select(channel => channel.Name.Trim())
+                .Concat(_external.Select(external => external.Schedule.ChannelName.Trim())),
+            StringComparer.OrdinalIgnoreCase);
+        foreach (var suggestion in _networks)
         {
-            HashSet<string> existing = new(
-                Editor.Working.Channels.Select(channel => channel.Name.Trim())
-                    .Concat(Coordinator.OfferedExternal.Select(external => external.Schedule.ChannelName.Trim())),
-                StringComparer.OrdinalIgnoreCase);
+            if (existing.Contains(suggestion.Network)) continue;
+            suggestion.Ignored = IgnoredSuggestions.IsIgnored(suggestion.Network);
+            (suggestion.Ignored ? _ignored : _suggestions).Add(suggestion);
+        }
+    }
 
-            return _shows
+    private static List<SuggestedChannel> BuildSuggestions(IReadOnlyList<LibraryShow> shows) =>
+            shows
                 .SelectMany(show => show.Networks
                     .Where(network => !string.IsNullOrWhiteSpace(network))
                     .Select(network => network.Trim())
                     .Distinct(StringComparer.OrdinalIgnoreCase)
                     .Select(network => (Network: network, Show: show)))
                 .GroupBy(pair => pair.Network, StringComparer.OrdinalIgnoreCase)
-                .Where(group => !existing.Contains(group.Key))
+                .Where(group => group.Count() >= MinimumShows)
                 .Select(group => new SuggestedChannel(
                     // The spelling most shows use, so "Cartoon Network" wins over a stray "cartoon network".
                     group.GroupBy(pair => pair.Network).OrderByDescending(g => g.Count()).First().Key,
-                    [.. group.Select(pair => pair.Show).DistinctBy(show => show.Id).OrderBy(show => show.Name, StringComparer.OrdinalIgnoreCase)],
-                    IgnoredSuggestions.IsIgnored(group.Key)))
+                    [.. group.Select(pair => pair.Show).DistinctBy(show => show.Id).OrderBy(show => show.Name, StringComparer.OrdinalIgnoreCase)]))
                 .Where(suggestion => suggestion.Shows.Count >= MinimumShows)
                 .OrderByDescending(suggestion => suggestion.Shows.Count)
                 .ThenBy(suggestion => suggestion.Network, StringComparer.OrdinalIgnoreCase)
                 .ToList();
-        }
-    }
 
     private void OpenSuggestion(SuggestedChannel suggestion)
     {
@@ -470,18 +482,43 @@
         _wizardSuggestion = null;
     }
 
-    private void OnCoordinatorChanged() => _ = InvokeAsync(StateHasChanged);
+    protected override void OnEditorChanged()
+    {
+        _revision++;
+        RefreshTiles();
+        base.OnEditorChanged();
+    }
+
+    private void OnCoordinatorChanged() => _ = InvokeAsync(() =>
+    {
+        if (_disposed) return;
+        if (!ReferenceEquals(_external, Coordinator.OfferedExternal)) RefreshTiles();
+        StateHasChanged();
+    });
+
+    private void OnIgnoredChanged() => _ = InvokeAsync(() =>
+    {
+        if (_disposed) return;
+        FilterSuggestions();
+        StateHasChanged();
+    });
 
     /// <summary>What failed for a channel, for its tile's tooltip.</summary>
-    private static string FaultSummary(IReadOnlyList<PluginFault> faults) =>
-        string.Join("\n", faults.Select(fault => $"{fault.Plugin} failed while {fault.Stage}: {fault.Message}"));
+    private static string FaultSummary(IReadOnlyList<PluginFault> faults, string channelId) =>
+        string.Join("\n", faults.Where(f => f.ChannelId is null || string.Equals(f.ChannelId, channelId, StringComparison.OrdinalIgnoreCase))
+            .Select(fault => $"{fault.Plugin} failed while {fault.Stage}: {fault.Message}"));
 
     /// <summary>The schedule file's channels and the plugins' (IPTV, streamers…) together, by number.</summary>
-    private IEnumerable<(ChannelConfig? Own, ExternalChannel? External)> Tiles() =>
-        Editor.Working.Channels.Select(channel => (channel.Number, (ChannelConfig?)channel, (ExternalChannel?)null))
-            .Concat(Coordinator.OfferedExternal.Select(external => (external.Schedule.ChannelNumber, (ChannelConfig?)null, (ExternalChannel?)external)))
+    private void RefreshTiles()
+    {
+        _external = Coordinator.OfferedExternal;
+        _mirrorSources = Editor.Working.Channels.Select(c => c.MirrorOf).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
+        _tiles = Editor.Working.Channels.Select(channel => (channel.Number, (ChannelConfig?)channel, (ExternalChannel?)null))
+            .Concat(_external.Select(external => (external.Schedule.ChannelNumber, (ChannelConfig?)null, (ExternalChannel?)external)))
             .OrderBy(tile => tile.Item1)
-            .Select(tile => (tile.Item2, tile.Item3));
+            .Select(tile => (tile.Item2, tile.Item3)).ToArray();
+        FilterSuggestions();
+    }
 
     private string? OnNow(ChannelSchedule schedule)
     {
@@ -520,16 +557,10 @@
     {
         _wizardOpen = false;
         _wizardSuggestion = null;
-        Nav.NavigateTo($"channels/{id}");
+        Nav.NavigateTo($"channels/{Uri.EscapeDataString(id)}");
     }
 
-    private void Open(ChannelConfig channel) => Nav.NavigateTo($"channels/{channel.Id}");
-
-    private static List<TimeSpan> AnchorTimes(ChannelConfig channel) =>
-        channel.Anchors.Select(a => a.Time)
-            .Concat(channel.Blocks.Where(b => b.IsAnchorSlot && b.Time is not null).Select(b => b.Time!.Value))
-            .Concat(channel.Blocks.SelectMany(b => b.Anchors).Select(a => a.Time))
-            .ToList();
+    private void Open(ChannelConfig channel) => Nav.NavigateTo($"channels/{Uri.EscapeDataString(channel.Id)}");
 
     private void AddChannel()
     {
@@ -546,7 +577,7 @@
 
         Editor.Working.Channels.Add(channel);
         Editor.MarkDirty();
-        Nav.NavigateTo($"channels/{channel.Id}");
+        Open(channel);
     }
 
     private void Remove(ChannelConfig channel)

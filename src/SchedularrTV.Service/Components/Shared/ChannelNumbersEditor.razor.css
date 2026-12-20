@@ -1,0 +1,15 @@
+.channel-numbers-name { overflow-wrap: anywhere; }
+
+@media (max-width: 480px) {
+    .channel-numbers { padding: 16px; }
+    .channel-numbers-tools {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+    }
+    .channel-numbers-tools input { width: 100%; }
+    .channel-numbers-tools .btn { grid-column: 1 / -1; }
+    .channel-numbers-list li { gap: 8px; padding-inline: 4px; }
+    .channel-numbers-list input, .channel-numbers-list .channel-number { width: 80px; }
+    .channel-numbers-name strong { white-space: normal; }
+    .row .hint:not(:empty) { flex-basis: 100%; }
+}

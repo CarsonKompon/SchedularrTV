@@ -1,0 +1,26 @@
+.poster { aspect-ratio: 2 / 3; border-radius: var(--r); }
+.caption { height: 12px; margin-top: 10px; width: 70%; }
+
+.media-grid ::deep .media-card { min-width: 0; }
+.media-grid ::deep .media-card-title { overflow-wrap: anywhere; }
+.media-grid ::deep .media-card-meta { flex-wrap: wrap; }
+.media-grid ::deep .media-card-in .pill {
+    display: block;
+    max-width: 100%;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    line-height: 19px;
+}
+
+/* Touch screens keep the details button visible over the poster. */
+@media (hover: none), (pointer: coarse) {
+    .media-grid ::deep .media-card-in { bottom: 60px; }
+}
+
+@media (max-width: 600px) {
+    .media-grid {
+        grid-template-columns: repeat(auto-fill, minmax(min(100%, 124px), 1fr));
+        gap: 16px 12px;
+    }
+}

@@ -1,0 +1,27 @@
+<DayTimeline Blocks="Channel.Blocks" AnchorTimes="_anchors" />
+
+@code {
+    [Parameter, EditorRequired] public ChannelConfig Channel { get; set; } = default!;
+    [Parameter, EditorRequired] public int Revision { get; set; }
+
+    private ChannelConfig? _previous;
+    private int _revision;
+    private List<TimeSpan> _anchors = [];
+    private bool _changed;
+
+    // Blocks are edited in place. Only editor notifications or a replacement channel
+    // invalidate the timeline, not listing menus, guide updates or library events.
+    protected override void OnParametersSet()
+    {
+        _changed = !ReferenceEquals(_previous, Channel) || Revision != _revision;
+        if (!_changed) return;
+        _previous = Channel;
+        _revision = Revision;
+        _anchors = Channel.Anchors.Select(a => a.Time)
+            .Concat(Channel.Blocks.Where(b => b.IsAnchorSlot && b.Time is not null).Select(b => b.Time!.Value))
+            .Concat(Channel.Blocks.SelectMany(b => b.Anchors).Select(a => a.Time))
+            .ToList();
+    }
+
+    protected override bool ShouldRender() => _changed;
+}

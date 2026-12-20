@@ -38,7 +38,7 @@
         @if (_schedule is not null)
         {
             <div class="gp-summary">
-                <span class="meta-chip"><Icon Name="tv" Size="13" /><strong>@_programmeCount</strong> programme(s)</span>
+                <span class="meta-chip"><Icon Name="tv" Size="13" /><strong>@_programmeCount</strong> @(_programmeCount == 1 ? "programme" : "programmes")</span>
                 @if (_splitCount > 0)
                 {
                     <span class="meta-chip"><Icon Name="layers" Size="13" /><strong>@_splitCount</strong> split by mid-rolls</span>
@@ -69,13 +69,13 @@
                     <Icon Name="calendar-clock" Size="30" StrokeWidth="1.5" />
                     <div class="empty-title">Nothing planned yet</div>
                     <div>
-                        @(Coordinator.IsBuilding ? "The schedule is being built; it shows here when it's done." : "This channel hasn't been built yet (it may be new or unsaved).")
+                        @(Coordinator.IsBuilding ? "Building the schedule…" : "Save the channel and rebuild its schedule to see the guide.")
                     </div>
                 </div>
             }
             else if (_rows.Count == 0)
             {
-                <div class="empty"><div class="empty-title">Nothing left in this schedule</div><div>It has run out; the next rebuild extends it.</div></div>
+                <div class="empty"><div class="empty-title">No upcoming programmes</div><div>The next rebuild extends the schedule.</div></div>
             }
             else
             {
@@ -246,10 +246,14 @@
         _rows = PlayoutListing.Build(_schedule.Entries, now, _until, _showBreaks);
 
         // Totals over what's listed, so they match the list.
-        IReadOnlyList<PlayoutListingProgramme> airings = [.. PlayoutListing.Build(_schedule.Entries, now, _until, showBreaks: false)
-            .OfType<PlayoutListingProgramme>()];
-        _programmeCount = airings.Count;
-        _splitCount = airings.Count(a => a.IsSplit);
+        var summary = _showBreaks ? PlayoutListing.Build(_schedule.Entries, now, _until, showBreaks: false) : _rows;
+        _programmeCount = _splitCount = 0;
+        foreach (var row in summary)
+        {
+            if (row is not PlayoutListingProgramme programme) continue;
+            _programmeCount++;
+            if (programme.IsSplit) _splitCount++;
+        }
 
         TimeSpan total = TimeSpan.Zero, breaks = TimeSpan.Zero;
         foreach (ScheduleEntry entry in _schedule.Entries.Where(e => e.End > now && e.Start < _until))

@@ -2,12 +2,20 @@
 @implements IAsyncDisposable
 @inject IServiceProvider Services
 
+@{
+    var now = DateTimeOffset.Now;
+    _renderedLeft = _scrollLeft;
+    var renderStart = WindowStart.AddHours(Math.Max(0, _scrollLeft - _viewportWidth) / PxPerHour);
+    var renderEnd = WindowStart.AddHours((_scrollLeft + _viewportWidth * 2) / PxPerHour);
+    bool InViewport(DateTimeOffset start, DateTimeOffset end) => end > renderStart && start < renderEnd;
+}
 <div class="guide-toolbar">
-    <div class="segmented" aria-label="Zoom">
+    <button class="btn btn-sm" type="button" @onclick="JumpToNow" title="Go to the current time">Now</button>
+    <div class="segmented" role="group" aria-label="Zoom">
         <button disabled="@(_zoom == 0)" title="Zoom out" aria-label="Zoom out" @onclick="() => Zoom(-1)"><Icon Name="zoom-out" Size="14" /></button>
         <button disabled="@(_zoom == Zooms.Length - 1)" title="Zoom in" aria-label="Zoom in" @onclick="() => Zoom(1)"><Icon Name="zoom-in" Size="14" /></button>
     </div>
-    <span>@Hours(Visible) of schedule · Shift/Ctrl + scroll to zoom</span>
+    <span>@Hours(Visible) <span class="zoom-hint">· Shift/Ctrl + scroll to zoom</span></span>
     <div class="guide-legend" aria-label="Colour key">
         <span><i class="guide-swatch normal"></i>Programme</span>
         <span><i class="guide-swatch interstitial"></i>Short, intro or outro</span>
@@ -15,21 +23,21 @@
         @if (AnyFollow)
         {
             <span><i class="guide-swatch archive"></i>Archived episode</span>
-            <span><i class="guide-swatch archive-random"></i>Stand-in for an archived episode</span>
+            <span><i class="guide-swatch archive-random"></i>Archive substitute</span>
         }
         <span title="Each programming block gets its own colour"><i class="guide-swatch blocks"></i>Programming block</span>
         <span title="Visible at closer zoom levels"><i class="guide-swatch commercial"></i>Ad break</span>
     </div>
 </div>
 
-<div class="guide-scroll" @ref="_scroll" data-px="@PxPerHour" data-channel-width="@ChannelWidth" tabindex="0" aria-label="Programme guide; Shift or Control plus scroll to zoom">
-    <div class="guide-content" style="width:@(ChannelWidth + TrackWidth)px;">
+<div class="guide-scroll" @ref="_scroll" data-px="@PxPerHour" tabindex="0" role="region" aria-label="Programme guide; Shift or Control plus scroll to zoom">
+    <div class="guide-content" style="width:calc(var(--channel-width) + @(TrackWidth)px);">
         <div class="guide-row guide-ruler">
-            <div class="guide-channel"></div>
+            <div class="guide-channel">@GuideDate(_scrollLeft).ToString("ddd d MMM")</div>
             <div class="guide-track" style="width:@(TrackWidth)px;">
-                @foreach (DateTimeOffset tick in Ticks())
+                @foreach (DateTimeOffset tick in Ticks(renderStart, renderEnd))
                 {
-                    <span class="guide-tick" style="left:@(X(tick))px;">@tick.ToString("HH:mm")</span>
+                    <span class="guide-tick" style="left:@(X(tick))px;">@tick.ToLocalTime().ToString("HH:mm")</span>
                 }
             </div>
         </div>
@@ -40,10 +48,10 @@
                 <div class="guide-channel">
                     @if (!string.IsNullOrWhiteSpace(schedule.ChannelLogo))
                     {
-                        <img src="@schedule.ChannelLogo" alt="" />
+                        <img src="@schedule.ChannelLogo" alt="" loading="lazy" decoding="async" />
                     }
                     <span class="guide-number">@schedule.ChannelNumber</span>
-                    <span class="guide-name">@schedule.ChannelName</span>
+                    <span class="guide-name" title="@schedule.ChannelName">@schedule.ChannelName</span>
                     @if (schedule.ArchiveFollowEnabled || schedule.ArchiveDays.Count > 0)
                     {
                         <button class="btn btn-sm guide-compare-toggle" title="Compare archive schedule"
@@ -58,27 +66,33 @@
                     @foreach (GuideBlockSpan span in _archiveDates[schedule.ChannelId].Where(span => InViewport(span.Start, span.End)))
                     {
                         double width = SpanWidth(span.Start, span.End);
+                        string label = BandLabel(span);
                         <div class="guide-archive-date @(width < TinyBand ? "tiny" : "")" style="left:@(X(span.Start))px;width:@(width)px;"
-                             title="@BandLabel(span)" aria-label="@BandLabel(span)">@(width < TinyBand ? null : span.Name)</div>
+                             title="@label" aria-label="@label">@(width < TinyBand ? null : span.Name)</div>
                     }
                     @foreach (GuideBlockSpan span in _blockSpans[schedule.ChannelId].Where(span => InViewport(span.Start, span.End)))
                     {
                         double width = SpanWidth(span.Start, span.End);
+                        string label = BandLabel(span);
                         <div class="guide-block-band @(span.Name is null ? "normal" : $"band-{BandColor(span.Name)}") @(width < TinyBand ? "tiny" : "")"
                              style="left:@(X(span.Start))px;width:@(width)px;"
-                             title="@BandLabel(span)" aria-label="@BandLabel(span)">
+                             title="@label" aria-label="@label">
                             @if (width >= TinyBand)
                             {
                                 <span>@(span.Name ?? "Normal scheduling")</span>
                             }
                         </div>
                     }
-                    @foreach (Block block in _programmes[schedule.ChannelId].Where(block => InViewport(block.Start, block.End)))
+                    @{ var programmes = _programmes[schedule.ChannelId]; }
+                    @for (int index = 0; index < programmes.Count; index++)
                     {
+                        Block block = programmes[index];
+                        if (block.Start >= renderEnd) break;
+                        if (block.End <= renderStart) continue;
                         double width = Width(block);
 
                         @* Narrow blocks drop their padding and borders, which would otherwise make them wider than their time and cover the next one. *@
-                        <div class="guide-prog @block.Category @(Now >= block.Start && Now < block.End ? "on-air" : "") @(width < TinyProgramme ? "tiny" : "")"
+                        <div @key="index" class="guide-prog @block.Category @(now >= block.Start && now < block.End ? "on-air" : "") @(width < TinyProgramme ? "tiny" : "")"
                              style="left:@(X(block.Start))px;width:@(width)px;"
                              title="@block.Tooltip">
                             @* Below roughly a word's worth of space the text is just noise. *@
@@ -86,16 +100,16 @@
                             {
                                 <Artwork Id="@block.ArtId" Title="@block.Title" Class="guide-prog-art" Width="64" />
                             }
-                            <div class="guide-prog-text">
-                                @if (width >= 46)
-                                {
+                            @if (width >= 46)
+                            {
+                                <div class="guide-prog-text">
                                     <span class="guide-prog-title">@block.Title</span>
-                                }
-                                @if (block.Subtitle is not null && width >= 96)
-                                {
-                                    <span class="guide-prog-sub">@block.Subtitle</span>
-                                }
-                            </div>
+                                    @if (block.Subtitle is not null && width >= 96)
+                                    {
+                                        <span class="guide-prog-sub">@block.Subtitle</span>
+                                    }
+                                </div>
+                            }
                         </div>
                     }
                     @if (PxPerHour >= 420)
@@ -113,7 +127,7 @@
             @if (_expanded.Contains(schedule.ChannelId) && (schedule.ArchiveFollowEnabled || schedule.ArchiveDays.Count > 0))
             {
                 @* What the archive aired at the same times, as plain grey blocks under the channel's own. *@
-                List<ArchiveBlock> archived = _archiveProgrammes[schedule.ChannelId].Where(block => InViewport(block.Start, block.End)).ToList();
+                List<ArchiveBlock> archived = ArchiveBlocks(schedule).Where(block => InViewport(block.Start, block.End)).ToList();
                 <div class="guide-row guide-archive-row" id="@($"archive-comparison-{schedule.ChannelId}")" @key="@($"comparison-{schedule.ChannelId}")">
                     <div class="guide-channel">
                         <span class="guide-name guide-archive-label" title="What the archive aired at these times">Archived schedule</span>
@@ -142,9 +156,9 @@
             }
         }
 
-        @if (Now >= WindowStart && Now <= WindowEnd)
+        @if (now >= WindowStart && now <= WindowEnd)
         {
-            <div class="guide-playhead" style="left:@(ChannelWidth + X(Now))px;"></div>
+            <div class="guide-playhead" style="left:calc(var(--channel-width) + @(X(now))px);"></div>
         }
     </div>
 </div>
@@ -155,7 +169,7 @@
     /// <summary>Channels whose archived schedule row starts open.</summary>
     [Parameter] public IEnumerable<string> CompareOpen { get; set; } = [];
 
-    private const int ChannelWidth = 200;
+    private double _channelWidth = 200;
 
     /// <summary>Pixels per hour, coarse to fine.</summary>
     private static readonly int[] Zooms = [60, 100, 160, 260, 420, 700, 1100];
@@ -181,6 +195,7 @@
     /// <summary>The archived slots behind this window, at the times they're replayed.</summary>
     private List<ArchiveBlock> ArchiveBlocks(ChannelSchedule schedule)
     {
+        if (_archiveProgrammes.TryGetValue(schedule.ChannelId, out var cached)) return cached;
         List<ArchiveBlock> blocks = [];
         foreach (ArchiveGuideDay day in ArchiveGuideDay.Clip(schedule.ArchiveDays, WindowStart, WindowEnd))
         {
@@ -196,7 +211,7 @@
             }
         }
 
-        return blocks;
+        return _archiveProgrammes[schedule.ChannelId] = blocks;
     }
 
     private static string Clock(TimeSpan time) => time >= TimeSpan.FromDays(1) ? "24:00" : time.ToString(@"hh\:mm");
@@ -214,11 +229,10 @@
     private IJSObjectReference? _module;
     private DotNetObjectReference<GuideGrid>? _self;
     private bool _disposed;
-    private double _scrollLeft, _viewportWidth = 1600;
+    private double _scrollLeft, _renderedLeft, _viewportWidth = 1600;
+    private DateTime GuideDate(double left) => WindowStart.AddHours(left / PxPerHour).LocalDateTime.Date;
     private double? _restoreLeft;
-    private DateTimeOffset RenderStart => WindowStart.AddHours(Math.Max(0, _scrollLeft - _viewportWidth - ChannelWidth) / PxPerHour);
-    private DateTimeOffset RenderEnd => WindowStart.AddHours((_scrollLeft + _viewportWidth * 2) / PxPerHour);
-    private bool InViewport(DateTimeOffset start, DateTimeOffset end) => end > RenderStart && start < RenderEnd;
+    private bool _measured;
     private readonly HashSet<string> _expanded = [];
 
     private void ToggleComparison(string channelId)
@@ -236,9 +250,10 @@
 
     protected override void OnParametersSet()
     {
-        if (_previousSchedules is not null && Schedules.Count == _previousSchedules.Count
-            && Schedules.Zip(_previousSchedules).All(pair => ReferenceEquals(pair.First, pair.Second))) return;
-        _previousSchedules = Schedules.ToArray();
+        if (ReferenceEquals(_previousSchedules, Schedules)) return;
+        bool unchanged = _previousSchedules is not null && Schedules.SequenceEqual(_previousSchedules, ReferenceEqualityComparer.Instance);
+        _previousSchedules = Schedules;
+        if (unchanged) return;
         _orderedSchedules = Schedules.OrderBy(s => s.ChannelNumber).ToArray();
         _windowEnd = Schedules.Select(s => s.End).Append(WindowStart.AddHours(4)).Max();
         _renderNeeded = true;
@@ -253,7 +268,6 @@
             _archiveDates[schedule.ChannelId] = GuideBlockSpan.ArchiveDates(schedule);
             _breaks[schedule.ChannelId] = GuideBreakSpan.FromSchedule(schedule);
             _programmes[schedule.ChannelId] = Blocks(schedule);
-            _archiveProgrammes[schedule.ChannelId] = ArchiveBlocks(schedule);
         }
     }
 
@@ -268,8 +282,6 @@
     }
 
     private int PxPerHour => Zooms[_zoom];
-
-    private DateTimeOffset Now => DateTimeOffset.Now;
 
     /// <summary>Starts just before now, so the guide opens on what is on air rather than this morning.</summary>
     private readonly DateTimeOffset _windowStart = InitialWindowStart();
@@ -315,17 +327,33 @@
     }
 
     [JSInvokable]
-    public Task ViewportChanged(double left, double width)
+    public Task ViewportChanged(double left, double width, double channelWidth = 200)
     {
-        if (_disposed) return Task.CompletedTask;
+        if (_disposed || width <= 0) return Task.CompletedTask;
         _scrollLeft = Math.Max(0, left);
-        _viewportWidth = Math.Max(1, width);
+        // Keep the exact button-zoom anchor, but reuse the overscan for small movements.
+        if (_measured && width == _viewportWidth && channelWidth == _channelWidth
+            && Math.Abs(_scrollLeft - _renderedLeft) < width / 2
+            && GuideDate(_scrollLeft) == GuideDate(_renderedLeft)) return Task.CompletedTask;
+        _viewportWidth = width;
+        _channelWidth = channelWidth;
+        if (!_measured && left == 0 && X(DateTimeOffset.Now) >= width - channelWidth) JumpToNow();
+        _measured = true;
         _renderNeeded = true;
         StateHasChanged();
         return Task.CompletedTask;
     }
 
-    private void Zoom(int direction) => ZoomAt(direction, _scrollLeft, ChannelWidth);
+    private void JumpToNow()
+    {
+        _scrollLeft = ClampScroll(X(DateTimeOffset.Now) - (_viewportWidth - _channelWidth) * .25);
+        _restoreLeft = _scrollLeft;
+        _renderNeeded = true;
+    }
+
+    private void Zoom(int direction) => ZoomAt(direction, _scrollLeft, _channelWidth);
+
+    private double ClampScroll(double left) => Math.Clamp(left, 0, Math.Max(0, TrackWidth + _channelWidth - _viewportWidth));
 
     [JSInvokable]
     public void ZoomAt(int direction, double scrollLeft, double pointerX)
@@ -333,9 +361,10 @@
         if (_disposed) return;
         int next = Math.Clamp(_zoom + Math.Sign(direction), 0, Zooms.Length - 1);
         if (next == _zoom) return;
-        double hour = (scrollLeft + Math.Max(pointerX, ChannelWidth) - ChannelWidth) / PxPerHour;
+        double anchor = Math.Max(0, pointerX - _channelWidth);
+        double hour = (scrollLeft + anchor) / PxPerHour;
         _zoom = next;
-        _scrollLeft = Math.Max(0, hour * PxPerHour - Math.Max(pointerX, ChannelWidth) + ChannelWidth);
+        _scrollLeft = ClampScroll(hour * PxPerHour - anchor);
         _restoreLeft = _scrollLeft;
         _renderNeeded = true;
         StateHasChanged();
@@ -360,15 +389,16 @@
 
     private double Width(Block block) => Math.Max(X(block.End) - X(block.Start), 2);
 
-    private IEnumerable<DateTimeOffset> Ticks()
+    private IEnumerable<DateTimeOffset> Ticks(DateTimeOffset renderStart, DateTimeOffset renderEnd)
     {
         TimeSpan step = PxPerHour >= 260 ? TimeSpan.FromMinutes(15)
             : PxPerHour >= 100 ? TimeSpan.FromMinutes(30)
             : TimeSpan.FromHours(1);
 
-        for (DateTimeOffset t = WindowStart; t < WindowEnd; t += step)
+        var first = WindowStart + step * Math.Ceiling((renderStart - WindowStart) / step);
+        for (DateTimeOffset t = first; t < WindowEnd && t <= renderEnd; t += step)
         {
-            if (t >= RenderStart && t <= RenderEnd) yield return t;
+            yield return t;
         }
     }
 
@@ -379,7 +409,7 @@
         : entry.ProgramOrigin == ProgramOrigin.Archive ? "archive"
         : "normal";
 
-    private sealed record Block(string Title, string? Subtitle, DateTimeOffset Start, DateTimeOffset End, bool IsOnAir, string Category, string? ArtId)
+    private sealed record Block(string Title, string? Subtitle, DateTimeOffset Start, DateTimeOffset End, string Category, string? ArtId)
     {
         private string CategoryLabel => Category switch
         {
@@ -399,8 +429,6 @@
     /// </summary>
     private List<Block> Blocks(ChannelSchedule schedule)
     {
-        DateTimeOffset now = Now;
-
         List<Block> blocks = [];
         ScheduleEntry? runStart = null;
         ScheduleEntry? runEnd = null;
@@ -427,7 +455,6 @@
                     stacked || runStart.Item?.SeriesName is null ? null : runStart.Item.Title,
                     start,
                     end,
-                    now >= start && now < end,
                     Category(runStart),
                     ArtworkLinks.IsValidId(ArtworkLinks.PosterId(runStart.Item)) ? ArtworkLinks.PosterId(runStart.Item) : null));
             }

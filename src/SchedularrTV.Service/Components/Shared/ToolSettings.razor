@@ -3,8 +3,7 @@
 @implements IDisposable
 
 <p class="hint">
-    Needed for generated promos and for reading clip lengths. Leave blank to find it automatically (beside the app, on the
-    PATH, or in the usual Homebrew, winget and package-manager folders).
+    Used for promos and media durations. Leave paths blank to detect automatically.
 </p>
 <div class="grid grid-2">
     <label class="field">
@@ -20,11 +19,12 @@
         <ToolStatus Path="@FfprobePath" Version="@_ffprobeVersion" Checking="_checking" />
     </label>
 </div>
-<p class="hint">
-    Don't have it? <a href="https://ffmpeg.org/download.html" target="_blank" rel="noopener">ffmpeg.org</a>,
-    <code>winget install ffmpeg</code> on Windows, <code>brew install ffmpeg</code> on macOS or your package manager on Linux.
-    Then press <button class="btn btn-sm btn-ghost" type="button" style="display:inline-flex;" @onclick="Check">Check again</button>
-</p>
+<button class="btn btn-sm" type="button" disabled="@_checking" @onclick="Check">Check again</button>
+<details class="help-details">
+    <summary>Install ffmpeg</summary>
+    <p class="hint">Download from <a href="https://ffmpeg.org/download.html" target="_blank" rel="noopener">ffmpeg.org</a>, use
+        <code>winget install ffmpeg</code> on Windows, <code>brew install ffmpeg</code> on macOS or your package manager on Linux.</p>
+</details>
 
 @code {
     [Parameter, EditorRequired] public AppSettingsForm Form { get; set; } = default!;
@@ -38,30 +38,37 @@
     private string? _ffprobeVersion;
     private bool _checking;
 
-    // A chosen program is checked as chosen; otherwise whatever the server found.
-    private string FfmpegPath => string.IsNullOrWhiteSpace(Form.Ffmpeg) ? ToolLocator.Resolve(null, "ffmpeg", Form.DataDirectory) : Form.Ffmpeg;
+    private string? FfmpegPath, FfprobePath;
+    private (string?, string?)? _checkedPaths;
+    private int _checkVersion;
 
-    private string FfprobePath => string.IsNullOrWhiteSpace(Form.Ffprobe) ? ToolLocator.Resolve(null, "ffprobe", Form.DataDirectory) : Form.Ffprobe;
-
-    protected override Task OnInitializedAsync() => Check();
+    protected override Task OnParametersSetAsync() =>
+        _checkedPaths == (Form.Ffmpeg, Form.Ffprobe) ? Task.CompletedTask : Check();
 
     private async Task Edit(Action change)
     {
         change();
         Form.IsDirty = true;
+        var check = Check();
         await Changed.InvokeAsync();
-        await Check();
+        await check;
     }
 
     private async Task Check()
     {
+        int version = ++_checkVersion;
+        _checkedPaths = (Form.Ffmpeg, Form.Ffprobe);
         _checking = true;
         try
         {
+            FfmpegPath = string.IsNullOrWhiteSpace(Form.Ffmpeg) ? ToolLocator.Resolve(null, "ffmpeg", Form.DataDirectory) : Form.Ffmpeg;
+            FfprobePath = string.IsNullOrWhiteSpace(Form.Ffprobe) ? ToolLocator.Resolve(null, "ffprobe", Form.DataDirectory) : Form.Ffprobe;
             Task<string?> ffmpeg = ToolLocator.VersionAsync(FfmpegPath, _life.Token);
             Task<string?> ffprobe = ToolLocator.VersionAsync(FfprobePath, _life.Token);
-            _ffmpegVersion = await ffmpeg;
-            _ffprobeVersion = await ffprobe;
+            await Task.WhenAll(ffmpeg, ffprobe);
+            if (version != _checkVersion) return;
+            _ffmpegVersion = ffmpeg.Result;
+            _ffprobeVersion = ffprobe.Result;
         }
         catch (OperationCanceledException)
         {
@@ -69,7 +76,7 @@
         }
         finally
         {
-            _checking = false;
+            if (version == _checkVersion) _checking = false;
         }
 
         await Checked.InvokeAsync(_ffmpegVersion is not null && _ffprobeVersion is not null);

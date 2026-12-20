@@ -43,7 +43,7 @@
                 }
                 else
                 {
-                    <span>Checking shows, collections and commercials folders</span>
+                    <span>Checking shows and collections…</span>
                     <progress></progress>
                 }
             </div>
@@ -73,7 +73,7 @@
 
             case 2:
                 <h2>What should it play?</h2>
-                <p class="hint">Plays outside scheduled blocks and anchors.</p>
+                <p class="hint">This plays between scheduled blocks and fixed starts.</p>
                 @if (_libraryError is not null)
                 {
                     <p class="hint warn">@_libraryError</p>
@@ -309,13 +309,13 @@
                     }
                 </ul>
                 <p class="hint">
-                    @(_wasDirty ? "You have other unsaved changes, so the channel is added but not saved; use Save changes when you're ready."
-                               : "The channel is saved and its schedule is built in the background.")
+                    @(_wasDirty || Editor.IsDirty ? "This channel joins your unsaved changes. Select Save changes when ready."
+                                                 : "Creating the channel saves it and builds its schedule in the background.")
                 </p>
                 break;
         }
 
-        @if (Problem is { } problem && _tried)
+        @if (_tried && Problem is { } problem)
         {
             <p class="hint warn" role="alert">@problem</p>
         }
@@ -327,11 +327,7 @@
         </div>
 
         <div class="wizard-foot">
-            @if (WaitingForLibrary)
-            {
-                <button class="btn btn-ghost" type="button" @onclick="Cancel">Cancel</button>
-            }
-            else if (_step == 0)
+            @if (WaitingForLibrary || _step == 0)
             {
                 <button class="btn btn-ghost" type="button" @onclick="Cancel">Cancel</button>
             }
@@ -476,7 +472,6 @@
 
         // Name and branding can be edited immediately; programming waits for the library.
         _loading = true;
-        Watch(true);
         try
         {
             _showCount = (await Library.GetShowsAsync()).Count;
@@ -490,6 +485,7 @@
         {
             _loading = false;
             Watch(false);
+            if (CurrentStep == 2) StateHasChanged();
         }
 
         try
@@ -509,7 +505,10 @@
     }
 
     // Raised on the loading thread.
-    private void OnLoadingChanged() => InvokeAsync(StateHasChanged);
+    private void OnLoadingChanged() => _ = InvokeAsync(() =>
+    {
+        if (_watching && WaitingForLibrary) StateHasChanged();
+    });
 
     private bool _watching;
 
@@ -577,12 +576,14 @@
 
         _tried = false;
         _step++;
+        Watch(WaitingForLibrary);
     }
 
     private void Back()
     {
         _tried = false;
         _step--;
+        Watch(WaitingForLibrary);
     }
 
     private Task Cancel() => OnCancel.InvokeAsync();

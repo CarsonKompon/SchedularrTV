@@ -30,16 +30,11 @@
 </div>
 
 <div class="card">
-    <div class="card-head"><h2>Local media status</h2></div>
-    <p class="hint">
-        Manage folders in <a href="settings/app#local-library">App settings</a>.
-    </p>
+    <div class="card-head"><h2>Local media</h2><a href="settings/app#local-library">Manage folders</a></div>
 
     @if (MediaFolders.Value.Folders.Count == 0)
     {
-        <div class="empty">
-            No local folders yet. Add them under <a href="settings/app">App settings</a>.
-        </div>
+        <p class="hint">No local folders yet.</p>
     }
     else
     {
@@ -64,10 +59,7 @@
                         {
                             <text> · promos under <code>@folder.PromoFolder</code></text>
                         }
-                        @if (!Directory.Exists(folder.Path))
-                        {
-                            <text> · </text><span class="pill pill-error">folder not found</span>
-                        }
+                        <FolderWarning Path="@folder.Path" Refreshing="_rescanning" />
                     </div>
                 </div>
             </div>
@@ -91,12 +83,11 @@
 <div class="card">
     <div class="card-head"><h2>Default ad breaks</h2></div>
     <div class="field">
-        <span>Default ad breaks</span>
         <AdBreakPicker Values="Global.DefaultAdBreaks" ValuesChanged="v => { Global.DefaultAdBreaks = v; Editor.MarkDirty(); }"
                        EmptyText="None — breaks stay empty unless a channel selects its own" />
     </div>
     <p class="hint">
-        Channels and blocks can override these. Manage sets in <a href="ad-breaks">Ad breaks</a>.
+        <a href="ad-breaks">Manage ad breaks</a>
     </p>
 </div>
 

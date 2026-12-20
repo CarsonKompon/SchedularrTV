@@ -1,0 +1,57 @@
+@inject ConfigEditor Editor
+
+<div class="card">
+    <div class="card-head"><h2>Scheduling grid</h2></div>
+    <div class="grid grid-2">
+        <DurationInput Label="Programme start interval" Value="Channel.PadToNearest"
+                       ValueChanged="v => { Channel.PadToNearest = v; Editor.MarkDirty(); }" />
+        <DurationInput Label="Maximum ad break" Value="Channel.MaxBreak"
+                       ValueChanged="v => { Channel.MaxBreak = v; Editor.MarkDirty(); }" />
+        <DurationInput Label="Minimum time between ad breaks" Value="Channel.MinTimeBetweenBreaks"
+                       ValueChanged="v => { Channel.MinTimeBetweenBreaks = v; Editor.MarkDirty(); }" />
+    </div>
+    <p class="hint">
+        Leave the start interval blank to play programmes back to back. Set a minimum gap to skip breaks
+        between short programmes until enough time has passed. Mid-rolls are separate.
+    </p>
+
+    <label class="check">
+        <input type="checkbox" checked="@(Channel.StackToFill ?? false)"
+               @onchange="e => { Channel.StackToFill = e.Value is true; Editor.MarkDirty(); }" />
+        <span>Fill a slot with more episodes of the same show</span>
+    </label>
+    <p class="hint">Adds whole episodes with breaks between them.</p>
+
+    <label class="field">
+        <span>Grid anchor <span class="opt">(blank = local midnight)</span></span>
+        <input type="datetime-local" value="@AnchorText" @onchange="SetAnchor" />
+    </label>
+    <p class="hint">Slot boundaries and rebuilds align to this time.</p>
+
+    <p class="hint">Reset to start each collection from its first episode.</p>
+    <div class="row row-wrap">
+        <button class="btn btn-sm btn-danger" type="button" disabled="@Resetting" @onclick="OnReset">
+            @(Resetting ? "Resetting…" : "Start this channel over")
+        </button>
+        @if (ResetMessage is not null)
+        {
+            <span class="hint inline" role="status">@ResetMessage</span>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public ChannelConfig Channel { get; set; } = default!;
+    [Parameter] public bool Resetting { get; set; }
+    [Parameter] public string? ResetMessage { get; set; }
+    [Parameter, EditorRequired] public EventCallback OnReset { get; set; }
+
+    private string AnchorText => Channel.ScheduleStart?.ToLocalTime().ToString("yyyy-MM-ddTHH:mm") ?? string.Empty;
+
+    private void SetAnchor(ChangeEventArgs e)
+    {
+        Channel.ScheduleStart = DateTimeOffset.TryParse(e.Value?.ToString(), out var parsed) ? parsed : null;
+        Editor.MarkDirty();
+    }
+
+}

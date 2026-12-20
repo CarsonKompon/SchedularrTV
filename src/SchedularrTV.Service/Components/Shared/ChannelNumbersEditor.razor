@@ -12,11 +12,11 @@
         </div>
 
         <div class="channel-numbers-tools">
-            <span>Number in list order from</span>
+            <span>Start at</span>
             <input type="number" min="1" aria-label="First number" @bind="_start" />
-            <span>counting by</span>
+            <span>Step</span>
             <input type="number" min="1" aria-label="Step" @bind="_step" />
-            <button class="btn btn-sm" type="button" @onclick="Renumber" disabled="@(_start < 1 || _step < 1)">Apply</button>
+            <button class="btn btn-sm" type="button" @onclick="Renumber" disabled="@(_start < 1 || _step < 1)">Renumber in order</button>
         </div>
 
         @if (_rows.Count == 0)
@@ -28,12 +28,12 @@
             <ol class="channel-numbers-list">
                 @foreach (Row row in _rows)
                 {
-                    string? error = Error(row);
+                    string? error = row.Error;
                     <li @key="row" class="@(row.External is not null ? "external" : "") @(row.Changed ? "changed" : "")">
                         <div class="logo-tile sm">
                             @if (!string.IsNullOrWhiteSpace(row.Logo))
                             {
-                                <img src="@row.Logo" alt="" />
+                                <img src="@row.Logo" alt="" loading="lazy" decoding="async" />
                             }
                             else
                             {
@@ -58,7 +58,7 @@
                         @if (row.External is null)
                         {
                             <input type="number" min="1" aria-label="@($"Number for {row.Name}")" aria-invalid="@(error is not null ? "true" : "false")"
-                                   @bind="row.Text" @bind:event="oninput" />
+                                   @bind="row.Text" @bind:event="oninput" @bind:after="Validate" />
                         }
                         else
                         {
@@ -69,11 +69,11 @@
             </ol>
         }
 
-        <div class="row" style="gap:8px;margin-top:16px;">
-            <span class="hint" style="margin:0;">
+        <div class="row row-wrap" style="gap:8px;margin-top:16px;">
+            <span class="hint" style="margin:0;" role="status">
                 @if (ChangedCount > 0)
                 {
-                    @($"{ChangedCount} channel(s) changed")
+                    @($"{ChangedCount} {(ChangedCount == 1 ? "channel" : "channels")} changed")
                 }
             </span>
             <div class="spacer"></div>
@@ -97,6 +97,7 @@
         public string? Logo { get; init; }
         public int Original { get; init; }
         public string Text { get; set; } = string.Empty;
+        public string? Error { get; set; }
 
         public int? Number => int.TryParse(Text, out int n) ? n : null;
         public bool Changed => External is null && Number != Original;
@@ -130,32 +131,38 @@
             .ToList();
 
         _start = _rows.FirstOrDefault(row => row.External is null)?.Original is { } first and > 0 ? first : 1;
+        Validate();
     }
 
-    private int ChangedCount => _rows.Count(row => row.Changed);
+    private int ChangedCount { get; set; }
+    private bool HasErrors { get; set; }
+    private readonly Dictionary<int, Row> _firstByNumber = [];
 
-    private bool HasErrors => _rows.Any(row => Error(row) is not null);
-
-    private string? Error(Row row)
+    // One pass per edit, including fixed plugin numbers. Keep the first conflicting
+    // name on each editable row when three or more channels share a number.
+    private void Validate()
     {
-        if (row.External is not null)
+        ChangedCount = 0;
+        HasErrors = false;
+        _firstByNumber.Clear();
+        foreach (var row in _rows)
         {
-            // A plugin channel is only flagged when one of ours has moved onto its number.
-            return null;
+            row.Error = null;
+            int? value = row.Number;
+            if (row.External is null && value != row.Original) ChangedCount++;
+            if (value is not { } number || number < 1)
+            {
+                if (row.External is null) row.Error = value is null ? "Enter a number." : "Use 1 or higher.";
+            }
+            else if (!_firstByNumber.TryAdd(number, row))
+            {
+                var first = _firstByNumber[number];
+                if (first.External is null) first.Error ??= $"Also used by {row.Name}.";
+                if (row.External is null) row.Error = $"Also used by {first.Name}.";
+                HasErrors |= first.Error is not null;
+            }
+            HasErrors |= row.Error is not null;
         }
-
-        if (row.Number is not { } number)
-        {
-            return "Enter a number.";
-        }
-
-        if (number < 1)
-        {
-            return "Use 1 or higher.";
-        }
-
-        Row? clash = _rows.FirstOrDefault(other => !ReferenceEquals(other, row) && other.Number == number);
-        return clash is null ? null : $"Also used by {clash.Name}.";
     }
 
     /// <summary>Numbers this app's channels in the order shown, stepping over numbers plugin channels hold.</summary>
@@ -178,6 +185,7 @@
             row.Text = next.ToString();
             next += _step;
         }
+        Validate();
     }
 
     private void Reset()
@@ -186,6 +194,7 @@
         {
             row.Text = row.Original.ToString();
         }
+        Validate();
     }
 
     private async Task Apply()

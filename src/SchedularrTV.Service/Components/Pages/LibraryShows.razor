@@ -1,6 +1,5 @@
 @page "/library/shows"
-@implements IDisposable
-@inject ConfigEditor Editor
+@inherits EditorPage
 @inject LibraryBrowser Library
 @inject IMediaLibrary MediaLibrary
 @inject NavigationManager Nav
@@ -9,11 +8,11 @@
     <ChildContent>
         @if (_loading)
         {
-            <span>Reading your library&hellip;</span>
+            <span>Loading shows…</span>
         }
         else
         {
-            <span>@_shows.Count.ToString("N0") shows &middot; @_shows.Sum(s => s.EpisodeCount).ToString("N0") episodes</span>
+            <span>@_shows.Count.ToString("N0") shows &middot; @_episodeCount.ToString("N0") episodes</span>
             @if (Library.Updating)
             {
                 <span class="pill pill-muted" style="margin-left:8px;"><span class="spinner spinner-sm"></span> Updating…</span>
@@ -46,78 +45,36 @@
     <div class="banner banner-ok" role="status">@_message</div>
 }
 
-<div class="library-toolbar">
-    <div class="search-field">
-        <Icon Name="search" Size="15" />
-        <input type="text" placeholder="Search shows, or a query like genre:'Comedy' AND year < 1995" aria-label="Filter shows" value="@_filter"
-               @oninput="OnFilterInput" />
-    </div>
-    <QueryHelpButton />
-
-    <div class="segmented" aria-label="Layout">
-        <button class="@(Grid ? "on" : "")" title="Poster grid" aria-pressed="@(Grid ? "true" : "false")" @onclick="@(() => SetView("grid"))"><Icon Name="grid" Size="14" /></button>
-        <button class="@(Grid ? "" : "on")" title="Detailed list" aria-pressed="@(Grid ? "false" : "true")" @onclick="@(() => SetView("list"))"><Icon Name="list" Size="14" /></button>
-    </div>
-
-    @if (Grid)
-    {
-        <select style="min-width:150px;" aria-label="Sort by" value="@_sort.Column" @onchange="e => _sort.Set(Enum.Parse<LibrarySortColumn>(e.Value?.ToString() ?? nameof(LibrarySortColumn.Default)), _sort.Descending)">
-            <option value="@LibrarySortColumn.Default">Title</option>
-            <option value="@LibrarySortColumn.Year">Year</option>
-            <option value="@LibrarySortColumn.Episodes">Episodes</option>
-            <option value="@LibrarySortColumn.Runtime">Runtime</option>
-            <option value="@LibrarySortColumn.AverageEpisode">Episode length</option>
-        </select>
-        @if (_sort.Column != LibrarySortColumn.Default)
-        {
-            <button class="btn btn-icon" title="@(_sort.Descending ? "Descending" : "Ascending")" @onclick="() => _sort.Set(_sort.Column, !_sort.Descending)">
-                @(_sort.Descending ? "↓" : "↑")
-            </button>
-        }
-    }
-
-    <div class="toolbar-group">
-    <span class="selection-count"><strong>@_selected.Count</strong> selected</span>
-    <button class="btn btn-sm btn-ghost" @onclick="SelectVisible">Select shown</button>
-    @if (_selected.Count > 0)
-    {
-        <button class="btn btn-sm btn-ghost" @onclick="() => _selected.Clear()">Clear</button>
-    }
-
-    <select aria-label="Target collection" @onchange="e => _targetCollection = e.Value?.ToString() ?? string.Empty" value="@_targetCollection">
-        <option value="">Choose a collection…</option>
-        @foreach (string key in Editor.Working.GlobalCollections.Keys.OrderBy(k => k))
-        {
-            <option value="@key">@key</option>
-        }
-    </select>
-    <button class="btn btn-primary" disabled="@(_selected.Count == 0 || _targetCollection.Length == 0)" @onclick="AddSelected">
-        <Icon Name="plus" Size="15" />Add to collection
-    </button>
-    </div>
-</div>
+@{
+    var results = VisibleShows;
+    var shows = results as IReadOnlyList<LibraryShow> ?? results.ToArray();
+    int total = shows.Count;
+    var shown = shows.Take(_limit);
+}
+<LibraryBrowseToolbar Shows="true" Grid="Grid" Sort="_sort" Filter="@_filter" Selected="_selected.Count" HasResults="@(total > 0)"
+                      OnFilter="OnFilterInput" OnView="SetView" OnSort="sort => _sort.Set(sort.Column, sort.Descending)"
+                      OnSelect="() => SelectShown(shown, true)" OnClear="_selected.Clear" OnAdd="AddSelected" />
 @if (_query.Mode)
 {
     <p class="search-mode" role="status">
-        @(_query.Matches is { } matched ? $"Query: {VisibleShows.Count()} show(s) with matching episodes." : "Searching…")
+        @(_query.Matches is null ? "Searching…" : total == 1 ? "1 show with matching episodes" : $"{total:N0} shows with matching episodes")
     </p>
 }
 else if (_query.Error is { } searchProblem)
 {
-    <p class="search-mode warn" role="status">Searching show names. As a query: @searchProblem</p>
+    <p class="search-mode warn" role="status">Searching show names instead. Query error: @searchProblem</p>
 }
 
 @if (_loading)
 {
     <LibraryProgress />
-    <div class="media-grid" aria-hidden="true">
-        @for (int i = 0; i < 18; i++)
-        {
-            <div><div class="skeleton" style="aspect-ratio:2/3;border-radius:12px;"></div><div class="skeleton" style="height:12px;margin-top:10px;width:70%;"></div></div>
-        }
-    </div>
+    <LibraryPosterGrid Loading="true" />
 }
-else if (!VisibleShows.Any())
+else if (_query is { Mode: true, Matches: null })
+{
+    <span class="spinner" aria-hidden="true"></span>
+}
+else if (total == 0)
 {
     <div class="empty">
         <Icon Name="search" Size="30" StrokeWidth="1.5" />
@@ -134,8 +91,8 @@ else if (!VisibleShows.Any())
 }
 else if (Grid)
 {
-    <div class="media-grid">
-        @foreach (LibraryShow show in VisibleShows.Take(_limit))
+    <LibraryPosterGrid>
+        @foreach (LibraryShow show in shown)
         {
             bool selected = _selected.Contains(show.Id);
             <div class="media-card @(selected ? "selected" : "")" @key="show.Id" tabindex="0" role="checkbox"
@@ -145,7 +102,7 @@ else if (Grid)
                 <span class="media-card-check" aria-hidden="true"><Icon Name="check" Size="14" StrokeWidth="3" /></span>
                 <div class="media-card-poster">
                     <Artwork Id="@show.Id" Title="@show.Name" Width="320" />
-                    @if (Membership(show).ToList() is { Count: > 0 } member)
+                    @if (Membership(show) is { Count: > 0 } member)
                     {
                         <div class="media-card-in">
                             @foreach (string collection in member.Take(2))
@@ -174,17 +131,17 @@ else if (Grid)
                 </div>
             </div>
         }
-    </div>
+    </LibraryPosterGrid>
 }
 else
 {
-    <div class="media-table-wrap">
+    <div class="media-table-wrap" role="region" aria-label="TV shows" tabindex="0">
         <table class="library-shows-table media-table">
             <thead>
                 <tr>
                     <th style="width:44px;">
-                        <input type="checkbox" aria-label="Select all shown" checked="@AllShownSelected"
-                               @onchange="e => SelectShown((bool)(e.Value ?? false))" />
+                        <input type="checkbox" aria-label="Select all shown" checked="@shown.All(s => _selected.Contains(s.Id))"
+                               @onchange="e => SelectShown(shown, (bool)(e.Value ?? false))" />
                     </th>
                     <th>Show</th>
                     <LibrarySortHeader Sort="_sort" Column="LibrarySortColumn.Year" Label="Year" Width="85px" OnSort="_sort.Toggle" />
@@ -197,7 +154,7 @@ else
                 </tr>
             </thead>
             <tbody>
-                @foreach (LibraryShow show in VisibleShows.Take(_limit))
+                @foreach (LibraryShow show in shown)
                 {
                     bool selected = _selected.Contains(show.Id);
                     <tr class="selectable @(selected ? "selected" : "")" @key="show.Id" @onclick="() => Toggle(show.Id)"
@@ -253,7 +210,7 @@ else
     </div>
 }
 
-@if (!_loading && VisibleShows.Count() is var total && total > 0)
+@if (!_loading && total > 0)
 {
     <div class="load-more">
         <span>Showing @Math.Min(_limit, total).ToString("N0") of @total.ToString("N0")</span>
@@ -369,11 +326,11 @@ else
     [SupplyParameterFromQuery(Name = "view")] public string? ViewMode { get; set; }
 
     private IReadOnlyList<LibraryShow> _shows = [];
+    private int _episodeCount;
     private HashSet<string> _duplicateNames = new(StringComparer.OrdinalIgnoreCase);
     private readonly LibraryTableSort _sort = new();
     private readonly HashSet<string> _selected = new(StringComparer.OrdinalIgnoreCase);
     private string _filter = "";
-    private string _targetCollection = "";
     private string? _message;
     private bool _loading = true;
     private bool _refreshing;
@@ -388,7 +345,17 @@ else
         _loading = false;
     }
 
-    public void Dispose() => Library.Changed -= OnLibraryChanged;
+    public override void Dispose()
+    {
+        Library.Changed -= OnLibraryChanged;
+        base.Dispose();
+    }
+
+    protected override void OnEditorChanged()
+    {
+        _memberships.Clear();
+        base.OnEditorChanged();
+    }
 
     /// <summary>A show was added or renamed (a plugin's channel saved, say): shown without leaving the page.</summary>
     private void OnLibraryChanged() => _ = InvokeAsync(async () =>
@@ -403,7 +370,9 @@ else
 
     private void Load(IReadOnlyList<LibraryShow> shows)
     {
+        _memberships.Clear();
         _shows = shows;
+        _episodeCount = shows.Sum(s => s.EpisodeCount);
         _duplicateNames = shows
             .GroupBy(s => s.Name, StringComparer.OrdinalIgnoreCase)
             .Where(g => g.Count() > 1)
@@ -439,6 +408,7 @@ else
             }
 
             (string name, string network) = ParseFilter(_filter);
+            if (name.Length == 0 && network.Length == 0) return _sort.Apply(_shows);
 
             return _sort.Apply(_shows
                 .Where(s => name.Length == 0 || s.Name.Contains(name, StringComparison.OrdinalIgnoreCase)
@@ -486,11 +456,9 @@ else
         }
     }
 
-    private bool AllShownSelected => VisibleShows.Take(_limit).All(s => _selected.Contains(s.Id)) && VisibleShows.Any();
-
-    private void SelectShown(bool select)
+    private void SelectShown(IEnumerable<LibraryShow> shown, bool select)
     {
-        foreach (LibraryShow show in VisibleShows.Take(_limit))
+        foreach (LibraryShow show in shown)
         {
             if (select)
             {
@@ -503,29 +471,31 @@ else
         }
     }
 
-    private void SelectVisible() => SelectShown(true);
-
     /// <summary>Matches by id, falling back to the name for entries written before ids were stored.</summary>
     private static bool Matches(ContentInclude include, LibraryShow show) =>
         string.IsNullOrWhiteSpace(include.ShowId)
             ? string.Equals(include.Show, show.Name, StringComparison.OrdinalIgnoreCase)
             : string.Equals(include.ShowId, show.Id, StringComparison.Ordinal);
 
-    private IEnumerable<string> Membership(LibraryShow show) =>
-        Editor.Working.GlobalCollections
-            .Select(c => new
-            {
-                c.Key,
-                Entry = c.Value.Include.FirstOrDefault(i => Matches(i, show))
-            })
-            .Where(x => x.Entry is not null)
-            .Select(x => x.Entry!.Episodes.Count > 0 ? $"{x.Key} · episodes" : x.Entry.Seasons.Count > 0
-                ? $"{x.Key} · S{string.Join(" S", x.Entry.Seasons)}"
-                : x.Key);
-
-    private void AddSelected()
+    // Only resolve badges for visible shows, once per library/editor revision.
+    private readonly Dictionary<string, IReadOnlyList<string>> _memberships = new(StringComparer.Ordinal);
+    private IReadOnlyList<string> Membership(LibraryShow show)
     {
-        if (!Editor.Working.GlobalCollections.TryGetValue(_targetCollection, out ContentSelector? target))
+        if (_memberships.TryGetValue(show.Id, out var cached)) return cached;
+        List<string>? labels = null;
+        foreach (var (name, selector) in Editor.Working.GlobalCollections)
+        {
+            var entry = selector.Include.FirstOrDefault(include => Matches(include, show));
+            if (entry is null) continue;
+            (labels ??= []).Add(entry.Episodes.Count > 0 ? $"{name} · episodes"
+                : entry.Seasons.Count > 0 ? $"{name} · S{string.Join(" S", entry.Seasons)}" : name);
+        }
+        return _memberships[show.Id] = labels is null ? [] : labels;
+    }
+
+    private void AddSelected(string collection)
+    {
+        if (!Editor.Working.GlobalCollections.TryGetValue(collection, out ContentSelector? target))
         {
             return;
         }
@@ -542,7 +512,8 @@ else
             added++;
         }
 
-        _message = $"Added {added} show(s) to \"{_targetCollection}\".";
+        _message = added == 0 ? $"Selected shows are already in \"{collection}\"."
+            : $"Added {added} {(added == 1 ? "show" : "shows")} to \"{collection}\".";
         _selected.Clear();
         Editor.MarkDirty();
     }

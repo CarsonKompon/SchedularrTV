@@ -3,6 +3,7 @@
 .dashboard-heading h1 { margin: 0; font-size: 26px; font-weight: 650; letter-spacing: -.03em; }
 .dashboard-date { color: var(--muted); font-size: 12px; }
 .dashboard-heading > .pill { flex-shrink: 0; }
+.refresh-schedule { margin-left: auto; }
 
 .dashboard-overview { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(280px, 1fr); border: 0; border-radius: var(--r-lg); background: var(--panel); box-shadow: none; overflow: hidden; margin-bottom: 20px; }
 .dashboard-panel { min-width: 0; padding: 18px 20px; }
@@ -10,11 +11,12 @@
 .panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 14px; }
 .panel-heading h2 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 14px; font-weight: 600; }
 .panel-caption { color: var(--muted); font-size: 11px; }
-.player-addresses { display: grid; gap: 13px; }
+.player-addresses { display: grid; grid-template-columns: minmax(0, 1fr); gap: 13px; }
 .player-address label { display: block; color: var(--muted); font-size: 11px; font-weight: 600; margin-bottom: 5px; }
 .player-address-controls { display: flex; align-items: center; gap: 6px; }
 .player-address-controls input { min-width: 0; flex: 1; font: 12px/1.4 var(--mono); background: var(--bg-elev); padding: 9px 10px; border: 0; border-radius: var(--r-xs); color: var(--text); }
 .player-address-controls .btn { flex-shrink: 0; min-height: 36px; }
+.player-address-controls button { min-width: 84px; justify-content: center; }
 .player-footnote { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 13px; font-size: 11px; color: var(--muted); }
 .copy-problem { color: var(--warn); }
 
@@ -49,7 +51,7 @@
     .dashboard-status > div { padding: 12px 16px; }
 }
 @media (max-width: 760px) {
-    .dashboard-overview { grid-template-columns: 1fr; }
+    .dashboard-overview { grid-template-columns: minmax(0, 1fr); }
     .audience-panel { border-left: 0; border-top: 1px solid var(--line); }
     .dashboard-status { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .dashboard-status > div:nth-child(3) { border-left: 0; }
@@ -59,7 +61,8 @@
 @media (max-width: 420px) {
     .dashboard-heading { align-items: flex-start; flex-direction: column; gap: 8px; }
     .player-address-controls { flex-wrap: wrap; }
-    .player-address-controls input { flex-basis: 100%; }
+    .player-address-controls input { flex-basis: 100%; width: 100%; }
+    .refresh-schedule { width: 100%; justify-content: center; }
     .history-leader { flex-wrap: wrap; }
     .history-leader > strong { flex-basis: 50%; }
 }

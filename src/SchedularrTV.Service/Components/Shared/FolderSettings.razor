@@ -3,14 +3,12 @@
 @using SchedularrTV.Service.Hosting
 
 <p class="hint">
-    Folders on disk holding adverts, bumpers, IDs and promos. Each folder name beneath a root becomes a tag, so
-    <code>Commercials/Nickelodeon/Ads/x.mp4</code> is tagged Commercials, Nickelodeon and Ads, and channels pick their
-    breaks by those names.
+    Add folders for ads, bumpers, IDs and promos. Enable subfolder tags to target breaks by folder name.
 </p>
 @* TV and movie folders are edited in LibraryFolderSettings. *@
-@foreach (MediaFolderOptions folder in Form.Folders.Where(folder => !folder.IsLibrary).ToList())
+@foreach (MediaFolderOptions folder in Form.Folders.Where(folder => !folder.IsLibrary))
 {
-    <div class="list-row" style="flex-wrap:wrap;gap:8px;align-items:flex-end;">
+    <div class="list-row" @key="folder" style="flex-wrap:wrap;gap:8px;align-items:flex-end;">
         <label class="field" style="flex:2 1 320px;margin:0;">
             <span>Folder</span>
             <FilePathPicker Value="@folder.Path" ValueChanged="v => Edit(() => folder.Path = v ?? string.Empty)" Extensions="SettingsFiles.None"
@@ -34,10 +32,7 @@
             </label>
         }
         <button class="btn btn-sm btn-danger" type="button" style="margin-bottom:6px;" @onclick="() => Edit(() => Form.Folders.Remove(folder))">Remove</button>
-        @if (!string.IsNullOrWhiteSpace(folder.Path) && !Directory.Exists(folder.Path))
-        {
-            <p class="hint warn" style="flex-basis:100%;margin:0;">This folder can't be found.</p>
-        }
+        <FolderWarning Path="@folder.Path" />
     </div>
 }
 <button class="btn btn-sm" type="button" @onclick="Add"><Icon Name="plus" Size="14" />Add folder</button>

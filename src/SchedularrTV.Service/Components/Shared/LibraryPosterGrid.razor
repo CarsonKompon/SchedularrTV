@@ -1,0 +1,21 @@
+<div class="media-grid" aria-hidden="@(Loading ? "true" : null)">
+    @if (Loading)
+    {
+        @for (int i = 0; i < 18; i++)
+        {
+            <div>
+                <div class="skeleton poster"></div>
+                <div class="skeleton caption"></div>
+            </div>
+        }
+    }
+    else
+    {
+        @ChildContent
+    }
+</div>
+
+@code {
+    [Parameter] public bool Loading { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

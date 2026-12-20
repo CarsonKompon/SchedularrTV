@@ -3,16 +3,16 @@
 @using SchedularrTV.Providers.FileSystem
 @using SchedularrTV.Service.Hosting
 
-<p class="hint">
-    Shows and movies straight from folders on disk, laid out the way Sonarr, Radarr, Kodi, Jellyfin and ErsatzTV expect:
-    <code>TV/Show Name (2005)/Season 01/Show Name - S01E02 - Title.mkv</code> and
-    <code>Movies/Movie Title (2010)/Movie Title (2010).mkv</code>. Titles, plots, ratings, genres, networks and collections come
-    from <code>.nfo</code> files where there are any, and posters, fanart and episode stills from the pictures beside them
-    (<code>poster.jpg</code>, <code>fanart.jpg</code>, <code>…-thumb.jpg</code>).
-</p>
-@foreach (MediaFolderOptions folder in Form.Folders.Where(folder => folder.IsLibrary).ToList())
+<details class="help-details">
+    <summary>Folder examples and supported metadata</summary>
+    <p class="hint">TV: <code>TV/Show Name (2005)/Season 01/Show Name - S01E02 - Title.mkv</code></p>
+    <p class="hint">Movies: <code>Movies/Movie Title (2010)/Movie Title (2010).mkv</code></p>
+    <p class="hint">Keep <code>.nfo</code> metadata and artwork (<code>poster.jpg</code>, <code>fanart.jpg</code>, <code>…-thumb.jpg</code>) alongside the videos.</p>
+    <p class="hint">Radio: <code>Artist/Album/01 - Title.flac</code>. Music folders support embedded tags, <code>cover.jpg</code>, <code>folder.jpg</code>, <code>.lrc</code> lyrics and <code>.m3u</code> playlists.</p>
+</details>
+@foreach (MediaFolderOptions folder in Form.Folders.Where(folder => folder.IsLibrary))
 {
-    <div class="list-row" style="flex-wrap:wrap;gap:8px;align-items:flex-end;">
+    <div class="list-row" @key="folder" style="flex-wrap:wrap;gap:8px;align-items:flex-end;">
         <label class="field" style="flex:0 1 140px;margin:0;">
             <span>Holds</span>
             <select value="@folder.Kind" @onchange="e => Edit(() => folder.Kind = Enum.TryParse(e.Value?.ToString(), out MediaKind kind) ? kind : folder.Kind)">
@@ -40,10 +40,7 @@
             </label>
         }
         <button class="btn btn-sm btn-danger" type="button" style="margin-bottom:6px;" @onclick="() => Edit(() => Form.Folders.Remove(folder))">Remove</button>
-        @if (!string.IsNullOrWhiteSpace(folder.Path) && !Directory.Exists(folder.Path))
-        {
-            <p class="hint warn" style="flex-basis:100%;margin:0;">This folder can't be found.</p>
-        }
+        <FolderWarning Path="@folder.Path" />
     </div>
 }
 <div style="display:flex;gap:8px;flex-wrap:wrap;">
@@ -52,13 +49,7 @@
     <button class="btn btn-sm" type="button" @onclick="() => Add(MediaKind.Music)"><Icon Name="plus" Size="14" />Add a music folder</button>
 </div>
 <p class="hint">
-    Music folders are for radio channels: <code>Artist/Album/01 - Title.flac</code>, with titles, artists, albums and genres
-    read from the files' tags, covers from <code>cover.jpg</code> or <code>folder.jpg</code>, lyrics from <code>.lrc</code> files
-    beside the songs, and <code>.m3u</code> files as playlists.
-</p>
-<p class="hint">
-    ErsatzTV plays the files from where they are, so it needs to see the same paths (or set its path mappings). Lengths and
-    chapters are read with ffprobe the first time, and kept.
+    ErsatzTV needs access to these paths. Use path mappings if they differ. The first scan caches durations and chapters with ffprobe.
 </p>
 
 @code {

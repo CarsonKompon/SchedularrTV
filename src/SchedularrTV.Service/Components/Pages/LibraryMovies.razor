@@ -1,6 +1,5 @@
 @page "/library/movies"
-@implements IDisposable
-@inject ConfigEditor Editor
+@inherits EditorPage
 @inject LibraryBrowser Library
 @inject IMediaLibrary MediaLibrary
 @inject NavigationManager Nav
@@ -8,7 +7,7 @@
 <PageHeader Title="Movies" Eyebrow="Library">
     @if (_loading)
     {
-        <span>Reading your library&hellip;</span>
+        <span>Loading movies…</span>
     }
     else
     {
@@ -26,76 +25,36 @@
     <div class="banner banner-ok" role="status">@_message</div>
 }
 
-<div class="library-toolbar">
-    <div class="search-field">
-        <Icon Name="search" Size="15" />
-        <input type="text" placeholder="Search movies, or a query like genre:'Horror' AND year < 1990" aria-label="Filter movies" value="@_filter"
-               @oninput="OnFilterInput" />
-    </div>
-    <QueryHelpButton />
-
-    <div class="segmented" aria-label="Layout">
-        <button class="@(Grid ? "on" : "")" title="Poster grid" aria-pressed="@(Grid ? "true" : "false")" @onclick="@(() => SetView("grid"))"><Icon Name="grid" Size="14" /></button>
-        <button class="@(Grid ? "" : "on")" title="Detailed list" aria-pressed="@(Grid ? "false" : "true")" @onclick="@(() => SetView("list"))"><Icon Name="list" Size="14" /></button>
-    </div>
-
-    @if (Grid)
-    {
-        <select style="min-width:130px;" aria-label="Sort by" value="@_sort.Column" @onchange="e => _sort.Set(Enum.Parse<LibrarySortColumn>(e.Value?.ToString() ?? nameof(LibrarySortColumn.Default)), _sort.Descending)">
-            <option value="@LibrarySortColumn.Default">Title</option>
-            <option value="@LibrarySortColumn.Year">Year</option>
-            <option value="@LibrarySortColumn.Runtime">Runtime</option>
-        </select>
-        @if (_sort.Column != LibrarySortColumn.Default)
-        {
-            <button class="btn btn-icon" title="@(_sort.Descending ? "Descending" : "Ascending")" @onclick="() => _sort.Set(_sort.Column, !_sort.Descending)">
-                @(_sort.Descending ? "↓" : "↑")
-            </button>
-        }
-    }
-
-    <div class="toolbar-group">
-    <span class="selection-count"><strong>@_selected.Count</strong> selected</span>
-    <button class="btn btn-sm btn-ghost" @onclick="() => SelectShown(true)">Select shown</button>
-    @if (_selected.Count > 0)
-    {
-        <button class="btn btn-sm btn-ghost" @onclick="() => _selected.Clear()">Clear</button>
-    }
-
-    <select aria-label="Target collection" @onchange="e => _targetCollection = e.Value?.ToString() ?? string.Empty" value="@_targetCollection">
-        <option value="">Choose a collection…</option>
-        @foreach (string key in Editor.Working.GlobalCollections.Keys.OrderBy(k => k))
-        {
-            <option value="@key">@key</option>
-        }
-    </select>
-    <button class="btn btn-primary" disabled="@(_selected.Count == 0 || _targetCollection.Length == 0)" @onclick="AddSelected">
-        <Icon Name="plus" Size="15" />Add to collection
-    </button>
-    </div>
-</div>
+@{
+    var results = Visible;
+    var movies = results as IReadOnlyList<LibraryMovie> ?? results.ToArray();
+    int total = movies.Count;
+    var shown = movies.Take(_limit);
+}
+<LibraryBrowseToolbar Grid="Grid" Sort="_sort" Filter="@_filter" Selected="_selected.Count" HasResults="@(total > 0)"
+                      OnFilter="OnFilterInput" OnView="SetView" OnSort="sort => _sort.Set(sort.Column, sort.Descending)"
+                      OnSelect="() => SelectShown(shown, true)" OnClear="_selected.Clear" OnAdd="AddSelected" />
 @if (_query.Mode)
 {
     <p class="search-mode" role="status">
-        @(_query.Matches is not null ? $"Query: {Visible.Count()} matching movie(s)." : "Searching…")
+        @(_query.Matches is null ? "Searching…" : total == 1 ? "1 matching movie" : $"{total:N0} matching movies")
     </p>
 }
 else if (_query.Error is { } searchProblem)
 {
-    <p class="search-mode warn" role="status">Searching titles. As a query: @searchProblem</p>
+    <p class="search-mode warn" role="status">Searching titles instead. Query error: @searchProblem</p>
 }
 
 @if (_loading)
 {
     <LibraryProgress />
-    <div class="media-grid" aria-hidden="true">
-        @for (int i = 0; i < 18; i++)
-        {
-            <div><div class="skeleton" style="aspect-ratio:2/3;border-radius:12px;"></div><div class="skeleton" style="height:12px;margin-top:10px;width:70%;"></div></div>
-        }
-    </div>
+    <LibraryPosterGrid Loading="true" />
 }
-else if (!Visible.Any())
+else if (_query is { Mode: true, Matches: null })
+{
+    <span class="spinner" aria-hidden="true"></span>
+}
+else if (total == 0)
 {
     <div class="empty">
         <Icon Name="film" Size="30" StrokeWidth="1.5" />
@@ -112,8 +71,8 @@ else if (!Visible.Any())
 }
 else if (Grid)
 {
-    <div class="media-grid">
-        @foreach (LibraryMovie movie in Visible.Take(_limit))
+    <LibraryPosterGrid>
+        @foreach (LibraryMovie movie in shown)
         {
             bool selected = _selected.Contains(movie.Title);
             <div class="media-card @(selected ? "selected" : "")" @key="movie.Title" tabindex="0" role="checkbox"
@@ -121,9 +80,9 @@ else if (Grid)
                  @onclick="() => Toggle(movie.Title)" @onkeydown="e => OnCardKey(e, movie.Title)"
                  @oncontextmenu="e => OpenMenu(e, movie.Title)" @oncontextmenu:preventDefault="true">
                 <span class="media-card-check" aria-hidden="true"><Icon Name="check" Size="14" StrokeWidth="3" /></span>
-                <div style="position:relative;">
+                <div class="media-card-poster">
                     <Artwork Id="@movie.Id" Title="@movie.Title" Width="320" />
-                    @if (Membership(movie.Title).ToList() is { Count: > 0 } member)
+                    @if (Membership(movie.Title) is { Count: > 0 } member)
                     {
                         <div class="media-card-in">
                             @foreach (string collection in member.Take(2))
@@ -148,17 +107,17 @@ else if (Grid)
                 </div>
             </div>
         }
-    </div>
+    </LibraryPosterGrid>
 }
 else
 {
-    <div class="media-table-wrap">
+    <div class="media-table-wrap" role="region" aria-label="Movies" tabindex="0">
         <table class="library-movies-table media-table">
             <thead>
                 <tr>
                     <th style="width:44px;">
-                        <input type="checkbox" aria-label="Select all shown" checked="@AllShownSelected"
-                               @onchange="e => SelectShown((bool)(e.Value ?? false))" />
+                        <input type="checkbox" aria-label="Select all shown" checked="@shown.All(m => _selected.Contains(m.Title))"
+                               @onchange="e => SelectShown(shown, (bool)(e.Value ?? false))" />
                     </th>
                     <th>Title</th>
                     <LibrarySortHeader Sort="_sort" Column="LibrarySortColumn.Year" Label="Year" Width="85px" OnSort="_sort.Toggle" />
@@ -168,7 +127,7 @@ else
                 </tr>
             </thead>
             <tbody>
-                @foreach (LibraryMovie movie in Visible.Take(_limit))
+                @foreach (LibraryMovie movie in shown)
                 {
                     bool selected = _selected.Contains(movie.Title);
                     <tr class="selectable @(selected ? "selected" : "")" @key="movie.Title" @onclick="() => Toggle(movie.Title)"
@@ -201,7 +160,7 @@ else
     </div>
 }
 
-@if (!_loading && Visible.Count() is var total && total > 0)
+@if (!_loading && total > 0)
 {
     <div class="load-more">
         <span>Showing @Math.Min(_limit, total).ToString("N0") of @total.ToString("N0")</span>
@@ -299,7 +258,6 @@ else
     private readonly LibraryTableSort _sort = new();
     private readonly HashSet<string> _selected = new(StringComparer.OrdinalIgnoreCase);
     private string _filter = "";
-    private string _targetCollection = "";
     private string? _message;
     private bool _loading = true;
     private int _limit = PageSize;
@@ -313,7 +271,17 @@ else
         _loading = false;
     }
 
-    public void Dispose() => Library.Changed -= OnLibraryChanged;
+    public override void Dispose()
+    {
+        Library.Changed -= OnLibraryChanged;
+        base.Dispose();
+    }
+
+    protected override void OnEditorChanged()
+    {
+        _memberships = null;
+        base.OnEditorChanged();
+    }
 
     private void OnLibraryChanged() => _ = InvokeAsync(async () =>
     {
@@ -362,11 +330,9 @@ else
         }
     }
 
-    private bool AllShownSelected => Visible.Any() && Visible.Take(_limit).All(m => _selected.Contains(m.Title));
-
-    private void SelectShown(bool select)
+    private void SelectShown(IEnumerable<LibraryMovie> shown, bool select)
     {
-        foreach (LibraryMovie movie in Visible.Take(_limit))
+        foreach (LibraryMovie movie in shown)
         {
             if (select)
             {
@@ -379,14 +345,28 @@ else
         }
     }
 
-    private IEnumerable<string> Membership(string title) =>
-        Editor.Working.GlobalCollections
-            .Where(c => c.Value.Include.Any(i => string.Equals(i.Movie, title, StringComparison.OrdinalIgnoreCase)))
-            .Select(c => c.Key);
-
-    private void AddSelected()
+    private Dictionary<string, List<string>>? _memberships;
+    private IReadOnlyList<string> Membership(string title)
     {
-        if (!Editor.Working.GlobalCollections.TryGetValue(_targetCollection, out ContentSelector? target))
+        if (_memberships is null)
+        {
+            _memberships = new(StringComparer.OrdinalIgnoreCase);
+            foreach (var (name, selector) in Editor.Working.GlobalCollections)
+            {
+                foreach (var include in selector.Include)
+                {
+                    if (include.Movie is not { } movie) continue;
+                    if (!_memberships.TryGetValue(movie, out var labels)) _memberships[movie] = labels = [];
+                    if (labels.Count == 0 || labels[^1] != name) labels.Add(name);
+                }
+            }
+        }
+        return _memberships.TryGetValue(title, out var result) ? result : [];
+    }
+
+    private void AddSelected(string collection)
+    {
+        if (!Editor.Working.GlobalCollections.TryGetValue(collection, out ContentSelector? target))
         {
             return;
         }
@@ -403,7 +383,8 @@ else
             added++;
         }
 
-        _message = $"Added {added} movie(s) to \"{_targetCollection}\".";
+        _message = added == 0 ? $"Selected movies are already in \"{collection}\"."
+            : $"Added {added} {(added == 1 ? "movie" : "movies")} to \"{collection}\".";
         _selected.Clear();
         Editor.MarkDirty();
     }

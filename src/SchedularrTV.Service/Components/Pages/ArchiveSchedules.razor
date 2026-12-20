@@ -276,11 +276,8 @@ else
         .Where(channel => !string.IsNullOrWhiteSpace(channel.Follow?.Directory))
         .Select(channel => (channel.Name, channel.Follow!.Directory))];
 
-    private IEnumerable<string> ShowSuggestions => _libraryTitles
-        .Concat(_doc?.Rows.Select(row => row.Show) ?? [])
-        .Where(name => !string.IsNullOrWhiteSpace(name))
-        .Distinct(StringComparer.OrdinalIgnoreCase)
-        .Order(StringComparer.OrdinalIgnoreCase);
+    // TitlePicker filters, deduplicates and ranks these when the input is focused.
+    private IEnumerable<string> ShowSuggestions => _libraryTitles.Concat(_doc?.Rows.Select(row => row.Show) ?? []);
 
     protected override async Task OnInitializedAsync()
     {

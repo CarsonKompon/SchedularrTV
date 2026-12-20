@@ -394,6 +394,9 @@ public sealed class ScheduleProgressTests
     {
         var library = new ControlledLibrary(false, paused: true);
         using var fixture = new Fixture(library);
+        // Pause the only active channel. A second parallel worker could legitimately change
+        // the reported stage after the first worker enters the library.
+        fixture.Save(config => config.Channels.RemoveAt(1));
         Task active = fixture.Coordinator.RebuildAsync(false, true, CancellationToken.None);
         await library.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
         ScheduleRebuildProgress? progress = fixture.Coordinator.Progress;
@@ -407,13 +410,7 @@ public sealed class ScheduleProgressTests
             cancellation.Cancel();
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => queued);
             Assert.True(fixture.Coordinator.IsBuilding);
-            // The active build's progress is still there, untouched by the cancelled one. Its channels are planned side
-            // by side, so which of them it's naming can move on meanwhile ("First", then "Second +1 more" as the other
-            // starts); how far it's got can't, while the library holds both.
-            ScheduleRebuildProgress? now = fixture.Coordinator.Progress;
-            Assert.NotNull(now);
-            Assert.Equal((progress.CompletedChannels, progress.TotalChannels, progress.Stage, progress.Percent),
-                (now.CompletedChannels, now.TotalChannels, now.Stage, now.Percent));
+            Assert.Equal(progress, fixture.Coordinator.Progress);
         }
         finally
         {

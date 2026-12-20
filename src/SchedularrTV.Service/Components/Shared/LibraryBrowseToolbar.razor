@@ -1,0 +1,95 @@
+@inject ConfigEditor Editor
+
+<div class="library-toolbar">
+    <div class="browse-search">
+        <div class="search-field">
+            <Icon Name="search" Size="15" />
+            <input type="search" placeholder="@(Shows ? "Search shows or enter a query" : "Search movies or enter a query")"
+                   aria-label="@(Shows ? "Filter shows" : "Filter movies")" value="@Filter" @oninput="OnFilter" />
+        </div>
+        <QueryHelpButton />
+    </div>
+
+    <div class="browse-view">
+        <div class="segmented" role="group" aria-label="Layout">
+            <button class="@(Grid ? "on" : "")" title="Poster grid" aria-pressed="@(Grid ? "true" : "false")"
+                    @onclick="@(() => OnView.InvokeAsync("grid"))"><Icon Name="grid" Size="14" /></button>
+            <button class="@(Grid ? "" : "on")" title="Detailed list" aria-pressed="@(Grid ? "false" : "true")"
+                    @onclick="@(() => OnView.InvokeAsync("list"))"><Icon Name="list" Size="14" /></button>
+        </div>
+        @if (Grid)
+        {
+            <select aria-label="Sort by" value="@Sort.Column" @onchange="ChangeSort">
+                <option value="@LibrarySortColumn.Default">Title</option>
+                <option value="@LibrarySortColumn.Year">Year</option>
+                @if (Shows)
+                {
+                    <option value="@LibrarySortColumn.Episodes">Episodes</option>
+                }
+                <option value="@LibrarySortColumn.Runtime">Runtime</option>
+                @if (Shows)
+                {
+                    <option value="@LibrarySortColumn.AverageEpisode">Episode length</option>
+                }
+            </select>
+            @if (Sort.Column != LibrarySortColumn.Default)
+            {
+                <button class="btn btn-icon" title="@(Sort.Descending ? "Sort ascending" : "Sort descending")"
+                        @onclick="() => OnSort.InvokeAsync((Sort.Column, !Sort.Descending))">
+                    @(Sort.Descending ? "↓" : "↑")
+                </button>
+            }
+        }
+    </div>
+
+    <div class="toolbar-group">
+        <button class="btn btn-sm btn-ghost" disabled="@(!HasResults)" @onclick="OnSelect">Select shown</button>
+        @if (Selected > 0)
+        {
+            <span class="selection-count" role="status"><strong>@Selected</strong> selected</span>
+            <button class="btn btn-sm btn-ghost" @onclick="OnClear">Clear</button>
+        }
+    </div>
+    @if (Editor.Working.GlobalCollections.Count > 0)
+    {
+        <div class="browse-add">
+            <select aria-label="Target collection" @bind="_target">
+                <option value="">Choose collection</option>
+                @foreach (string key in Editor.Working.GlobalCollections.Keys.OrderBy(k => k))
+                {
+                    <option value="@key">@key</option>
+                }
+            </select>
+            <button class="btn btn-primary" aria-label="Add to collection" disabled="@(Selected == 0 || _target.Length == 0)"
+                    @onclick="() => OnAdd.InvokeAsync(_target)">
+                <Icon Name="plus" Size="15" />Add
+            </button>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public bool Shows { get; set; }
+    [Parameter] public bool Grid { get; set; }
+    [Parameter] public bool HasResults { get; set; }
+    [Parameter] public int Selected { get; set; }
+    [Parameter] public string Filter { get; set; } = "";
+    [Parameter, EditorRequired] public LibraryTableSort Sort { get; set; } = default!;
+    [Parameter] public EventCallback<ChangeEventArgs> OnFilter { get; set; }
+    [Parameter] public EventCallback<string> OnView { get; set; }
+    [Parameter] public EventCallback<(LibrarySortColumn Column, bool Descending)> OnSort { get; set; }
+    [Parameter] public EventCallback OnSelect { get; set; }
+    [Parameter] public EventCallback OnClear { get; set; }
+    [Parameter] public EventCallback<string> OnAdd { get; set; }
+
+    private string _target = "";
+
+    private async Task ChangeSort(ChangeEventArgs e)
+    {
+        if (Enum.TryParse(e.Value?.ToString(), out LibrarySortColumn column))
+        {
+            await OnSort.InvokeAsync((column, Sort.Descending));
+        }
+    }
+
+}

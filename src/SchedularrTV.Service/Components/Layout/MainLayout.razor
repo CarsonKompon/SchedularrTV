@@ -1,13 +1,13 @@
 @inherits LayoutComponentBase
 @implements IDisposable
 @inject ConfigEditor Editor
-@inject ScheduleCoordinator Coordinator
+@inject NavigationManager Navigation
 @inject SchedularrTV.Service.Hosting.OnboardingState Onboarding
 @inject SchedularrTV.Service.Hosting.AppSettingsForm SetupStatus
 @inject SchedularrTV.Service.Plugins.PluginRegistry Plugins
 @inject SchedularrTV.Service.Hosting.UpdateChecker Updates
 
-<a class="skip-link" href="#main-content">Skip to content</a>
+<a class="skip-link" href="@Anchor("main-content")">Skip to content</a>
 <div class="shell">
     <nav class="sidebar @(_navOpen ? "mobile-open" : "")" aria-label="Main">
         <a class="brand" href="" aria-label="SchedularrTV dashboard">
@@ -26,7 +26,7 @@
         </button>
 
         @* Only the links scroll; the brand above and the status below stay put. *@
-        <div class="sidebar-nav" id="main-navigation" @onclick="() => _navOpen = false">
+        <div class="sidebar-nav" id="main-navigation" @onclick="@(_navOpen ? EventCallback.Factory.Create<MouseEventArgs>(this, CloseMenu) : default)">
             <div class="nav-section">Overview</div>
             <NavLink class="nav-item" href="" Match="NavLinkMatch.All">
                 <Icon Name="dashboard" /><span>Dashboard</span>
@@ -95,44 +95,37 @@
             </NavLink>
         </div>
 
-        <div class="sidebar-foot">
-            <div class="status-card" role="status" aria-live="polite">
-                <span class="status-dot @StatusClass"></span>
-                <div style="min-width:0;">
-                    <div class="status-title">@StatusTitle</div>
-                    <div class="status-sub">@StatusDetail</div>
-                </div>
-            </div>
-        </div>
+        <SidebarStatus />
     </nav>
 
     <main class="content" id="main-content" tabindex="-1">
         <div class="content-inner">
             @if (Editor.SaveError is not null)
             {
-                <div class="banner banner-error" role="alert">@Editor.SaveError</div>
+                <div class="banner banner-error" role="alert" id="save-error">@Editor.SaveError</div>
             }
             @if (Editor.Errors.Count > 0)
             {
-                <div class="banner banner-error">
+                <div class="banner banner-error" id="config-errors">
                     <strong>Configuration problems</strong>
                     <ul>@foreach (string error in Editor.Errors) {
                         <li>@error</li>
                     }
-                </ul>
-            </div>
-        }
+                    </ul>
+                </div>
+            }
 
-        @Body
-    </div>
-</main>
+            @Body
+        </div>
+    </main>
 </div>
 
 @if (Editor.IsDirty)
 {
     <div class="save-dock" role="region" aria-label="Unsaved changes">
         <div class="save-dock-text">
-            <span class="status-dot warn"></span>
+            @if (Editor.IsBusy) { <span class="spinner spinner-sm"></span> }
+            else { <span class="status-dot warn"></span> }
             <span role="status">@(Editor.IsBusy ? "Applying changes…" : "Unsaved changes")</span>
         </div>
         <button class="btn btn-sm btn-ghost" type="button" disabled="@Editor.IsBusy" @onclick="Editor.ReloadAsync">
@@ -143,7 +136,7 @@
         </button>
         @if (Editor.SaveError is not null || Editor.Errors.Count > 0)
         {
-            <span class="field-error" role="alert">Not saved. Review the errors above.</span>
+            <span class="field-error" role="alert">Not saved. <a href="@Anchor(Editor.SaveError is null ? "config-errors" : "save-error")">Review errors</a></span>
         }
     </div>
 }
@@ -173,17 +166,19 @@
     private CancellationTokenSource? _toast;
     private bool _showSetup;
     private bool _navOpen;
+    private void CloseMenu() => _navOpen = false;
+    private string Anchor(string id) => $"{Navigation.Uri.Split('#')[0]}#{id}";
 
     private IEnumerable<(SchedularrTV.Service.Plugins.PluginDescriptor Plugin, PluginPage Page)> PluginPages => Plugins.Pages;
 
     protected override void OnInitialized()
     {
-        Editor.Changed += OnChanged;
-        Coordinator.StateChanged += OnChanged;
+        Editor.Changed += OnEditorChanged;
         Onboarding.OpenRequested += OpenSetup;
         Plugins.Changed += OnChanged; // A plugin switched on or off adds or removes its sidebar pages.
         Updates.Changed += OnChanged;
         Editor.Validate();
+        _editorState = EditorState;
 
         // First visit, or still no media library to schedule from. "Skip for now" hides it until the next visit.
         _showSetup = !SetupStatus.OnboardingCompleted || !SetupStatus.LibraryConfiguredInUse;
@@ -203,19 +198,19 @@
 
     private void OnChanged() => InvokeAsync(StateHasChanged);
 
-    private string StatusClass =>
-        Editor.Errors.Count > 0 ? "error" : Coordinator.IsBuilding ? "busy" : Editor.IsDirty ? "warn" : "";
+    // The editor pages subscribe to their own model. Only refresh the shell when the dock or banners change.
+    private readonly record struct DockState(bool Dirty, bool Busy, string? Error, IReadOnlyList<string>? Problems);
+    private DockState _editorState;
+    private DockState EditorState =>
+        new(Editor.IsDirty, Editor.IsBusy, Editor.SaveError, Editor.Errors.Count == 0 ? null : Editor.Errors);
 
-    private string StatusTitle =>
-        Editor.Errors.Count > 0 ? $"{Editor.Errors.Count} config problem(s)"
-        : Coordinator.IsBuilding ? "Building schedules"
-        : Editor.IsDirty ? "Unsaved changes"
-        : Coordinator.LastBuiltAt is not null ? "Schedules ready" : "Ready to set up";
-
-    private string StatusDetail =>
-        Coordinator.IsBuilding && Coordinator.Progress is { } progress ? $"{progress.Percent:0}% complete"
-        : Coordinator.LastBuiltAt is { } built ? $"Last build {built.ToLocalTime():HH:mm}"
-        : "Not built yet";
+    private void OnEditorChanged() => InvokeAsync(() =>
+    {
+        var next = EditorState;
+        if (_editorState == next) return;
+        _editorState = next;
+        StateHasChanged();
+    });
 
     private async Task Save()
     {
@@ -225,6 +220,7 @@
         }
 
         _toast?.Cancel();
+        _toast?.Dispose();
         _toast = new CancellationTokenSource();
         CancellationToken token = _toast.Token;
         _saveMessage = Editor.IsDirty ? "Saved. Newer edits are still unsaved." : "Changes saved";
@@ -241,11 +237,11 @@
 
     public void Dispose()
     {
-        Editor.Changed -= OnChanged;
-        Coordinator.StateChanged -= OnChanged;
+        Editor.Changed -= OnEditorChanged;
         Onboarding.OpenRequested -= OpenSetup;
         Plugins.Changed -= OnChanged;
         Updates.Changed -= OnChanged;
         _toast?.Cancel();
+        _toast?.Dispose();
     }
 }

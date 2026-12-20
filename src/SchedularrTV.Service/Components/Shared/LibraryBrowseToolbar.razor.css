@@ -1,0 +1,26 @@
+.browse-search,
+.browse-view,
+.browse-add {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    max-width: 100%;
+}
+
+.browse-search { flex: 1 1 18rem; }
+.browse-search .search-field { min-width: 0; max-width: none; }
+.browse-search input { min-width: 0; }
+.browse-view .segmented { flex: none; }
+.browse-add { flex: 0 1 18rem; }
+.library-toolbar select { min-width: 0; flex: 1; width: auto; }
+.browse-view select { flex-basis: 10rem; }
+
+@media (max-width: 700px) {
+    .browse-search,
+    .browse-add,
+    .browse-view:has(select) { flex-basis: 100%; }
+
+    .toolbar-group { margin-left: 0; }
+    .browse-view .segmented button { min-width: 40px; }
+}

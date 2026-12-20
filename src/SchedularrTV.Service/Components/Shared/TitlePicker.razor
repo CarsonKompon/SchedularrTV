@@ -6,6 +6,7 @@
 <div class="title-picker @Class">
     <input type="text" value="@Value" placeholder="@Placeholder" aria-label="@AriaLabel" autocomplete="off" spellcheck="false"
            role="combobox" aria-autocomplete="list" aria-expanded="@(Showing ? "true" : "false")" aria-controls="@_listId"
+           aria-activedescendant="@(Showing && _active >= 0 ? $"{_listId}-{_active}" : null)"
            @oninput="OnInput" @onfocus="OnFocus" @onblur="OnBlur" @onkeydown="OnKey" @onchange="OnChange" />
     @if (Showing)
     {
@@ -15,7 +16,7 @@
             {
                 int position = index;
                 TitleChoice choice = _matches[position];
-                <li class="title-picker-option @(position == _active ? "active" : string.Empty)" role="option"
+                <li class="title-picker-option @(position == _active ? "active" : string.Empty)" role="option" id="@($"{_listId}-{position}")"
                     aria-selected="@(position == _active ? "true" : "false")" @key="choice.Name"
                     @onmousedown="() => Pick(choice.Name)" @onmouseenter="() => _active = position">
                     @if (Thumbnails)
@@ -45,30 +46,11 @@
             }
             @if (_more > 0)
             {
-                <li class="title-picker-more" role="presentation">@_more.ToString("N0") more: keep typing to narrow it down</li>
+                <li class="title-picker-more" role="presentation">@_more.ToString("N0") more · Keep typing to narrow results</li>
             }
         </ul>
     }
 </div>
-
-<style>
-    .title-picker { position: relative; min-width: 0; flex: 1; }
-    .title-picker > input { width: 100%; }
-    .title-picker-list {
-        position: absolute; z-index: 60; left: 0; right: 0; top: calc(100% + 4px); margin: 0; padding: 4px; list-style: none;
-        max-height: 340px; overflow-y: auto; border: 1px solid var(--line); border-radius: 10px;
-        background: var(--panel-2); box-shadow: 0 14px 40px rgba(0, 0, 0, .45);
-    }
-    .title-picker-option { display: flex; align-items: center; gap: 10px; padding: 5px 8px; border-radius: 7px; cursor: pointer; }
-    .title-picker-option.active { background: rgba(255, 255, 255, .07); }
-    .title-picker-option.active .title-picker-name { color: var(--text); }
-    .title-picker-art { width: 30px; flex: none; border-radius: 5px; }
-    .title-picker-text { min-width: 0; flex: 1; }
-    .title-picker-name { font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .title-picker-name mark { background: none; color: var(--accent); font-weight: 600; }
-    .title-picker-detail { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .title-picker-more { padding: 7px 8px 5px; font-size: 11.5px; color: var(--muted); border-top: 1px solid var(--line); margin-top: 4px; }
-</style>
 
 @code {
     /// <summary>The titles to suggest. Ones that are shows or movies in the library get their poster and year.</summary>
@@ -99,7 +81,7 @@
     private sealed record TitleChoice(string Name, string? ArtId, string? Detail);
 
     private readonly string _listId = $"title-picker-{Guid.NewGuid():N}";
-    private Dictionary<string, (string? ArtId, string? Detail)> _known = new(StringComparer.OrdinalIgnoreCase);
+    private LibraryBrowser.TitleIndex? _titles;
     private List<TitleChoice> _matches = [];
     private int _more;
     private int _active = -1;
@@ -107,33 +89,13 @@
 
     private bool Showing => _open && _matches.Count > 0;
 
-    protected override async Task OnInitializedAsync()
+    private TitleChoice Choice(string name)
     {
-        if (!Thumbnails)
-        {
-            return;
-        }
-
-        try
-        {
-            // Posters and a line of detail for whatever's a show or film in the library; other names just show as text.
-            Dictionary<string, (string?, string?)> known = new(StringComparer.OrdinalIgnoreCase);
-            foreach (LibraryShow show in await Library.GetShowsAsync())
-            {
-                known.TryAdd(show.Name, (show.Id, Join(show.Year?.ToString(), $"{show.EpisodeCount:N0} episodes", show.Networks.FirstOrDefault())));
-            }
-
-            foreach (LibraryMovie movie in await Library.GetMoviesAsync())
-            {
-                known.TryAdd(movie.Title, (movie.Id, Join("Movie", movie.Year?.ToString(), movie.Runtime)));
-            }
-
-            _known = known;
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            // Without the library the names still work; they just have no posters.
-        }
+        if (_titles?.Shows.TryGetValue(name, out var show) == true)
+            return new(name, show.Id, Join(show.Year?.ToString(), show.EpisodeCount == 1 ? "1 episode" : $"{show.EpisodeCount:N0} episodes", show.Networks.FirstOrDefault()));
+        if (_titles?.Movies.TryGetValue(name, out var movie) == true)
+            return new(name, movie.Id, Join("Movie", movie.Year?.ToString(), movie.Runtime));
+        return new(name, null, null);
     }
 
     private static string? Join(params string?[] parts) =>
@@ -147,16 +109,31 @@
         await ValueChanged.InvokeAsync(Value);
     }
 
-    private void OnFocus()
+    private async Task OnFocus()
     {
         _open = true;
         Search();
+        if (!Thumbnails) return;
+        try
+        {
+            var titles = await Library.GetTitleIndexAsync();
+            if (!_open) return;
+            _titles = titles;
+            // The user may have typed or moved the selection while the library loaded.
+            for (int i = 0; i < _matches.Count; i++) _matches[i] = Choice(_matches[i].Name);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Suggestions still work without artwork when the media server is unavailable.
+        }
     }
 
     private void OnBlur()
     {
         _open = false;
         _active = -1;
+        _titles = null;
+        _matches.Clear();
     }
 
     private Task OnChange(ChangeEventArgs e) => OnCommitted.InvokeAsync(e.Value?.ToString() ?? string.Empty);
@@ -207,23 +184,23 @@
     {
         string typed = (Value ?? string.Empty).Trim();
         List<(string Name, int Rank)> ranked = [];
-        foreach (string name in Options.Where(option => !string.IsNullOrWhiteSpace(option)).Distinct(StringComparer.OrdinalIgnoreCase))
+        HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
+        foreach (string name in Options)
         {
+            if (string.IsNullOrWhiteSpace(name)) continue;
             int rank = Rank(name, typed);
-            if (rank >= 0)
+            if (rank >= 0 && seen.Add(name))
             {
                 ranked.Add((name, rank));
             }
         }
 
-        List<string> ordered = [.. ranked
+        _more = Math.Max(0, ranked.Count - Shown);
+        _matches = [.. ranked
             .OrderBy(entry => entry.Rank)
             .ThenBy(entry => LibraryBrowser.TitleSortKey(entry.Name), StringComparer.OrdinalIgnoreCase)
-            .Select(entry => entry.Name)];
-        _more = Math.Max(0, ordered.Count - Shown);
-        _matches = [.. ordered.Take(Shown).Select(name => _known.TryGetValue(name, out var info)
-            ? new TitleChoice(name, info.ArtId, info.Detail)
-            : new TitleChoice(name, null, null))];
+            .Take(Shown)
+            .Select(entry => Choice(entry.Name))];
 
         // An exact match is picked out, so Enter keeps what was typed.
         _active = typed.Length > 0 && _matches.Count > 0 ? 0 : -1;

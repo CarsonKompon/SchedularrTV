@@ -144,26 +144,26 @@
     <div class="modal-backdrop" @onclick="() => _editing = null">
         <div class="modal" @onclick:stopPropagation="true">
             <h2 style="margin-top:0;">@(_editing.Package ?? _editing.Show)</h2>
-            <p class="hint">Leave everything unticked to include the whole show.</p>
+            <p class="hint">Leave all boxes unchecked to include the whole show.</p>
 
             <div class="row" style="align-items:center;gap:12px;">
                 <h3 style="margin:0;">Seasons</h3>
                 <label class="inline-field" title="Excluding keeps seasons added to the library later in the rotation">
-                    <span>Ticked seasons are</span>
+                    <span>Selected seasons</span>
                     <select value="@(_excludeSeasons ? "exclude" : "include")" @onchange="SetSeasonMode">
-                        <option value="include">the only ones played</option>
-                        <option value="exclude">left out</option>
+                        <option value="include">Play only these</option>
+                        <option value="exclude">Skip these</option>
                     </select>
                 </label>
             </div>
             <p class="hint" style="margin-top:4px;">
                 @if (_excludeSeasons)
                 {
-                    <text>Every other season plays, including seasons added to the library later.</text>
+                    <text>New seasons are included automatically.</text>
                 }
                 else
                 {
-                    <text>Only these play; a season added to the library later has to be ticked here before it does.</text>
+                    <text>If you select seasons, new seasons won’t play until you select them too.</text>
                 }
             </p>
             <div class="row row-wrap">
@@ -178,24 +178,40 @@
             </div>
             @if (_editing.Episodes.Count > 0 && SeasonList.Count > 0)
             {
-                <p class="hint warn">Individual episodes are picked below, so they're what plays; the seasons here are ignored until they're cleared.</p>
+                <p class="hint warn">Selected episodes override season choices.</p>
             }
 
-            <h3>Individual episodes</h3>
+            <h3>Individual episodes (@_editing.Episodes.Count selected)</h3>
+            @if (_editEpisodes.Count > 15)
+            {
+                <input type="search" aria-label="Filter episodes" placeholder="Episode title or S01E02" @bind="_episodeFilter" @bind:event="oninput" @bind:after="ResetEpisodeLimit" />
+            }
             <div class="scroll-list" style="max-height:220px;">
                 <table>
-                    @foreach (LibraryEpisode episode in _editEpisodes)
+                    @{ var episodes = MatchingEpisodes(); }
+                    @foreach (LibraryEpisode episode in episodes.Take(_episodeLimit))
                     {
+                        string code = episode.Code;
                         <tr>
                             <td style="width:34px;">
-                                <input type="checkbox" checked="@_editing.Episodes.Contains(episode.Code)"
-                                       @onchange="e => ToggleEpisode(episode.Code, (bool)(e.Value ?? false))" />
+                                <input type="checkbox" aria-label="@($"{code} {episode.Title}")" checked="@_editing.Episodes.Contains(code)"
+                                       @onchange="e => ToggleEpisode(code, (bool)(e.Value ?? false))" />
                             </td>
-                            <td style="width:70px;color:var(--muted);">@episode.Code</td>
+                            <td style="width:70px;color:var(--muted);">@(code)</td>
                             <td>@episode.Title</td>
                         </tr>
                     }
                 </table>
+                @if (episodes.Count == 0)
+                {
+                    <p class="hint">@(_editEpisodes.Count == 0 ? "No episodes available." : "No matching episodes.")</p>
+                }
+                else if (episodes.Count > _episodeLimit)
+                {
+                    <button type="button" class="btn btn-sm" @onclick="() => _episodeLimit += EpisodePage">
+                        Show more (@_episodeLimit of @episodes.Count)
+                    </button>
+                }
             </div>
 
             <div class="row" style="margin-top:16px;">
@@ -219,8 +235,7 @@
                 </div>
             </div>
             <p class="hint">
-                The only times this title is considered when the schedule is planned, in the channel's time zone. It isn't
-                guaranteed to air then; the collection's other titles fill the rest of the time. Leave everything empty for any time.
+                Limit when this title can air in the channel’s time zone. Timeslots don’t guarantee an airing. Leave blank for any time.
             </p>
 
             @if (!_slotsAdvanced)
@@ -320,11 +335,22 @@
 
     private string _pickerKind = "show";
     private string _pending = "";
-    private List<string> _options = [];
+    private IEnumerable<string> _options = [];
 
     private ContentInclude? _editing;
     private IReadOnlyList<int> _editSeasons = [];
     private IReadOnlyList<LibraryEpisode> _editEpisodes = [];
+    private string _episodeFilter = "";
+    private const int EpisodePage = 100;
+    private int _episodeLimit;
+    private void ResetEpisodeLimit() => _episodeLimit = EpisodePage;
+
+    private IReadOnlyList<LibraryEpisode> MatchingEpisodes()
+    {
+        string term = _episodeFilter.Trim();
+        return term.Length == 0 ? _editEpisodes : [.. _editEpisodes.Where(episode =>
+            episode.Title.Contains(term, StringComparison.OrdinalIgnoreCase) || episode.Code.Contains(term, StringComparison.OrdinalIgnoreCase))];
+    }
 
     private ContentInclude? _bumpersFor;
 
@@ -346,25 +372,12 @@
                 ? d.Bumpers.Count
                 : 0;
 
-    private Dictionary<string, LibraryShow> _showsById = new(StringComparer.Ordinal);
-    private Dictionary<string, LibraryShow> _showsByName = new(StringComparer.OrdinalIgnoreCase);
-    private Dictionary<string, string?> _movieIds = new(StringComparer.OrdinalIgnoreCase);
+    private LibraryBrowser.TitleIndex? _titles;
 
     protected override async Task OnInitializedAsync()
     {
-        IReadOnlyList<LibraryShow> shows = await Library.GetShowsAsync();
+        _titles = await Library.GetTitleIndexAsync();
         _hasCollections = (await Library.GetLibraryCollectionsAsync()).Count > 0;
-
-        _showsById = shows.ToDictionary(s => s.Id, s => s, StringComparer.Ordinal);
-
-        // Two series can share a name; the first is only used when an entry has no pinned id.
-        _showsByName = shows
-            .GroupBy(s => s.Name, StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
-
-        _movieIds = (await Library.GetMoviesAsync())
-            .DistinctBy(m => m.Title, StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(m => m.Title, m => m.Id, StringComparer.OrdinalIgnoreCase);
 
         await LoadOptions();
     }
@@ -372,18 +385,17 @@
     private string? ArtId(ContentInclude include) =>
         include.ShowId is { Length: > 0 } id ? id
         : Find(include)?.Id
-        ?? (include.Movie is { Length: > 0 } movie ? _movieIds.GetValueOrDefault(movie) : null);
+        ?? (include.Movie is { Length: > 0 } movie ? _titles?.Movies.GetValueOrDefault(movie)?.Id : null);
 
     private LibraryShow? Find(ContentInclude include)
     {
-        if (!string.IsNullOrWhiteSpace(include.ShowId) && _showsById.TryGetValue(include.ShowId, out LibraryShow? byId))
+        if (_titles is null) return null;
+        if (!string.IsNullOrWhiteSpace(include.ShowId) && _titles.ShowsById.TryGetValue(include.ShowId, out LibraryShow? byId))
         {
             return byId;
         }
 
-        return include.Show is { Length: > 0 } name && _showsByName.TryGetValue(name, out LibraryShow? byName)
-            ? byName
-            : null;
+        return include.Show is { Length: > 0 } name ? _titles.Shows.GetValueOrDefault(name) : null;
     }
 
     private async Task OnPickerChanged(ChangeEventArgs e)
@@ -396,9 +408,9 @@
     private async Task LoadOptions() => _options = _pickerKind switch
     {
         "package" => [],
-        "movie" => (await Library.GetMoviesAsync()).Select(m => m.Title).ToList(),
-        "collection" => (await Library.GetLibraryCollectionsAsync()).ToList(),
-        _ => _showsByName.Keys.Union(Editor.Working.Packages.Keys, StringComparer.OrdinalIgnoreCase).ToList()
+        "movie" => (_titles?.Movies.Keys ?? []),
+        "collection" => await Library.GetLibraryCollectionsAsync(),
+        _ => (_titles?.Shows.Keys ?? []).Concat(Editor.Working.Packages.Keys)
     };
 
     private bool HasPackage(string name) => Includes.Any(i => string.Equals(i.Package, name, StringComparison.OrdinalIgnoreCase));
@@ -408,7 +420,7 @@
         string value = _pending.Trim();
         // A real series and a package can share a name. The explicit package picker disambiguates them.
         bool package = _pickerKind == "package" || _pickerKind == "show"
-            && !_showsByName.ContainsKey(value) && Editor.Working.Packages.ContainsKey(value);
+            && _titles?.Shows.ContainsKey(value) != true && Editor.Working.Packages.ContainsKey(value);
         if (value.Length == 0 || package && HasPackage(value))
         {
             return;
@@ -580,6 +592,9 @@
 
     private async Task Edit(ContentInclude include)
     {
+        _episodeFilter = "";
+        ResetEpisodeLimit();
+        _editEpisodes = [];
         _editing = include;
         _excludeSeasons = include.Seasons.Count == 0 && include.ExcludeSeasons.Count > 0;
 
@@ -594,7 +609,9 @@
         // Episodes are kept by series id, not name: the show as this entry means it (its pinned id, else its name).
         LibraryShow? show = Find(include);
         _editSeasons = show?.Seasons ?? [];
-        _editEpisodes = show is null ? [] : await Library.GetEpisodesAsync(show.Id);
+        if (show is null) return;
+        var episodes = await Library.GetEpisodesAsync(show.Id);
+        if (_editing == include) _editEpisodes = episodes;
     }
 
     private void ToggleSeason(int season, bool on)

@@ -1,0 +1,30 @@
+<div class="suggested-shows">
+    @foreach (LibraryShow show in Shows.Take(_expanded ? Shows.Count : PreviewSize))
+    {
+        <span class="pill pill-muted" @key="show.Id" title="@show.Name">@show.Name</span>
+    }
+    @if (Shows.Count > PreviewSize)
+    {
+        <button type="button" class="btn btn-sm" aria-expanded="@(_expanded ? "true" : "false")"
+                @onclick="() => _expanded = !_expanded">
+            @(_expanded ? "Show fewer" : $"+{Shows.Count - PreviewSize} more shows")
+        </button>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<LibraryShow> Shows { get; set; } = [];
+
+    private const int PreviewSize = 12;
+    private bool _expanded;
+    private bool _renderedExpanded;
+    private IReadOnlyList<LibraryShow>? _renderedShows;
+
+    protected override bool ShouldRender() => _expanded != _renderedExpanded || !ReferenceEquals(Shows, _renderedShows);
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        _renderedShows = Shows;
+        _renderedExpanded = _expanded;
+    }
+}

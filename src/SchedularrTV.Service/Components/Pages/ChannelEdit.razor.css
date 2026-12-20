@@ -1,0 +1,17 @@
+.logo-fields { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 14px; }
+.logo-options { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+.logo-drop:focus-within { outline: 2px solid var(--accent); outline-offset: 3px; }
+.channel-tabs .tab, .pill {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    white-space: normal;
+}
+.pill { height: auto; min-height: 22px; line-height: 1.25; }
+.field, .grid { min-width: 0; }
+.hint, .field-error { overflow-wrap: anywhere; }
+
+@media (max-width: 540px) {
+    .channel-tabs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 132px), 1fr)); }
+    .channel-tabs .tab { padding-inline: 6px; text-align: center; }
+    .logo-drop { width: 100%; }
+}

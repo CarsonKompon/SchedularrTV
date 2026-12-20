@@ -9,7 +9,7 @@
 @implements IDisposable
 
 <PageHeader Title="App settings" Eyebrow="System">
-    <ChildContent>Media sources, playback tools and system preferences.</ChildContent>
+    <ChildContent>Manage media, playback and startup.</ChildContent>
     <Actions>
         <button class="btn" type="button" @onclick="Onboarding.Open"><Icon Name="sparkles" Size="15" />Setup guide</button>
     </Actions>
@@ -19,7 +19,7 @@
 @if (_restarting)
 {
     <div class="banner banner-warn" role="status">
-        Restarting… this page reloads in a few seconds@(Form.Port != Form.LoadedPort ? $" — the scheduler is moving to port {Form.Port}" : "").
+        Restarting… This page will reload automatically@(Form.Port != Form.LoadedPort ? $" on port {Form.Port}" : "").
     </div>
 }
 else if (Form.NeedsRestart)
@@ -31,13 +31,21 @@ else if (Form.NeedsRestart)
 }
 else if (_saved && !Form.IsDirty)
 {
-    <div class="banner banner-ok" role="status">Saved and in use.</div>
+    <div class="banner banner-ok" role="status">Settings saved.</div>
 }
 @if (_error is not null)
 {
     <div class="banner banner-error" role="alert">@_error</div>
 }
 
+<nav class="settings-jump" aria-label="App settings sections">
+    <a href="settings/app#system">System</a>
+    <a href="settings/app#local-library">Media library</a>
+    <a href="settings/app#playout">ErsatzTV Next</a>
+    <a href="settings/app#tools">ffmpeg</a>
+    <a href="settings/app#commercials">Commercials</a>
+    <a href="settings/app#hardware">Video encoding</a>
+</nav>
 <UpdateSettings />
 
 <div class="card system-settings" id="system">
@@ -59,7 +67,7 @@ else if (_saved && !Form.IsDirty)
             }
             else
             {
-                <p class="hint">Other devices can still load channel logos and guide pictures, so they show on your TVs; nothing else.</p>
+                <p class="hint">Other devices can only load logos and guide images.</p>
             }
 
             @if (Autostart.IsSupported)
@@ -74,7 +82,7 @@ else if (_saved && !Form.IsDirty)
                 }
                 else if (!Runtime.UnderTray && OperatingSystem.IsWindows())
                 {
-                    <p class="hint">Started without the tray app, so this opens the server in a console window. Use the tray app to start quietly.</p>
+                    <p class="hint">The server will open in a console window. Use the tray app for a quiet start.</p>
                 }
             }
         </div>
@@ -106,7 +114,7 @@ else if (_saved && !Form.IsDirty)
     <ErsatzSettings Form="Form" Changed="Edited" />
 </div>
 
-<div class="card">
+<div class="card" id="tools">
     <div class="card-head"><h2>ffmpeg</h2></div>
     <ToolSettings Form="Form" Changed="Edited" />
 </div>

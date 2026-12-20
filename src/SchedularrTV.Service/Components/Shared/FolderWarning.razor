@@ -1,0 +1,22 @@
+@if (_missing)
+{
+    <span class="hint warn" role="status">Folder not found. <button type="button" class="btn btn-sm btn-ghost" @onclick="Check">Retry</button></span>
+}
+
+@code {
+    [Parameter] public string? Path { get; set; }
+    [Parameter] public bool Refreshing { get; set; }
+    private bool _missing;
+
+    // Network drives can take seconds to respond. Only probe when the path changes or a rescan ends.
+    protected override Task OnParametersSetAsync() => Refreshing ? Task.CompletedTask : Check();
+
+    private async Task Check()
+    {
+        string? path = Path;
+        _missing = false;
+        if (string.IsNullOrWhiteSpace(path)) return;
+        bool found = await Task.Run(() => Directory.Exists(path));
+        if (Path == path) _missing = !found;
+    }
+}

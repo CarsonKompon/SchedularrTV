@@ -20,7 +20,7 @@
 
 @if (_restarting)
 {
-    <div class="banner banner-warn" role="status">Restarting… this page reloads when the scheduler is back.</div>
+    <div class="banner banner-warn" role="status">Restarting… This page will reload automatically.</div>
 }
 else if (Registry.RestartRequired)
 {
@@ -60,21 +60,32 @@ else if (Registry.RestartRequired)
     </p>
 </details>
 
-<div class="search-field plugin-search">
-    <Icon Name="search" Size="15" />
-    <input type="search" placeholder="Find a plugin…" aria-label="Find a plugin" @bind="_search" @bind:event="oninput" />
+<div class="toolbar">
+    <div class="search-field">
+        <Icon Name="search" Size="15" />
+        <input type="search" placeholder="Find a plugin…" aria-label="Find a plugin" @bind="_search" @bind:event="oninput" />
+    </div>
+    <select aria-label="Plugin status" style="width:auto" @bind="_filter">
+        <option value="all">All plugins</option>
+        <option value="running">Running</option>
+        <option value="off">Off</option>
+        <option value="attention">Needs attention</option>
+    </select>
+    @{ var results = FilteredPlugins().ToList(); }
+    <span class="muted" role="status">@results.Count of @_plugins.Length</span>
 </div>
-@if (!FilteredPlugins.Any())
+@if (results.Count == 0)
 {
-    <div class="empty">No plugins match “@_search”. <button class="btn btn-sm" @onclick="() => _search = string.Empty">Clear search</button></div>
+    <div class="empty">No matching plugins. <button class="btn btn-sm" @onclick="ResetFilters">Clear filters</button></div>
 }
 
-@foreach (IGrouping<PluginSource, PluginDescriptor> group in FilteredPlugins.GroupBy(plugin => plugin.Source).OrderBy(group => group.Key))
+@foreach (var group in results.GroupBy(row => row.Plugin.Source))
 {
     <h3 style="margin:18px 0 8px;">@(group.Key switch { PluginSource.BuiltIn => "Built in", PluginSource.Bundled => "Included", _ => "Installed" })</h3>
-    @foreach (PluginDescriptor plugin in group)
+    @foreach (var row in group)
     {
-        bool wanted = WantedEnabled(plugin);
+        var plugin = row.Plugin;
+        bool wanted = row.Wanted;
         <div class="card plugin-card" @key="plugin.Id">
             <div class="plugin-head">
                 <div class="plugin-info">
@@ -82,7 +93,7 @@ else if (Registry.RestartRequired)
                         <strong>@plugin.Manifest.Name</strong>
                         <span class="pill pill-muted">@plugin.Manifest.Version</span>
                         <span class="pill @StatusClass(plugin)">@StatusText(plugin)</span>
-                        @if (Pending(plugin) is { } pending)
+                        @if (row.Pending is { } pending)
                         {
                             <span class="pill pill-warn">@pending</span>
                         }
@@ -120,7 +131,7 @@ else if (Registry.RestartRequired)
                     }
                 </div>
                 <div class="plugin-actions">
-                    @if (Local.IsLocal && plugin.Source == PluginSource.Installed && !Manager.IsPendingRemoval(plugin.Id))
+                    @if (Local.IsLocal && plugin.Source == PluginSource.Installed && !row.Removing)
                     {
                         @if (_confirmRemove == plugin.Id)
                         {
@@ -133,7 +144,7 @@ else if (Registry.RestartRequired)
                                     @onclick="() => _confirmRemove = plugin.Id"><Icon Name="trash" Size="15" /></button>
                         }
                     }
-                    @if (Local.IsLocal && HasSettings(plugin))
+                    @if (Local.IsLocal && row.Configurable)
                     {
                         <button class="btn btn-sm" type="button" aria-label="@plugin.Manifest.Name settings" title="Settings"
                                 @onclick="() => OpenSettings(plugin)"><Icon Name="gear" Size="15" />Settings</button>
@@ -208,12 +219,39 @@ else if (Registry.RestartRequired)
 
     private PluginRegistry Registry => Manager.Registry;
     private string _search = string.Empty;
-    private IEnumerable<PluginDescriptor> FilteredPlugins => Registry.Plugins
-        .Where(plugin => string.IsNullOrWhiteSpace(_search)
-            || plugin.Manifest.Name.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase)
-            || plugin.Id.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase)
-            || (plugin.Manifest.Description?.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase) ?? false))
-        .OrderBy(plugin => plugin.Manifest.Name);
+    private string _filter = "all";
+    private sealed record PluginRow(PluginDescriptor Plugin, bool Wanted, bool Configurable, bool Removing, string? Pending);
+    private PluginRow[] _plugins = [];
+
+    // Pending installs and saved switches are on disk. Read them when the registry changes, not on every keystroke.
+    private void RefreshPlugins()
+    {
+        _plugins = [.. Registry.Plugins.OrderBy(plugin => plugin.Source).ThenBy(plugin => plugin.Manifest.Name)
+            .Select(plugin =>
+            {
+                bool removing = Manager.IsPendingRemoval(plugin.Id);
+                string? pending = removing ? "Removed after restart"
+                    : Manager.IsPendingInstall(plugin.Id) ? "Update waiting for restart"
+                    : Registry.Pending.Contains(plugin.Id) ? "Restart to apply" : null;
+                return new PluginRow(plugin, WantedEnabled(plugin), HasSettings(plugin), removing, pending);
+            })];
+    }
+
+    private IEnumerable<PluginRow> FilteredPlugins()
+    {
+        string term = _search.Trim();
+        return _plugins.Where(row => (_filter switch
+        {
+            "running" => row.Plugin.IsActive,
+            "off" => !row.Wanted,
+            "attention" => row.Pending is not null || (row.Wanted && !row.Plugin.IsActive) || row.Plugin.Status is PluginStatus.Incompatible or PluginStatus.MissingDependency or PluginStatus.Failed,
+            _ => true
+        }) && (term.Length == 0 || row.Plugin.Manifest.Name.Contains(term, StringComparison.OrdinalIgnoreCase)
+            || row.Plugin.Id.Contains(term, StringComparison.OrdinalIgnoreCase)
+            || row.Plugin.Manifest.Description?.Contains(term, StringComparison.OrdinalIgnoreCase) == true));
+    }
+
+    private void ResetFilters() { _search = ""; _filter = "all"; }
 
     private bool _installing;
     private bool _restarting;
@@ -229,7 +267,11 @@ else if (Registry.RestartRequired)
 
     private bool SettingsDirty => _form?.IsDirty ?? _editor?.IsDirty ?? false;
 
-    protected override void OnInitialized() => Registry.Changed += OnRegistryChanged;
+    protected override void OnInitialized()
+    {
+        Registry.Changed += OnRegistryChanged;
+        RefreshPlugins();
+    }
 
     [SupplyParameterFromQuery(Name = "plugin")] public string? RequestedPlugin { get; set; }
     private string? _openedFromQuery;
@@ -244,7 +286,11 @@ else if (Registry.RestartRequired)
         }
     }
 
-    private void OnRegistryChanged() => InvokeAsync(StateHasChanged);
+    private void OnRegistryChanged() => InvokeAsync(() =>
+    {
+        RefreshPlugins();
+        StateHasChanged();
+    });
 
     public void Dispose() => Registry.Changed -= OnRegistryChanged;
 
@@ -254,12 +300,6 @@ else if (Registry.RestartRequired)
 
     private bool HasSettings(PluginDescriptor plugin) =>
         BuiltInSettingsPanels.For(plugin.Id) is not null || plugin.Manifest.Settings.Count > 0 || CustomSettings(plugin) is not null;
-
-    private string? Pending(PluginDescriptor plugin) =>
-        Manager.IsPendingRemoval(plugin.Id) ? "Removed after restart"
-        : Manager.IsPendingInstall(plugin.Id) ? "Update waiting for restart"
-        : Registry.Pending.Contains(plugin.Id) ? "Restart to apply"
-        : null;
 
     private static string StatusText(PluginDescriptor plugin) => plugin.Status switch
     {
@@ -393,7 +433,7 @@ else if (Registry.RestartRequired)
                 _editor.MarkSaved();
             }
 
-            _message = $"Saved {plugin.Manifest.Name}'s settings. They're in use now.";
+            _message = $"{plugin.Manifest.Name} settings saved.";
             _messageOk = true;
             CloseSettings();
         }

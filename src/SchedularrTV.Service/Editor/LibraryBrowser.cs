@@ -87,7 +87,37 @@ public sealed class LibraryBrowser(IMediaLibrary library, TimeProvider timeProvi
         IReadOnlyList<string> VersionLabels,
         CommercialFolders Folders,
         IReadOnlyDictionary<string, Lazy<LibraryEpisode[]>> EpisodesByShow,
-        IReadOnlyList<MediaItem> Clips);
+        IReadOnlyList<MediaItem> Clips)
+    {
+        // A day editor can have hundreds of pickers. Share one index, only when a picker is opened.
+        public Lazy<TitleIndex> Titles { get; } = new(() => new TitleIndex(Shows, Movies));
+    }
+
+    internal sealed class TitleIndex
+    {
+        public IReadOnlyDictionary<string, LibraryShow> Shows { get; }
+        public IReadOnlyDictionary<string, LibraryShow> ShowsById { get; }
+        public IReadOnlyDictionary<string, LibraryMovie> Movies { get; }
+
+        public TitleIndex(IReadOnlyList<LibraryShow> shows, IReadOnlyList<LibraryMovie> movies)
+        {
+            var byName = new Dictionary<string, LibraryShow>(shows.Count, StringComparer.OrdinalIgnoreCase);
+            var byId = new Dictionary<string, LibraryShow>(shows.Count, StringComparer.Ordinal);
+            foreach (var show in shows)
+            {
+                byName.TryAdd(show.Name, show);
+                byId.Add(show.Id, show);
+            }
+            Shows = byName;
+            ShowsById = byId;
+            var byTitle = new Dictionary<string, LibraryMovie>(movies.Count, StringComparer.OrdinalIgnoreCase);
+            foreach (var movie in movies) byTitle.TryAdd(movie.Title, movie);
+            Movies = byTitle;
+        }
+    }
+
+    internal async Task<TitleIndex> GetTitleIndexAsync(CancellationToken cancellationToken = default) =>
+        (await ViewAsync(cancellationToken).ConfigureAwait(false)).Titles.Value;
 
     private readonly SemaphoreSlim _gate = new(1, 1);
 
