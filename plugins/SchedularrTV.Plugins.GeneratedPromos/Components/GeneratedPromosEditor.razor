@@ -32,42 +32,47 @@
 }
 else
 {
-    <section class="generated" aria-label="Generated promos">
-        <div class="generated-heading">
-            <h2>Templates</h2>
+    <section class="card studio-scope" aria-label="Generated promo templates">
+        <div class="picker-heading">
+            <h2>Templates <span>@generated.Templates.Count</span></h2>
             <label class="check">
                 <input type="checkbox" checked="@generated.Enabled"
                        @onchange="e => { generated.Enabled = e.Value is true; Changed.InvokeAsync(); }" />
                 <span>Use in @Scope</span>
             </label>
-            <div class="spacer"></div>
-            <label class="inline-field">
-                <span>Type</span>
+            <button type="button" class="btn btn-sm btn-danger btn-ghost picker-remove" @onclick="Disable">
+                <Icon Name="trash" Size="15" />Remove all templates
+            </button>
+        </div>
+        <div class="picker-toolbar">
+            <div class="picker-create">
                 <select aria-label="New template type" @bind="_newType">
                     @foreach (GeneratedPromoType type in Enum.GetValues<GeneratedPromoType>())
                     {
                         <option value="@type">@TypeName(type)</option>
                     }
                 </select>
-            </label>
-            <EditorIconButton Icon="plus" Label="New template" OnClick="Add" />
-            <EditorIconButton Icon="copy" Label="Duplicate template" Disabled="@(_selected is null)" OnClick="Duplicate" />
-            <EditorIconButton Icon="trash" Label="Remove all templates" Danger="true" OnClick="Disable" />
-        </div>
-        <TemplatePackageButtons Kind="@GeneratedPromoPackages.Kind" What="generated promo template"
-                                ExportText="@(_selected is null ? "Export" : $"Export “{(string.IsNullOrWhiteSpace(_selected.Name) ? "Untitled" : _selected.Name)}”")"
+                <button type="button" class="btn btn-sm btn-primary" @onclick="Add"><Icon Name="plus" Size="15" />Add template</button>
+            </div>
+            <button type="button" class="btn btn-sm" disabled="@(_selected is null)" @onclick="Duplicate"><Icon Name="copy" Size="15" />Duplicate</button>
+            <TemplatePackageButtons Kind="@GeneratedPromoPackages.Kind" What="generated promo template"
                                 ExportTitle="Save the selected template with its pictures, songs and generator folder as a .zip to share"
                                 CanExport="@(_selected is not null)" OnExport="ExportSelected" OnImport="ImportPackage"
                                 ExportOptions="ExportChoices" ChoiceTitle="Export with its voice pack?"
                                 ChoiceHint="This template's voice-over uses a voice pack. Include it so the template works anywhere, leave it out for a smaller file where the pack is installed already, or export the pack on its own." />
+        </div>
 
         <nav class="template-list" aria-label="Templates">
             @foreach (GeneratedPromoTemplate template in generated.Templates)
             {
-                <button type="button" class="template-choice @(ReferenceEquals(template, _selected) ? "selected" : "")" @key="template"
-                        aria-pressed="@(ReferenceEquals(template, _selected) ? "true" : "false")" @onclick="() => _selected = template">
-                    <strong>@(string.IsNullOrWhiteSpace(template.Name) ? "Untitled" : template.Name)</strong>
-                    <span title="@Summary(template)">@Summary(template)</span>
+                bool selected = ReferenceEquals(template, _selected);
+                <button type="button" class="template-choice picker-option picker-label @(selected ? "selected" : "")" @key="template"
+                        aria-pressed="@(selected ? "true" : "false")" @onclick="() => _selected = template">
+                    <strong>@(string.IsNullOrWhiteSpace(template.Name) ? "Untitled" : template.Name)
+                        @if (!template.Enabled) { <span class="picker-off">Off</span> }
+                    </strong>
+                    <span class="picker-detail"><span class="picker-type">@TypeName(template.Type)</span> · @Summary(template)</span>
+                    @if (selected) { <Icon Name="check" Size="16" /> }
                 </button>
             }
             @if (generated.Templates.Count == 0)
@@ -76,12 +81,12 @@ else
             }
         </nav>
 
-        @if (_selected is { } selected)
-        {
-            <GeneratedPromoTemplateEditor @key="selected" Template="selected" Channel="Channel" Changed="Changed"
-                                          ErrorScope="@ErrorScope" OnRemove="() => Remove(selected)" />
-        }
     </section>
+    @if (_selected is { } current)
+    {
+        <GeneratedPromoTemplateEditor @key="current" Template="current" Channel="Channel" Changed="Changed"
+                                      ErrorScope="@ErrorScope" OnRemove="() => Remove(current)" />
+    }
 }
 
 @code {
@@ -118,10 +123,9 @@ else
     }
 
     private static string Summary(GeneratedPromoTemplate template) =>
-        $"{TypeName(template.Type)} · {(template.Usage == GeneratedPromoUsage.Mixed ? $"Mixed {template.MixChance:P0}" : "Fallback")} · {template.Duration.TotalSeconds:0.#}s"
+        $"{(template.Usage == GeneratedPromoUsage.Mixed ? $"Mixed {template.MixChance:P0}" : "Fallback")} · {template.Duration.TotalSeconds:0.#}s"
         + (template.Episodes switch { GeneratedEpisodeFilter.New => " · new episodes", GeneratedEpisodeFilter.Repeats => " · repeats", _ => "" })
-        + (template.Generator is null ? "" : " · external")
-        + (template.Enabled ? "" : " · off");
+        + (template.Generator is null ? "" : " · external");
 
     private async Task Enable()
     {

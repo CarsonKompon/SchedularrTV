@@ -49,18 +49,6 @@
     .gp-scope .cleanup-dialog .modal-head, .gp-scope .cleanup-body, .gp-scope .cleanup-footer { padding: 14px; }
 }
 
-/* Template list */
-.gp-scope .generated-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-bottom: 12px; }
-.gp-scope .generated-heading h2 { margin: 0; }
-.gp-scope .template-list { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
-.gp-scope .template-choice {
-    display: grid; gap: 2px; min-width: 150px; max-width: 260px; text-align: left; padding: 8px 12px;
-    border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); color: var(--text); cursor: pointer;
-}
-.gp-scope .template-choice span { color: var(--muted); font-size: 12px; }
-.gp-scope .template-choice strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.gp-scope .template-choice.selected { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
-
 /* Template settings that only promos have */
 .gp-scope .template-enabled { align-self: end; margin-bottom: 10px; }
 .gp-scope .generator textarea { font-family: Consolas, monospace; font-size: 12px; }

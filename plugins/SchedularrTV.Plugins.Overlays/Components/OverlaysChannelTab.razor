@@ -74,11 +74,11 @@
             }
             else if (_section is { } own)
             {
-                <div class="row row-wrap" style="gap:8px;">
+                <div class="picker-toolbar">
                     <div class="dropdown">
                         <button class="btn btn-primary" type="button" aria-haspopup="menu" aria-expanded="@(_menu == AddMenu ? "true" : "false")"
                                 @onclick="() => Toggle(AddMenu)">
-                            <Icon Name="plus" Size="15" />Overlay<Icon Name="chevron-down" Size="14" />
+                            <Icon Name="plus" Size="15" />Add overlay<Icon Name="chevron-down" Size="14" />
                         </button>
                         @if (_menu == AddMenu)
                         {
@@ -99,7 +99,7 @@
                         <div class="dropdown">
                             <button class="btn" type="button" aria-haspopup="menu" aria-expanded="@(_menu == CopyMenu ? "true" : "false")"
                                     title="Copy overlays from another channel" aria-label="Copy overlays from another channel" @onclick="() => Toggle(CopyMenu)">
-                                <Icon Name="copy" Size="15" /><Icon Name="chevron-down" Size="14" />
+                                <Icon Name="copy" Size="15" />Copy from<Icon Name="chevron-down" Size="14" />
                             </button>
                             @if (_menu == CopyMenu)
                             {
@@ -117,7 +117,6 @@
                         </div>
                     }
                     <TemplatePackageButtons Kind="@OverlayPackages.Kind" What="overlay"
-                                            ExportText="@(_selected is null ? "Export" : $"Export “{_selected.Name}”")"
                                             ExportTitle="Save the selected overlay, with its pictures and videos, as a .zip to share"
                                             CanExport="@(_selected is not null && own.Overlays.Contains(_selected))"
                                             OnExport="ExportSelected" OnImport="ImportPackage" />
@@ -138,28 +137,36 @@
                 }
                 else
                 {
-                    <div class="ov-list">
+                    <div class="picker-heading">
+                        <h2>Draw order <span>@own.Overlays.Count</span></h2>
+                        <span class="muted">Later overlays appear on top.</span>
+                    </div>
+                    <ol class="ov-list" aria-label="Overlay draw order">
                         @for (int index = 0; index < own.Overlays.Count; index++)
                         {
                             int position = index;
                             Overlay overlay = own.Overlays[index];
-                            <div class="ov-item @(ReferenceEquals(overlay, _selected) ? "on" : "")" @key="overlay">
-                                <label class="check" style="margin:0;" title="Shown">
-                                    <input type="checkbox" checked="@overlay.Enabled" @onchange="e => Set(() => overlay.Enabled = e.Value is true)" />
+                            <li class="ov-item picker-option @(ReferenceEquals(overlay, _selected) ? "selected" : "")" @key="overlay">
+                                <span class="ov-position">@(position + 1)</span>
+                                <label class="check" title="@($"Show {overlay.Name}")">
+                                    <input type="checkbox" aria-label="@($"Show {overlay.Name}")" checked="@overlay.Enabled" @onchange="e => Set(() => overlay.Enabled = e.Value is true)" />
                                 </label>
-                                <button class="ov-item-name" type="button" aria-pressed="@(ReferenceEquals(overlay, _selected) ? "true" : "false")" title="@OverlayDescriptions.When(overlay)" @onclick="() => _selected = overlay">
-                                    <strong>@overlay.Name</strong>
-                                    <span class="muted">@(overlay.Kind == OverlayKinds.File ? "File" : "Design") · @OverlayDescriptions.When(overlay)@(overlay.Conditions is { HasConditions: true } conditions ? $" · {conditions.Describe()}" : "")@(OverlayContention.IsAdditive(overlay) ? "" : " · takes turns")</span>
+                                <button class="ov-item-name picker-label" type="button" aria-pressed="@(ReferenceEquals(overlay, _selected) ? "true" : "false")" @onclick="() => _selected = overlay">
+                                    <strong>@(string.IsNullOrWhiteSpace(overlay.Name) ? "Untitled" : overlay.Name)
+                                        <span class="picker-tag">@(overlay.Kind == OverlayKinds.File ? "File" : "Design")</span>
+                                        @if (!overlay.Enabled) { <span class="picker-off">Off</span> }
+                                    </strong>
+                                    <span class="picker-detail">@OverlayDescriptions.When(overlay)@(overlay.Conditions is { HasConditions: true } conditions ? $" · {conditions.Describe()}" : "")@(OverlayContention.IsAdditive(overlay) ? "" : " · takes turns")</span>
                                 </button>
-                                <div class="spacer"></div>
-                                <button class="btn btn-sm btn-icon" type="button" title="Up" disabled="@(position == 0)" @onclick="() => Move(position, -1)">↑</button>
-                                <button class="btn btn-sm btn-icon" type="button" title="Down" disabled="@(position == own.Overlays.Count - 1)" @onclick="() => Move(position, 1)">↓</button>
-                                <EditorIconButton Icon="copy" Label="@($"Duplicate {overlay.Name}")" OnClick="() => Duplicate(overlay)" />
-                                <EditorIconButton Icon="trash" Label="@($"Delete {overlay.Name}")" Danger="true" OnClick="() => Remove(overlay)" />
-                            </div>
+                                <div class="ov-actions">
+                                    <EditorIconButton Icon="arrow-up" Label="@($"Move {overlay.Name} up")" Disabled="@(position == 0)" OnClick="() => Move(position, -1)" />
+                                    <EditorIconButton Icon="arrow-down" Label="@($"Move {overlay.Name} down")" Disabled="@(position == own.Overlays.Count - 1)" OnClick="() => Move(position, 1)" />
+                                    <EditorIconButton Icon="copy" Label="@($"Duplicate {overlay.Name}")" OnClick="() => Duplicate(overlay)" />
+                                    <EditorIconButton Icon="trash" Label="@($"Delete {overlay.Name}")" Danger="true" OnClick="() => Remove(overlay)" />
+                                </div>
+                            </li>
                         }
-                    </div>
-                    <p class="hint">Lower in the list draws on top.</p>
+                    </ol>
                 }
             }
         </div>
