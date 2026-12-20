@@ -195,6 +195,9 @@ public sealed class ScheduleCoordinator(
     /// <summary>The plugins' whole channels (IPTV and the like) as last published, for the Channels page and dashboard.</summary>
     public IReadOnlyList<ExternalChannel> External => _external;
 
+    /// <summary>Includes disabled feeds so the Channels page can turn them back on.</summary>
+    public IReadOnlyList<ExternalChannel> OfferedExternal { get; private set; } = [];
+
     /// <summary>Channels whose last build failed, keyed by channel id.</summary>
     public IReadOnlyDictionary<string, ChannelBuildFailure> Failures => _failures;
 
@@ -558,6 +561,7 @@ public sealed class ScheduleCoordinator(
 
     private static string PluginInputs(SchedulerConfig config) => JsonSerializer.Serialize(new
     {
+        config.DisabledExternalChannels,
         Global = config.Settings.Plugins,
         Channels = config.Channels.Select(channel => new { channel.Id, channel.Plugins, Blocks = channel.Blocks.Select(block => new { block.Name, block.Plugins }) })
     });
@@ -718,8 +722,9 @@ public sealed class ScheduleCoordinator(
         List<IExternalChannelSource> sources = [.. externalSources ?? []];
         if (sources.Count == 0)
         {
-            if (_external.Count > 0)
+            if (OfferedExternal.Count > 0)
             {
+                OfferedExternal = [];
                 _external = [];
                 StateChanged?.Invoke();
             }
@@ -734,6 +739,8 @@ public sealed class ScheduleCoordinator(
         HashSet<string> guideIds = new(own.Select(schedule => schedule.TvgId), StringComparer.OrdinalIgnoreCase);
         List<ChannelSchedule> added = [];
         List<ExternalChannel> listed = [];
+        var disabled = configProvider.Current.DisabledExternalChannels.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        List<ExternalChannel> enabled = [];
 
         foreach (IExternalChannelSource source in sources)
         {
@@ -760,12 +767,16 @@ public sealed class ScheduleCoordinator(
                 numbers.Add(schedule.ChannelNumber);
                 ids.Add(schedule.ChannelId);
                 guideIds.Add(schedule.TvgId);
+                var feed = new ExternalChannel(schedule, source.Name, EditPathOf(source, schedule));
+                listed.Add(feed);
+                if (disabled.Contains(schedule.ChannelId)) continue;
                 added.Add(schedule);
-                listed.Add(new ExternalChannel(schedule, source.Name, EditPathOf(source, schedule)));
+                enabled.Add(feed);
             }
         }
 
-        _external = listed;
+        OfferedExternal = listed;
+        _external = enabled;
         StateChanged?.Invoke();
         return added;
     }

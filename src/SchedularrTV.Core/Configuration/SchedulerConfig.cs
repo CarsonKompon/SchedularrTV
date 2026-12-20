@@ -31,6 +31,9 @@ public sealed class SchedulerConfig
 
     public List<ChannelConfig> Channels { get; set; } = [];
 
+    /// <summary>Plugin channel IDs withheld from publication, independent of the provider's selection.</summary>
+    public List<string> DisabledExternalChannels { get; set; } = [];
+
     /// <summary>
     /// The document this was parsed from still had promos, generated promos or Archive Follow at their old
     /// top-level keys rather than under <c>plugins:</c>. Saving it writes the new layout.

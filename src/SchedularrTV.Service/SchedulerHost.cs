@@ -226,6 +226,7 @@ public static class SchedulerHost
         // silently throw away unsaved edits. This is a single-user localhost tool, so one shared
         // working copy across tabs is what the user expects.
         builder.Services.AddSingleton<ConfigEditor>();
+        builder.Services.AddSingleton<SchedularrTV.Plugins.Playout.IExternalChannelEditor>(sp => sp.GetRequiredService<ConfigEditor>());
         builder.Services.AddSingleton<RotationResetter>();
         builder.Services.AddSingleton<SchedularrTV.Service.Editor.DropManager>();
         builder.Services.AddSingleton<LibraryBrowser>();

@@ -117,7 +117,7 @@
                 Original = channel.Number,
                 Text = channel.Number.ToString(),
             })
-            .Concat(Coordinator.External.Select(external => new Row
+            .Concat(Coordinator.OfferedExternal.Select(external => new Row
             {
                 External = external,
                 Name = external.Schedule.ChannelName,

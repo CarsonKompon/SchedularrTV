@@ -6,7 +6,9 @@ using SchedularrTV.Core.Ordering;
 using SchedularrTV.Core.Publishing;
 using SchedularrTV.Core.Query;
 using SchedularrTV.Core.Scheduling;
+using SchedularrTV.Plugins.Playout;
 using SchedularrTV.Service;
+using SchedularrTV.Service.Editor;
 using Xunit;
 
 namespace SchedularrTV.Core.Tests;
@@ -226,6 +228,47 @@ public sealed class ScheduleProgressTests
         fixture.Save(config => config.Channels[1].Disabled = true);
         await fixture.Coordinator.RebuildAsync(true, true, CancellationToken.None, onlyChanged: true);
         Assert.Equal("first", Assert.Single(fixture.Publisher.Latest).ChannelId);
+    }
+
+    [Fact]
+    public async Task Plugin_feed_toggles_survive_republication_and_leave_other_schedules_alone()
+    {
+        using var fixture = new Fixture(new ControlledLibrary(false), externalSources: [new TestFeedSource()]);
+        var coordinator = fixture.Coordinator;
+        var original = await coordinator.RebuildAsync(true, true, CancellationToken.None);
+        Assert.Equal(2, coordinator.External.Count);
+
+        var editor = fixture.CreateEditor();
+        editor.SetExternalDisabled("iptv-acme-1001", true);
+        await coordinator.RepublishAsync(CancellationToken.None);
+        Assert.Equal(2, coordinator.External.Count);
+        Assert.True(await editor.SaveAsync());
+        var unchanged = await coordinator.RebuildAsync(true, true, CancellationToken.None, onlyChanged: true);
+        Assert.Same(original, unchanged);
+        Assert.Equal(2, coordinator.OfferedExternal.Count);
+        Assert.Equal(1002, Assert.Single(coordinator.External).Schedule.ChannelNumber);
+        Assert.DoesNotContain(fixture.Publisher.Latest, s => s.ChannelNumber == 1001);
+        await coordinator.RepublishAsync(CancellationToken.None);
+        Assert.DoesNotContain(fixture.Publisher.Latest, s => s.ChannelNumber == 1001);
+
+        var reopened = fixture.CreateEditor();
+        Assert.True(reopened.IsExternalDisabled("IPTV-ACME-1001"));
+        reopened.SetExternalDisabled("IPTV-ACME-1001", false);
+        Assert.True(await reopened.SaveAsync());
+        await coordinator.RebuildAsync(true, true, CancellationToken.None, onlyChanged: true);
+        Assert.Contains(fixture.Publisher.Latest, s => s.ChannelNumber == 1001);
+        Assert.Equal(2, coordinator.External.Count);
+    }
+
+    private sealed class TestFeedSource : IExternalChannelSource
+    {
+        public string Name => "Test feeds";
+        public ValueTask<IReadOnlyList<ChannelSchedule>> GetSchedulesAsync(ExternalChannelRequest request, CancellationToken cancellationToken) =>
+            ValueTask.FromResult<IReadOnlyList<ChannelSchedule>>(Enumerable.Range(1001, 2).Select(number => new ChannelSchedule
+            {
+                ChannelId = $"iptv-acme-{number}", ChannelNumber = number, ChannelName = $"Feed {number}",
+                Start = request.Now, End = request.Until, Entries = []
+            }).ToArray());
     }
 
     [Fact]
@@ -524,8 +567,10 @@ public sealed class ScheduleProgressTests
             Assert.True(_provider.Save(SchedulerConfigLoader.Serialize(config)).IsValid);
         }
 
+        public ConfigEditor CreateEditor() => new(_provider);
+
         public Fixture(IMediaLibrary library, SchedulerConfig? configuration = null, TimeProvider? clock = null,
-            IEnumerable<IScheduleFinisher>? finishers = null)
+            IEnumerable<IScheduleFinisher>? finishers = null, IEnumerable<IExternalChannelSource>? externalSources = null)
         {
             _provider = new SchedulerConfigProvider(Options.Create(new SchedulerServiceOptions
             {
@@ -543,7 +588,7 @@ public sealed class ScheduleProgressTests
             }
             Coordinator = new ScheduleCoordinator(_provider, new ScheduleBuilder(library, new InMemoryPlaybackStateStore()),
                 library, [Publisher], NullLogger<ScheduleCoordinator>.Instance,
-                NullLoggerFactory.Instance, clock ?? TimeProvider.System, finishers);
+                NullLoggerFactory.Instance, clock ?? TimeProvider.System, finishers, externalSources: externalSources);
         }
 
         private static ChannelConfig Channel(string id, string name, int number) => new()

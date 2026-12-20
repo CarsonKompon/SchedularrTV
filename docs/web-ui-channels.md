@@ -17,6 +17,8 @@
 
 In **General**, clear **Include channel in schedule and guide** and save. This removes the channel from the lineup, guide and always-on playback while keeping its settings. Its mirrors also go off air. Recheck the box and save to restore it.
 
+For plugin channels such as IPTV and Streamers, clear **Include in schedule and guide** on the **Channels** tile and save. Disabled feeds stay on the page so you can re-enable them. The provider must still be enabled and offering the feed.
+
 ## Create a delayed feed
 
 In the first step of **Guided setup**, give the feed its own name and number. Under **Programming source**, choose **Mirror** followed by the source channel. Set **Mirror delay** to `180` minutes for a West Coast feed, or `0` for a simulcast. You can change both in **General**. Mirrors repeat the source's programmes and breaks with their own branding and playback settings. Choose a scheduled channel as the source; mirrors cannot point to other mirrors.

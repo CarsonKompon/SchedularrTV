@@ -14,6 +14,10 @@
 
 XMLTV accepts **`.xml.gz`**. Managed ErsatzTV restarts when the channel list changes; externally managed ErsatzTV needs a manual restart.
 
+## Disable an individual feed
+
+In **IPTV channels**, select **Disable** beside a carried channel, then **Save changes**. It leaves the lineup and guide but keeps its number and provider selection, even when carrying the entire playlist. Use **Enable** to bring it back. The same setting is available on its **Channels** tile.
+
 ## Select channel numbering and passthrough
 
 Each provider assigns numbers from its starting number and remembers them across playlist reordering. A conflict with a scheduler channel excludes the carried channel and displays **Number taken**.

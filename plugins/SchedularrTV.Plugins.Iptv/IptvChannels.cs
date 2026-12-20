@@ -32,6 +32,9 @@ public sealed class IptvChannels(SourceStore store, IptvCatalog catalog, IptvSet
 
     public string Name => "IPTV";
 
+    public static string ChannelId(string sourceId, int number) =>
+        $"iptv-{sourceId}-{number.ToString(CultureInfo.InvariantCulture)}";
+
     /// <summary>Carried channels are chosen and numbered on the IPTV page.</summary>
     public string? EditPath(ChannelSchedule schedule) => "plugins/iptv";
 
@@ -156,7 +159,7 @@ public sealed class IptvChannels(SourceStore store, IptvCatalog catalog, IptvSet
 
         return new ChannelSchedule
         {
-            ChannelId = $"iptv-{source.Id}-{number.ToString(CultureInfo.InvariantCulture)}",
+            ChannelId = ChannelId(source.Id, number),
             ChannelName = channel.Name,
             ChannelNumber = number,
             ChannelTvgId = $"iptv.{source.Id}.{number.ToString(CultureInfo.InvariantCulture)}",

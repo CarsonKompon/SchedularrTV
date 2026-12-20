@@ -4,6 +4,7 @@
 @inject SourceStore Store
 @inject IptvCatalog Catalog
 @inject IptvChannels Channels
+@inject IExternalChannelEditor Lineup
 @inject IptvFetcher Fetcher
 @inject IptvRefresher Refresher
 @inject RelayHub Hub
@@ -245,11 +246,17 @@
                 <div class="iptv-carried">
                     @foreach (CarriedChannel channel in carried.OrderBy(channel => channel.Number))
                     {
+                        string channelId = IptvChannels.ChannelId(source.Id, channel.Number);
+                        bool disabled = Lineup.IsExternalDisabled(channelId);
                         RelayStatus? relaying = Hub.Running.FirstOrDefault(status => status.Key == $"{source.Id}/{channel.Number.ToString(CultureInfo.InvariantCulture)}");
                         <div class="iptv-carried-row">
                             <span class="channel-number">@channel.Number</span>
                             <span class="iptv-name">@channel.Channel.Name</span>
-                            @if (relaying is not null)
+                            @if (disabled)
+                            {
+                                <span class="pill pill-warn">Disabled</span>
+                            }
+                            else if (relaying is not null)
                             {
                                 <span class="pill pill-ok">On air · @relaying.Viewers</span>
                             }
@@ -257,14 +264,19 @@
                             {
                                 <span class="pill pill-danger" title="One of your own channels has this number, so this one is left out.">Number taken</span>
                             }
-                            else if (channel.Listings == 0)
+                            else if (!disabled && channel.Listings == 0)
                             {
                                 <span class="pill pill-muted" title="Shown in the guide under its own name.">No listings</span>
                             }
-                            else
+                            else if (!disabled)
                             {
                                 <span class="muted">@channel.Listings listings</span>
                             }
+                            <button class="btn btn-sm" type="button" title="Include or exclude this channel from the schedule and guide"
+                                    aria-label="@($"{(disabled ? "Enable" : "Disable")} {channel.Channel.Name}")"
+                                    @onclick="() => Lineup.SetExternalDisabled(channelId, !disabled)">
+                                @(disabled ? "Enable" : "Disable")
+                            </button>
                         </div>
                     }
                 </div>
@@ -351,6 +363,7 @@
     {
         Load();
         Catalog.Changed += OnChanged;
+        Lineup.Changed += OnChanged;
         Refresher.StateChanged += OnChanged;
         Hub.Changed += OnChanged;
         IptvOrgGuides.Changed += OnChanged;
@@ -359,6 +372,7 @@
     public void Dispose()
     {
         Catalog.Changed -= OnChanged;
+        Lineup.Changed -= OnChanged;
         Refresher.StateChanged -= OnChanged;
         Hub.Changed -= OnChanged;
         IptvOrgGuides.Changed -= OnChanged;

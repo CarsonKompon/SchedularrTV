@@ -12,7 +12,7 @@ namespace SchedularrTV.Service.Editor;
 /// so unsaved work survives a page refresh; <see cref="Changed"/> may therefore be raised on any
 /// thread and subscribers must marshal to their own renderer.
 /// </remarks>
-public sealed class ConfigEditor(SchedulerConfigProvider provider)
+public sealed class ConfigEditor(SchedulerConfigProvider provider) : SchedularrTV.Plugins.Playout.IExternalChannelEditor
 {
     private SchedulerConfig _working = Clone(provider.Current);
 
@@ -61,6 +61,17 @@ public sealed class ConfigEditor(SchedulerConfigProvider provider)
     public string? SaveError { get; private set; }
 
     public event Action? Changed;
+
+    public bool IsExternalDisabled(string channelId) =>
+        Working.DisabledExternalChannels.Contains(channelId, StringComparer.OrdinalIgnoreCase);
+
+    public void SetExternalDisabled(string channelId, bool disabled)
+    {
+        if (disabled == IsExternalDisabled(channelId)) return;
+        if (disabled) Working.DisabledExternalChannels.Add(channelId);
+        else Working.DisabledExternalChannels.RemoveAll(id => string.Equals(id, channelId, StringComparison.OrdinalIgnoreCase));
+        MarkDirty();
+    }
 
     /// <summary>Call after any mutation so the UI and dirty state stay in step.</summary>
     public void MarkDirty()

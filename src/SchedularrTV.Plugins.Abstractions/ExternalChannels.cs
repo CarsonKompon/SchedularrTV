@@ -37,6 +37,14 @@ public interface IExternalChannelSource
 /// </param>
 public sealed record ExternalChannelRequest(DateTimeOffset Now, DateTimeOffset Until, IReadOnlySet<int> TakenNumbers);
 
+/// <summary>Edits the same pending lineup changes as the Channels page. Saved via Save changes.</summary>
+public interface IExternalChannelEditor
+{
+    event Action? Changed;
+    bool IsExternalDisabled(string channelId);
+    void SetExternalDisabled(string channelId, bool disabled);
+}
+
 /// <summary>
 /// Asks the scheduler to publish again soon without rebuilding anything, for a plugin whose
 /// <see cref="IExternalChannelSource"/> or other output-side contribution has changed. Requests close together are
