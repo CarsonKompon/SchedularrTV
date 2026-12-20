@@ -116,7 +116,8 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           app="publish/SchedularrTV.app"
-          mkdir -p "$app/Contents/MacOS"
+          mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+          cp brand/SchedularrTV.icns "$app/Contents/Resources/"
           cp -R publish/SchedularrTV/. "$app/Contents/MacOS/"
           short="${VERSION%%-*}"
           cat > "$app/Contents/Info.plist" <<EOF
@@ -128,6 +129,7 @@ jobs:
             <key>CFBundleDisplayName</key><string>SchedularrTV</string>
             <key>CFBundleIdentifier</key><string>com.schedularrtv.app</string>
             <key>CFBundleExecutable</key><string>SchedularrTV</string>
+            <key>CFBundleIconFile</key><string>SchedularrTV.icns</string>
             <key>CFBundlePackageType</key><string>APPL</string>
             <key>CFBundleVersion</key><string>${VERSION}</string>
             <key>CFBundleShortVersionString</key><string>${short}</string>

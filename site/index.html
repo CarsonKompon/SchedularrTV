@@ -1,0 +1,161 @@
+<main>
+  <section class="hero wrap">
+    <div>
+      <h1>Your media.<br>Your <em>TV network.</em></h1>
+      <p>Turn your Jellyfin library or local files into 24/7 TV channels, complete with programming blocks, commercial breaks, and a live TV guide.</p>
+      <div class="actions">
+        <a class="button primary" href="#downloads"><svg><use href="#download"/></svg>Download</a>
+        <a class="button" href="docs/"><svg><use href="#book"/></svg>Read the docs</a>
+      </div>
+    </div>
+    <section class="showcase" aria-label="SchedularrTV Web UI" aria-roledescription="carousel">
+      <div class="slides" aria-live="off">
+        <figure>
+          <a href="assets/guide.webp"><img src="assets/guide.webp" width="1360" height="765" fetchpriority="high" alt="Dashboard showing live programmes across the channel guide"></a>
+          <figcaption>Dashboard <span>Live guide</span></figcaption>
+        </figure>
+        <figure hidden>
+          <a href="assets/channels.webp"><img src="assets/channels.webp" loading="lazy" alt="Channel cards with logos and daily timelines"></a>
+          <figcaption>Channels <span>Lineup</span></figcaption>
+        </figure>
+        <figure hidden>
+          <a href="assets/promo.webp"><img src="assets/promo.webp" loading="lazy" alt="Promo design canvas with a timeline and text layer settings"></a>
+          <figcaption>Promo editor <span>Design canvas</span></figcaption>
+        </figure>
+      </div>
+    </section>
+    <template id="carousel-controls">
+      <div class="controls">
+        <button type="button" aria-label="Pause slideshow" class="toggle">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path class="pause" d="M8 5v14m8-14v14"/><path class="play" d="M6 4v16l13-8Z"/></svg>
+        </button>
+        <button type="button" aria-label="Previous example" class="previous"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button>
+        <span class="count"></span>
+        <button type="button" aria-label="Next example" class="next"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
+      </div>
+    </template>
+    <script src="assets/showcase.js" defer></script>
+  </section>
+  <section class="band" id="downloads">
+    <div class="wrap section">
+      <div class="heading">
+        <h2>Downloads</h2>
+        <span class="version">{{version}}</span>
+        <a href="{{release}}">Release notes ↗</a>
+      </div>
+      <div class="platforms">
+        <section>
+          <h3>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 4 10 2.7v8.4H1zm10.5-1.5L23 1v10.1H11.5zM1 12.6h9v8.5L1 19.9zm10.5 0H23V23l-11.5-1.7z"/></svg>
+            Windows
+          </h3>
+          <a class="binary" href="{{asset:build-win-x64.zip}}" aria-label="Download Windows x64 ZIP">x64 <small>ZIP</small><svg><use href="#download"/></svg></a>
+        </section>
+        <section>
+          <h3>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.4.6c.2 2.7-2.1 5.5-5 5.5-.3-2.8 2.3-5.4 5-5.5ZM21 17c-.6 1.8-1.5 3.2-2.6 4.6-2.4 3.1-3.7 1-6.2 1-2.4 0-4.1 2.1-6.2-.7C1.8 16.5 1 10.2 4.9 7.5 7.8 5.4 10 7.6 12 7.6c1.9 0 5.1-3.1 8.6 1-3.6 2.2-3.5 6.5.4 8.4Z"/></svg>
+            macOS
+          </h3>
+          <a class="binary" href="{{asset:build-osx-arm64.zip}}" aria-label="Download macOS Apple silicon ZIP">Apple silicon <small>ZIP</small><svg><use href="#download"/></svg></a>
+          <a class="binary" href="{{asset:build-osx-x64.zip}}" aria-label="Download macOS Intel ZIP">Intel <small>ZIP</small><svg><use href="#download"/></svg></a>
+        </section>
+        <section>
+          <h3>
+            <svg viewBox="0 0 28 28" aria-hidden="true">
+              <path fill="#101318" stroke="#aab4c1" d="M14 1C10 1 8 4 8 9c0 4-5 7-5 12q0 5 11 5t11-5c0-5-5-8-5-12 0-5-2-8-6-8Z"/>
+              <g fill="white">
+                <ellipse cx="12" cy="8" rx="1.7" ry="2.5"/><ellipse cx="16" cy="8" rx="1.7" ry="2.5"/>
+                <path d="M11 11h6c1 3 5 6 4 10q-1 4-7 4t-7-4c-1-4 3-7 4-10Z"/>
+              </g>
+              <g fill="#101318"><circle cx="12.5" cy="8.4" r=".9"/><circle cx="15.5" cy="8.4" r=".9"/></g>
+              <path fill="#ffb43b" d="M10 10.6q4-3 8 0l-4 2.6ZM2 24l4-4q3 1 5 6-3 2-9-2Zm24 0-4-4q-3 1-5 6 3 2 9-2Z"/>
+            </svg>
+            Linux
+          </h3>
+          <a class="binary" href="{{asset:build-linux-x64.tar.gz}}" aria-label="Download Linux x64 tar.gz">x64 <small>TAR.GZ</small><svg><use href="#download"/></svg></a>
+          <a class="binary" href="{{asset:build-linux-arm64.tar.gz}}" aria-label="Download Linux ARM64 tar.gz">ARM64 <small>TAR.GZ</small><svg><use href="#download"/></svg></a>
+        </section>
+      </div>
+      <div class="extras">
+        <a href="{{asset:all-plugins.zip}}"><svg><use href="#download"/></svg>All plugins (ZIP)</a>
+        <a href="https://github.com/CarsonKompon/SchedularrTV/releases/tag/nightly">Nightly builds ↗</a>
+      </div>
+    </div>
+  </section>
+  <div class="wrap" id="features">
+    <section class="feature section">
+      <div>
+        <h2>Channel scheduling</h2>
+        <p>Reserve weekday afternoons for cartoons, pin a movie to 8 PM, or let a late-night block run past midnight. Check the whole day on one timeline before you publish.</p>
+        <a href="docs/web-ui-scheduling.html">Schedule a block →</a>
+      </div>
+      <div class="showcase" role="group" aria-label="Scheduling examples" aria-roledescription="carousel">
+        <div class="slides">
+          <figure><a href="assets/schedule.webp"><img loading="lazy" src="assets/schedule.webp" alt="YTV schedule with The Zone in the afternoon and Bionix overnight"></a><figcaption>Day at a glance</figcaption></figure>
+          <figure hidden><a href="assets/guide.webp"><img loading="lazy" src="assets/guide.webp" alt="Published programmes arranged by channel and start time"></a><figcaption>Live guide</figcaption></figure>
+        </div>
+      </div>
+    </section>
+    <section class="feature section">
+      <div>
+        <h2>Generated Promos</h2>
+        <p>Design an “Up next” card once. SchedularrTV fills in the show title, airtime, and artwork from your schedule, so the promo changes with the lineup.</p>
+        <a href="docs/generated-promos.html">Build a promo template →</a>
+      </div>
+      <div class="showcase" role="group" aria-label="Generated promo examples" aria-roledescription="carousel">
+        <div class="slides">
+          <figure><img loading="lazy" src="assets/coming-up.webp" alt="Tom and Jerry with a scheduled Up Next banner"><figcaption>Coming up</figcaption></figure>
+          <figure hidden><img loading="lazy" src="assets/up-next.webp" alt="The Amazing World of Gumball preview beside the show's title and NEXT"><figcaption>Up next</figcaption></figure>
+        </div>
+      </div>
+    </section>
+    <section class="feature section">
+      <div>
+        <h2>Overlays</h2>
+        <p>Keep a channel logo in the corner or animate a banner over the show. Choose when it appears, how long it stays, and which upcoming programmes to highlight.</p>
+        <a href="docs/overlays.html">Design an overlay →</a>
+      </div>
+      <div class="showcase" role="group" aria-label="Overlay examples" aria-roledescription="carousel">
+        <div class="slides">
+          <figure><video muted playsinline preload="none" poster="assets/overlay.webp" src="assets/overlay.webm" aria-label="Animated banner cycling through Now, Next and Later"></video><figcaption>Now, next, later</figcaption></figure>
+          <figure hidden><video muted playsinline preload="none" poster="assets/bug.webp" src="assets/bug.webm" aria-label="A channel logo animates into a new episode announcement"></video><figcaption>Channel logo</figcaption></figure>
+        </div>
+      </div>
+    </section>
+    <section class="feature section">
+      <div>
+        <h2>Credit Squeeze</h2>
+        <p>As the credits roll, shrink the picture to make room for a preview of the next show. Keep the original credits on screen or give them a dedicated panel.</p>
+        <a href="docs/credit-squeeze.html">Set up a credit squeeze →</a>
+      </div>
+      <div class="showcase" role="group" aria-label="Credit squeeze examples" aria-roledescription="carousel">
+        <div class="slides">
+          <figure><video muted playsinline preload="none" poster="assets/credit-squeeze.webp" src="assets/credit-squeeze.webm" aria-label="Maggie and the Ferocious Beast credits shrink beside a Ben 10 preview and airtime"></video><figcaption>Split screen</figcaption></figure>
+          <figure hidden><img loading="lazy" src="assets/credits-panel.webp" alt="Jimmy Neutron credits beside an announcement for Dora the Explorer"><figcaption>Credits panel</figcaption></figure>
+        </div>
+      </div>
+    </section>
+    <section class="feature section">
+      <div>
+        <h2>IPTV Channels</h2>
+        <p>Mix live feeds with your own channels in one guide. Pick stations from an M3U playlist, assign channel numbers, and bring in listings with XMLTV.</p>
+        <a href="docs/iptv.html">Add a provider →</a>
+      </div>
+      <div class="showcase" role="group" aria-label="IPTV settings" aria-roledescription="carousel">
+        <div class="slides">
+          <figure><a href="assets/feeds.webp"><img loading="lazy" src="assets/feeds.webp" alt="IPTV channel list with name and group filters"></a><figcaption>Channel picker</figcaption></figure>
+          <figure hidden><a href="assets/picker.webp"><img loading="lazy" src="assets/picker.webp" alt="Public Canadian playlist with first channel number and guide options"></a><figcaption>Playlist setup</figcaption></figure>
+        </div>
+      </div>
+    </section>
+  </div>
+  <section class="wrap section">
+    <div class="heading"><h2>Documentation</h2><a href="docs/">All guides →</a></div>
+    <div class="topics">
+      <a href="docs/installation.html"><h3>Installation <svg><use href="#arrow"/></svg></h3>Set up SchedularrTV, ErsatzTV Next, and FFmpeg for playback.</a>
+      <a href="docs/web-ui-channels.html"><h3>Your first channel <svg><use href="#arrow"/></svg></h3>Choose your shows, build a lineup, and tune in with an IPTV player.</a>
+      <a href="docs/plugins.html"><h3>Plugins <svg><use href="#arrow"/></svg></h3>Add on-screen graphics, generated promos, radio, and more.</a>
+    </div>
+  </section>
+  <p class="wrap rights">Screenshots and clips demonstrate SchedularrTV with a personal media library. Shows, artwork, and trademarks belong to their respective owners. SchedularrTV is independent and is not affiliated with or endorsed by the networks or rights holders shown.</p>
+</main>

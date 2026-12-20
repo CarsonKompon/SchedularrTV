@@ -1,4 +1,4 @@
-# SchedularrTV
+# <img src="src/SchedularrTV.Service/wwwroot/mark.svg" width="38" alt=""> SchedularrTV
 
 **SchedularrTV** builds continuous TV schedules from Jellyfin and local media, with programming blocks, commercials, promos, and an electronic programme guide. **ErsatzTV Next** streams the resulting channels to IPTV players.
 

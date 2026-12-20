@@ -141,14 +141,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 18px 0; }
 
 .brand { display: flex; align-items: center; gap: 11px; padding: 4px 8px 20px; color: var(--text); text-decoration: none; }
 .brand:hover { text-decoration: none; }
-.brand-mark {
-    width: 34px; height: 34px; flex: none;
-    display: grid; place-items: center;
-    border-radius: 10px;
-    background: var(--accent-gradient);
-    color: #101522;
-    border: 0;
-}
+.brand-mark { flex: none; }
 .brand-text { display: flex; flex-direction: column; }
 .brand-name { font-weight: 650; font-size: 15px; letter-spacing: -.01em; line-height: 1.15; }
 .brand-sub { font-size: 11px; color: var(--muted); letter-spacing: .02em; }

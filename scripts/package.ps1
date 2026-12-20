@@ -286,6 +286,9 @@ if (-not $PluginsOnly) {
                 $app = Join-Path $stage 'SchedularrTV.app'
                 $macOS = Join-Path $app 'Contents/MacOS'
                 New-Item -ItemType Directory -Force -Path $macOS | Out-Null
+                $resources = Join-Path $app 'Contents/Resources'
+                New-Item -ItemType Directory -Force -Path $resources | Out-Null
+                Copy-Item (Join-Path $root 'brand/SchedularrTV.icns') -Destination $resources
                 Copy-Item -Path (Join-Path $out '*') -Destination $macOS -Recurse -Force
                 $short = $Version -replace '-.*$', ''
                 @"
@@ -297,6 +300,7 @@ if (-not $PluginsOnly) {
   <key>CFBundleDisplayName</key><string>SchedularrTV</string>
   <key>CFBundleIdentifier</key><string>com.schedularrtv.app</string>
   <key>CFBundleExecutable</key><string>SchedularrTV</string>
+  <key>CFBundleIconFile</key><string>SchedularrTV.icns</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleVersion</key><string>$Version</string>
   <key>CFBundleShortVersionString</key><string>$short</string>

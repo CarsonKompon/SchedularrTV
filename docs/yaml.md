@@ -138,7 +138,9 @@ If nothing in a block may play at a moment, the slots are set aside rather than 
 include:
   - show: Rugrats
     exclude_seasons: [0, 9]   # no specials, no season 9; everything else, including new seasons
-``` See [Query language](scheduling.md#query-language) for fields and operators.
+```
+
+See [Query language](scheduling.md#query-language) for fields and operators.
 
 ## Package shows
 

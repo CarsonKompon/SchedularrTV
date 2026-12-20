@@ -5,6 +5,7 @@
 
   <PropertyGroup>
     <RootNamespace>SchedularrTV.Service</RootNamespace>
+    <ApplicationIcon>..\..\brand\SchedularrTV.ico</ApplicationIcon>
     <UserSecretsId>schedularrtv-service</UserSecretsId>
     <!--
       Workstation GC on every platform. The Web SDK defaults to server GC, which keeps a heap per core and holds on to

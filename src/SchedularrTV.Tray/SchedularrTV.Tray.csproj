@@ -11,6 +11,7 @@
     <AssemblyName>SchedularrTV</AssemblyName>
     <RootNamespace>SchedularrTV.Tray</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>..\..\brand\SchedularrTV.ico</ApplicationIcon>
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
   </PropertyGroup>
 
@@ -25,6 +26,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="..\SchedularrTV.Service\wwwroot\mark.svg" LogicalName="mark.svg" />
     <Compile Include="..\Shared\*.cs" LinkBase="Shared" />
     <Compile Include="..\SchedularrTV.Core\Platform\OwnedProcess.cs" Link="Shared\OwnedProcess.cs" />
   </ItemGroup>
