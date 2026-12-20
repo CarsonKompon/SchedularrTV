@@ -227,6 +227,9 @@ public sealed class ConfigEditor(SchedulerConfigProvider provider)
         copied.Name = destination.Name;
         copied.Number = destination.Number;
         copied.Logo = destination.Logo;
+        copied.Disabled = destination.Disabled;
+        copied.MirrorOf = destination.MirrorOf;
+        copied.MirrorDelay = destination.MirrorDelay;
         _working.Channels[_working.Channels.IndexOf(destination)] = copied;
         MarkDirty();
         return copied;

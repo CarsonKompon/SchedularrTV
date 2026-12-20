@@ -50,7 +50,7 @@
         }
         else
         {
-        @switch (_step)
+        @switch (CurrentStep)
         {
             case 0:
                 <h2>Name your channel</h2>
@@ -64,6 +64,7 @@
                         <input type="number" min="1" value="@_number" @onchange="e => _number = int.TryParse(e.Value?.ToString(), out int n) && n > 0 ? n : _number" />
                     </label>
                 </div>
+                <MirrorSettings Channel="Draft" Changed="StateHasChanged" />
                 @if (NumberTaken)
                 {
                     <p class="hint warn">Channel @_number is already used by @Editor.Working.Channels.First(c => c.Number == _number).Name.</p>
@@ -290,12 +291,19 @@
                 <h2>Ready to create @(_name.Trim())</h2>
                 <ul class="checklist">
                     <li><Icon Name="radio" Size="15" /><span>Channel <strong>@_number</strong>, “@_name.Trim()”</span></li>
+                    @if (Draft.MirrorOf is { } sourceId)
+                    {
+                        <li><Icon Name="clock" Size="15" /><span>Mirrors @(Editor.FindChannel(sourceId)?.Name ?? sourceId) · +@DurationText.Format(Draft.MirrorDelay ?? TimeSpan.Zero)</span></li>
+                    }
+                    else
+                    {
                     <li><Icon Name="tv" Size="15" /><span>Plays @SourceSummary()@(_source == Source.SavedCollection ? " in its own order" : $", {OrderSummary()}{(_skipSpecials ? ", skipping specials" : "")}")</span></li>
                     <li><Icon Name="clock" Size="15" /><span>@TimingSummary()</span></li>
                     <li><Icon Name="megaphone" Size="15" /><span>@BreakSummary()</span></li>
+                    }
                     <li><Icon Name="sliders" Size="15" /><span>@(string.IsNullOrWhiteSpace(_timeZone) ? Editor.Working.Settings.TimeZone : _timeZone) · @(_alwaysOn ? "Always on" : "On demand")</span></li>
                     <li><Icon Name="tv" Size="15" /><span>@(string.IsNullOrWhiteSpace(_hardware) ? "Default encoder" : ErsatzTvEncoding.Label(_hardware)) · @(_width is not null ? $"{_width}×{_height}" : _height is null ? "Default size" : $"{_height}p") @(_aspectRatio) · @(_frameRate is null ? "Default frame rate" : _frameRate == "source" ? "Match source" : $"{_frameRate} fps") · @(_bitrate is null ? "Default bitrate" : $"{_bitrate} kbps")</span></li>
-                    @if (_addBlock)
+                    @if (_addBlock && Draft.MirrorOf is null)
                     {
                         <li><Icon Name="layers" Size="15" /><span>Block “@_block.Name.Trim()”, @BlockTimes() @DaysSummary(), with @BlockTitles() title(s)</span></li>
                     }
@@ -361,7 +369,10 @@
 
     private enum Source { Titles, LibraryCollection, SavedCollection, Everything }
 
-    private static readonly string[] Steps = ["Name", "Branding", "Programming", "Timing", "Ad breaks", "Block", "Playback", "Encoding", "Review"];
+    private static readonly string[] AllSteps = ["Name", "Branding", "Programming", "Timing", "Ad breaks", "Block", "Playback", "Encoding", "Review"];
+    private static readonly string[] MirrorSteps = ["Name", "Branding", "Playback", "Encoding", "Review"];
+    private string[] Steps => _draft?.MirrorOf is null ? AllSteps : MirrorSteps;
+    private int CurrentStep => _draft?.MirrorOf is not null && _step >= 2 ? _step + 4 : _step;
 
     private static readonly (TimeSpan? Grid, string Title, string Detail)[] Grids =
     [
@@ -375,7 +386,7 @@
     private bool _creating;
     private bool _loading = true;
     private bool _wasDirty;
-    private bool WaitingForLibrary => _loading && _step == 2;
+    private bool WaitingForLibrary => _loading && CurrentStep == 2;
     private string? _creationError;
     private string _group = "SchedularrTV";
     private string? _logo, _timeZone, _hardware;
@@ -529,7 +540,7 @@
     private bool NumberTaken => Editor.Working.Channels.Any(c => c.Number == _number);
 
     /// <summary>What stops the current step from going on, if anything.</summary>
-    private string? Problem => _step switch
+    private string? Problem => CurrentStep switch
     {
         0 when string.IsNullOrWhiteSpace(_name) => "Give the channel a name.",
         0 when NumberTaken => "Choose a channel number that isn't taken.",
@@ -626,18 +637,22 @@
                 : new ChannelEncodingConfig { Hardware = string.IsNullOrWhiteSpace(_hardware) ? null : _hardware, Height = _height,
                     Width = _width, AspectRatio = _aspectRatio, FrameRate = _frameRate,
                     ScalingMode = string.IsNullOrWhiteSpace(_scalingMode) ? null : _scalingMode, BitrateKbps = _bitrate },
-            BaseRotation = Selector(_source switch
+            MirrorOf = Draft.MirrorOf,
+            MirrorDelay = Draft.MirrorDelay
+        };
+        if (channel.MirrorOf is not null) return channel;
+
+        channel.BaseRotation = Selector(_source switch
             {
                 Source.LibraryCollection => new ContentSelector { Include = [new ContentInclude { Collection = _libraryCollection }] },
                 Source.SavedCollection => new ContentSelector { Collection = _savedCollection },
                 Source.Everything => new ContentSelector { Query = "kind == 'Episode'" },
                 _ => new ContentSelector { Include = [.. _includes] }
-            }),
-            PadToNearest = _grid,
-            MaxBreak = _grid is null ? null : _maxBreak,
-            StackToFill = _grid is not null && _stack ? true : null,
-            MidRoll = _midRoll ? new MidRollConfig { Mode = MidRollMode.Auto } : null
-        };
+            });
+        channel.PadToNearest = _grid;
+        channel.MaxBreak = _grid is null ? null : _maxBreak;
+        channel.StackToFill = _grid is not null && _stack ? true : null;
+        channel.MidRoll = _midRoll ? new MidRollConfig { Mode = MidRollMode.Auto } : null;
 
         if (_adBreaks is { Count: > 0 })
         {

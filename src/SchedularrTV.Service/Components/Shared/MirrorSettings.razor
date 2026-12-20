@@ -1,0 +1,54 @@
+@inject ConfigEditor Editor
+
+@if (Editor.Working.Channels.Any(c => string.Equals(c.MirrorOf, Channel.Id, StringComparison.OrdinalIgnoreCase)))
+{
+    <p class="hint">Other channels mirror this schedule. Disabling it takes those feeds off air too.</p>
+}
+else if (Sources.Any())
+{
+    <div class="grid grid-2">
+        <label class="field">
+            <span>Programming source</span>
+            <select value="@(SelectedSource ?? "")" @onchange="SetSource">
+                <option value="">Own schedule</option>
+                @foreach (var source in Sources)
+                {
+                    <option value="@source.Id">Mirror @source.Number · @source.Name @(source.Disabled == true ? "(disabled)" : "")</option>
+                }
+            </select>
+        </label>
+        @if (Channel.MirrorOf is not null)
+        {
+            <label class="field">
+                <span>Mirror delay (minutes)</span>
+                <input type="number" min="0" max="10080" @bind:get="DelayMinutes" @bind:set="SetDelay" />
+            </label>
+        }
+    </div>
+    @if (Channel.MirrorOf is not null)
+    {
+        <p class="hint">Repeats the source schedule including breaks. Use 180 for a three-hour delay, or 0 for a simulcast. Maximum: seven days. Disabling the source takes this feed off air.</p>
+    }
+}
+
+@code {
+    [Parameter, EditorRequired] public ChannelConfig Channel { get; set; } = default!;
+    [Parameter] public EventCallback Changed { get; set; }
+    private IEnumerable<ChannelConfig> Sources => Editor.Working.Channels
+        .Where(c => c.MirrorOf is null && c.Id != Channel.Id).OrderBy(c => c.Number);
+    private string? SelectedSource => Sources.FirstOrDefault(c => string.Equals(c.Id, Channel.MirrorOf, StringComparison.OrdinalIgnoreCase))?.Id;
+    private int DelayMinutes => (int)(Channel.MirrorDelay?.TotalMinutes ?? 0);
+
+    private Task SetSource(ChangeEventArgs e)
+    {
+        Channel.MirrorOf = e.Value is string { Length: > 0 } id ? id : null;
+        Channel.MirrorDelay = Channel.MirrorOf is null ? null : Channel.MirrorDelay ?? TimeSpan.FromHours(3);
+        return Changed.InvokeAsync();
+    }
+
+    private Task SetDelay(int minutes)
+    {
+        Channel.MirrorDelay = TimeSpan.FromMinutes(Math.Clamp(minutes, 0, 10080));
+        return Changed.InvokeAsync();
+    }
+}

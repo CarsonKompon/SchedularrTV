@@ -180,6 +180,105 @@ public sealed class ScheduleProgressTests
     }
 
     [Fact]
+    public async Task Adding_a_delayed_mirror_keeps_the_live_plan_and_replays_history_across_rebuilds()
+    {
+        var clock = new TestClock(new DateTimeOffset(2026, 9, 24, 1, 15, 0, TimeSpan.Zero));
+        using var fixture = new Fixture(new ControlledLibrary(false), clock: clock);
+        var initial = await fixture.Coordinator.RebuildAsync(true, true, CancellationToken.None);
+        var delay = TimeSpan.FromHours(3);
+        fixture.Save(config => config.Channels.Insert(0, new ChannelConfig
+        {
+            Id = "west", Name = "West", Number = 3, MirrorOf = "FIRST", MirrorDelay = delay
+        }));
+        var schedules = await fixture.Coordinator.RebuildAsync(true, true, CancellationToken.None, onlyChanged: true);
+        Assert.Equal(initial[0].Entries, schedules[1].Entries.Where(e => e.Start >= initial[0].Start));
+        Assert.Equal("schedularrtv.3", fixture.Publisher.Latest[0].TvgId);
+        Assert.Contains(schedules[0].Entries, e => e.Start <= clock.Now && e.End > clock.Now);
+        Assert.Equal(schedules[1].Entries.Select(e => e with { Start = e.Start + delay }), schedules[0].Entries);
+        var first = schedules[0].Entries.First(e => e.Start == clock.Now + delay);
+        clock.Now += TimeSpan.FromMinutes(30);
+        await fixture.Coordinator.RefreshAsync();
+        Assert.Contains(first, fixture.Publisher.Latest[0].Entries);
+        Assert.Null(await fixture.Coordinator.RebuildChannelAsync("first", CancellationToken.None));
+        Assert.Equal(fixture.Publisher.Latest[1].Entries.Select(e => e with { Start = e.Start + delay }),
+            fixture.Publisher.Latest[0].Entries);
+    }
+
+    [Fact]
+    public async Task Disabling_a_source_withdraws_its_mirrors_and_reenabling_restores_them()
+    {
+        using var fixture = new Fixture(new ControlledLibrary(false));
+        fixture.Save(config =>
+        {
+            config.Channels[1].MirrorOf = "first";
+            config.Channels[1].MirrorDelay = TimeSpan.FromHours(3);
+        });
+        await fixture.Coordinator.RefreshAsync();
+        Assert.Equal(2, fixture.Publisher.Latest.Count);
+        fixture.Save(config => config.Channels[0].Disabled = true);
+        Assert.Empty(await fixture.Coordinator.RebuildAsync(true, true, CancellationToken.None, onlyChanged: true));
+        Assert.Empty(fixture.Publisher.Latest);
+        Assert.NotNull(await fixture.Coordinator.RebuildChannelAsync("first", CancellationToken.None));
+        fixture.Save(config => config.Channels[0].Disabled = null);
+        await fixture.Coordinator.RebuildAsync(true, true, CancellationToken.None, onlyChanged: true);
+        Assert.Equal(2, fixture.Publisher.Latest.Count);
+        Assert.Equal(fixture.Publisher.Latest[0].Start.AddHours(3), fixture.Publisher.Latest[1].Start);
+        fixture.Save(config => config.Channels[1].Disabled = true);
+        await fixture.Coordinator.RebuildAsync(true, true, CancellationToken.None, onlyChanged: true);
+        Assert.Equal("first", Assert.Single(fixture.Publisher.Latest).ChannelId);
+    }
+
+    [Fact]
+    public async Task All_disabled_at_startup_publishes_an_empty_lineup_without_planning()
+    {
+        var library = new ControlledLibrary(false);
+        using var fixture = new Fixture(library);
+        fixture.Save(config => config.Channels.ForEach(c => c.Disabled = true));
+        await fixture.Coordinator.RebuildAsync(true, true, CancellationToken.None, onlyChanged: true);
+        Assert.Empty(library.Queries);
+        Assert.Equal(1, fixture.Publisher.Calls);
+        Assert.Empty(fixture.Publisher.Latest);
+    }
+
+    [Theory]
+    [InlineData("missing", 0)]
+    [InlineData("west", 0)]
+    [InlineData("east", -1)]
+    [InlineData("east", 10081)]
+    public void Invalid_mirror_sources_and_delays_are_rejected(string source, int minutes)
+    {
+        var config = new SchedulerConfig
+        {
+            Channels = [
+                new() { Id = "east", Number = 1, Name = "East", BaseRotation = new() { Query = "*" } },
+                new() { Id = "west", Number = 2, Name = "West", MirrorOf = source, MirrorDelay = TimeSpan.FromMinutes(minutes) }
+            ]
+        };
+        Assert.Contains(SchedulerConfigLoader.Validate(config).Errors, error => error.StartsWith("channels.west.mirror_"));
+    }
+
+    [Fact]
+    public async Task Dashboard_refresh_ignores_repeat_clicks_until_publication_finishes()
+    {
+        var library = new ControlledLibrary(false, paused: true);
+        using var fixture = new Fixture(library);
+        var refresh = fixture.Coordinator.RefreshAsync();
+        try
+        {
+            await library.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True(fixture.Coordinator.IsBuilding);
+            await fixture.Coordinator.RefreshAsync().WaitAsync(TimeSpan.FromSeconds(2));
+        }
+        finally
+        {
+            library.Release.TrySetResult();
+            await refresh;
+        }
+        Assert.Equal(1, fixture.Publisher.Calls);
+        Assert.False(fixture.Coordinator.IsBuilding);
+    }
+
+    [Fact]
     public async Task New_channels_build_and_manual_rebuilds_still_force_all_channels()
     {
         var library = new ControlledLibrary(false);

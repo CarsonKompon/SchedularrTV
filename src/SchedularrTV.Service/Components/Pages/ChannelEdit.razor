@@ -35,7 +35,18 @@ else
         <ChildContent>
             <span class="row row-wrap">
                 <span class="pill pill-muted">@_channel.TvgId</span>
-                <span class="pill pill-muted">@_channel.Blocks.Count @(_channel.Blocks.Count == 1 ? "block" : "blocks")</span>
+                @if (!Editor.Working.IsActive(_channel))
+                {
+                    <span class="pill pill-warn">@(_channel.Disabled == true ? "Disabled" : "Source unavailable")</span>
+                }
+                @if (_channel.MirrorOf is not null)
+                {
+                    <span class="pill pill-muted">Mirror · +@DurationText.Format(_channel.MirrorDelay ?? TimeSpan.Zero)</span>
+                }
+                else
+                {
+                    <span class="pill pill-muted">@_channel.Blocks.Count @(_channel.Blocks.Count == 1 ? "block" : "blocks")</span>
+                }
                 @if (!string.IsNullOrWhiteSpace(_channel.Group))
                 {
                     <span class="pill pill-muted">@_channel.Group</span>
@@ -98,6 +109,12 @@ else
         @if (_tab == "general")
         {
         <div class="card">
+            <label class="check">
+                <input type="checkbox" checked="@(_channel.Disabled != true)"
+                       @onchange="e => { _channel.Disabled = e.Value is true ? null : true; Editor.MarkDirty(); }" />
+                Include channel in schedule and guide
+            </label>
+            <MirrorSettings Channel="_channel" Changed="Editor.MarkDirty" />
             <div class="grid grid-3">
                 <label class="field">
                     <span>Name</span>
@@ -380,8 +397,11 @@ else
         </div>;
         @if (_tab == "general")
         {
-            @rotation
-            @grid
+            @if (_channel.MirrorOf is null)
+            {
+                @rotation
+                @grid
+            }
         }
         else
         {
@@ -480,6 +500,7 @@ else
 
     private IEnumerable<(string Key, string Label, string Icon)> AllTabs =>
         CoreTabs
+            .Where(tab => _channel?.MirrorOf is null || tab.Key is "general" or "playback" or "stats")
             .Where(tab => tab.Key != "drops" || HasDrops)
             .Concat(ChannelSections.Select(section => (SectionTab(section), section.Title, section.Icon ?? "puzzle", section.Order)))
             .OrderBy(tab => tab.Item4)

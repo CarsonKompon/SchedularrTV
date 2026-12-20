@@ -67,9 +67,13 @@ public sealed class ScheduleCoordinator(
 
     // Each finisher sees the previous one's result; unchanged schedules keep their identity throughout. One that fails
     // (a plugin built for another version of the app, say) is skipped, so every channel still gets its schedule.
-    private IReadOnlyList<ChannelSchedule> Finish(SchedulerConfig config, IReadOnlyList<ChannelSchedule> schedules, DateTimeOffset now)
+    private IReadOnlyList<ChannelSchedule> Finish(SchedulerConfig config, IReadOnlyList<ChannelSchedule> schedules,
+        DateTimeOffset now, bool refreshOnly = false)
     {
-        IReadOnlyList<ChannelSchedule> current = schedules;
+        var sourceIds = config.Channels.Where(c => c.Disabled != true && c.MirrorOf is null)
+            .Select(c => c.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var sources = schedules.Where(s => sourceIds.Contains(s.ChannelId)).ToArray();
+        IReadOnlyList<ChannelSchedule> current = sources;
         foreach (IScheduleFinisher finisher in _finishers)
         {
             try
@@ -84,7 +88,10 @@ public sealed class ScheduleCoordinator(
             }
         }
 
-        return current;
+        // A render notification with no new files must not recreate mirrors and trigger a republish.
+        if (refreshOnly && current.SequenceEqual(sources, ReferenceEqualityComparer.Instance))
+            return schedules;
+        return MirrorChannels.Expand(config, current);
     }
 
     /// <summary>The plugin a part comes from, by name; the part's own type for one built into the app.</summary>
@@ -210,11 +217,6 @@ public sealed class ScheduleCoordinator(
         {
             await _buildLock.WaitAsync(cancellationToken).ConfigureAwait(false);
             lockTaken = true;
-            if (prepare is not null)
-            {
-                await prepare(cancellationToken).ConfigureAwait(false);
-            }
-
             SchedulerConfig config = configProvider.Current;
 
             ChannelConfig? channel = config.Channels
@@ -224,6 +226,11 @@ public sealed class ScheduleCoordinator(
             {
                 return new ChannelBuildFailure(channelId, channelId, "No such channel.", timeProvider.GetUtcNow());
             }
+
+            if (!config.IsActive(channel) || channel.MirrorOf is not null)
+                return new ChannelBuildFailure(channelId, channel.Name, "Rebuild an enabled source channel.", timeProvider.GetUtcNow());
+            if (prepare is not null)
+                await prepare(cancellationToken).ConfigureAwait(false);
 
             DateTimeOffset now = timeProvider.GetUtcNow();
             string inputs = BuildInputs(config, channel);
@@ -239,12 +246,12 @@ public sealed class ScheduleCoordinator(
                 await _publishLock.WaitAsync(cancellationToken).ConfigureAwait(false);
                 try
                 {
-                    _latest =
+                    ChannelSchedule[] updated =
                     [
                         .. _latest.Where(s => !string.Equals(s.ChannelId, channel.Id, StringComparison.OrdinalIgnoreCase)),
                         rebuilt
                     ];
-                    _latest = Finish(config, _latest, now);
+                    _latest = Finish(config, updated, now);
 
                     _failures.TryRemove(channel.Id, out _);
                     _builtInputs[channel.Id] = inputs;
@@ -284,6 +291,24 @@ public sealed class ScheduleCoordinator(
     // Inner exceptions carry the useful part; the outer one is usually just "an error occurred".
     private static string Describe(Exception ex) =>
         ex.InnerException is { } inner ? $"{ex.Message} ({inner.Message})" : ex.Message;
+
+    /// <summary>Coalesce dashboard clicks across sessions, even when automatic builds are disabled.</summary>
+    public async Task RefreshAsync()
+    {
+        if (Interlocked.CompareExchange(ref _building, 1, 0) != 0) return;
+        try
+        {
+            StateChanged?.Invoke();
+            if (!configProvider.Validation.IsValid)
+                throw new InvalidOperationException("Fix the schedule configuration errors before refreshing.");
+            await Task.Run(() => BuildAsync(true, true, CancellationToken.None, false)).ConfigureAwait(false);
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _building);
+            StateChanged?.Invoke();
+        }
+    }
 
     /// <param name="replan">
     /// Discards the future half of the previous plan and schedules it again. Off, only the stretch
@@ -332,8 +357,9 @@ public sealed class ScheduleCoordinator(
             DateTimeOffset now = timeProvider.GetUtcNow();
             List<ChannelSchedule> schedules = [];
             var previousById = _latest.ToDictionary(schedule => schedule.ChannelId, StringComparer.OrdinalIgnoreCase);
-            var inputs = config.Channels.ToDictionary(channel => channel.Id, channel => BuildInputs(config, channel), StringComparer.OrdinalIgnoreCase);
-            var affected = config.Channels.Where(channel => !onlyChanged
+            var active = config.Channels.Where(config.IsActive).ToArray();
+            var inputs = active.ToDictionary(channel => channel.Id, channel => BuildInputs(config, channel), StringComparer.OrdinalIgnoreCase);
+            var affected = active.Where(channel => !onlyChanged
                 || !previousById.TryGetValue(channel.Id, out ChannelSchedule? previous) || previous.End <= now
                 || _failures.ContainsKey(channel.Id)
                 || !_builtInputs.TryGetValue(channel.Id, out string? built) || built != inputs[channel.Id])
@@ -341,7 +367,7 @@ public sealed class ScheduleCoordinator(
             var builtInputs = new Dictionary<string, string>(_builtInputs, StringComparer.OrdinalIgnoreCase);
             bool lineupChanged = !previousById.Keys.SequenceEqual(inputs.Keys, StringComparer.OrdinalIgnoreCase);
             string pluginInputs = PluginInputs(config);
-            if (onlyChanged && affected.Count == 0 && !lineupChanged)
+            if (onlyChanged && LastBuiltAt is not null && affected.Count == 0 && !lineupChanged)
             {
                 // Plugin sections only change what processors send to the outputs, so they republish without replanning.
                 if (publish && pluginInputs != _pluginInputs)
@@ -372,7 +398,7 @@ public sealed class ScheduleCoordinator(
             // none waits on another. The results keep the lineup's order whatever order they finish in.
             var slots = new ChannelSchedule?[config.Channels.Count];
             var timings = new TimeSpan[config.Channels.Count];
-            var tracker = new ParallelProgress(affected.Count, ReportProgress);
+            var tracker = new ParallelProgress(active.Count(c => c.MirrorOf is null && affected.Contains(c.Id)), ReportProgress);
             var parallel = new ParallelOptions { MaxDegreeOfParallelism = BuildParallelism, CancellationToken = cancellationToken };
             var builtLock = new Lock();
 
@@ -382,20 +408,20 @@ public sealed class ScheduleCoordinator(
                 await Parallel.ForEachAsync(Enumerable.Range(0, config.Channels.Count), parallel, async (index, token) =>
                 {
                     ChannelConfig channel = config.Channels[index];
-                    if (!affected.Contains(channel.Id))
-                    {
-                        slots[index] = previousById[channel.Id];
+                    if (!inputs.ContainsKey(channel.Id) || channel.MirrorOf is not null)
                         return;
-                    }
 
-                    tracker.Start(channel.Name);
+                    bool plan = affected.Contains(channel.Id);
+                    if (plan) tracker.Start(channel.Name);
                     long started = System.Diagnostics.Stopwatch.GetTimestamp();
                     try
                     {
                         bool channelReplan = replan || !_builtInputs.TryGetValue(channel.Id, out string? previousInputs)
                             || previousInputs != inputs[channel.Id];
-                        slots[index] = await BuildChannelAsync(config, channel, now, channelReplan, token,
-                            progress => tracker.Update(channel.Name, progress.Stage, progress.Percent)).ConfigureAwait(false);
+                        slots[index] = plan
+                            ? await BuildChannelAsync(config, channel, now, channelReplan, token,
+                                progress => tracker.Update(channel.Name, progress.Stage, progress.Percent)).ConfigureAwait(false)
+                            : await WithHistoryAsync(config, channel, previousById[channel.Id], now, token).ConfigureAwait(false);
                         lock (builtLock)
                         {
                             builtInputs[channel.Id] = inputs[channel.Id];
@@ -420,7 +446,7 @@ public sealed class ScheduleCoordinator(
                     finally
                     {
                         timings[index] = System.Diagnostics.Stopwatch.GetElapsedTime(started);
-                        tracker.Finish(channel.Name);
+                        if (plan) tracker.Finish(channel.Name);
                     }
                 }).ConfigureAwait(false);
             }
@@ -433,6 +459,8 @@ public sealed class ScheduleCoordinator(
             try
             {
                 IReadOnlyList<ChannelSchedule> prepared = Finish(config, schedules, now);
+                foreach (var mirror in active.Where(c => c.MirrorOf is not null))
+                    builtInputs[mirror.Id] = inputs[mirror.Id];
                 _latest = prepared;
                 _builtInputs = builtInputs.Where(pair => inputs.ContainsKey(pair.Key)).ToDictionary(StringComparer.OrdinalIgnoreCase);
                 foreach (string removed in _failures.Keys.Where(id => !inputs.ContainsKey(id))) _failures.TryRemove(removed, out _);
@@ -482,7 +510,7 @@ public sealed class ScheduleCoordinator(
         await _publishLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            IReadOnlyList<ChannelSchedule> prepared = Finish(configProvider.Current, _latest, timeProvider.GetUtcNow());
+            IReadOnlyList<ChannelSchedule> prepared = Finish(configProvider.Current, _latest, timeProvider.GetUtcNow(), refreshOnly: true);
             if (prepared.SequenceEqual(_latest, ReferenceEqualityComparer.Instance))
             {
                 return;
@@ -825,8 +853,9 @@ public sealed class ScheduleCoordinator(
             ? SchedulingEngine.SlotBoundaryAfter(config, channel, now)
             : DateTimeOffset.MaxValue;
 
+        var earliest = now - config.Lookback(channel);
         IReadOnlyList<ScheduleEntry> carryOver = previous?.Entries
-            .Where(e => e.End > now && e.Start < boundary)
+            .Where(e => e.End > earliest && e.Start < boundary)
             .OrderBy(e => e.Start)
             .ToList() ?? [];
 
@@ -835,7 +864,7 @@ public sealed class ScheduleCoordinator(
         // the past is fine: ErsatzTV seeks into whichever item covers the current instant.
         DateTimeOffset start = carryOver.Count > 0
             ? carryOver[^1].End
-            : SchedulingEngine.AlignToGrid(config, channel, Floor(now, TimeSpan.FromSeconds(1)));
+            : SchedulingEngine.AlignToGrid(config, channel, Floor(earliest, TimeSpan.FromSeconds(1)));
 
         // Measured from "now" rather than from the resume point, so topping up adds the interval that
         // has elapsed instead of another full horizon on top of the plan that is already there.
@@ -849,11 +878,11 @@ public sealed class ScheduleCoordinator(
         if (end <= start && previous is not null && carryOver.Count > 0)
         {
             // Already planned past the horizon, which a shortened horizon can also cause. Nothing to add.
-            return previous with
+            return await WithHistoryAsync(config, channel, previous with
             {
                 Entries = [.. carryOver], Start = carryOver[0].Start,
                 ArchiveDays = ArchiveGuideDay.Clip(previous.ArchiveDays, carryOver[0].Start, previous.End)
-            };
+            }, now, cancellationToken).ConfigureAwait(false);
         }
 
         ChannelSchedule built = await builder
@@ -865,12 +894,28 @@ public sealed class ScheduleCoordinator(
             return built;
         }
 
-        return built with
+        return await WithHistoryAsync(config, channel, built with
         {
             Start = carryOver[0].Start,
             Entries = [.. carryOver, .. built.Entries],
             ArchiveFollowEnabled = built.ArchiveFollowEnabled || previous!.ArchiveFollowEnabled,
             ArchiveDays = [.. ArchiveGuideDay.Clip(previous!.ArchiveDays, carryOver[0].Start, start), .. built.ArchiveDays]
+        }, now, cancellationToken).ConfigureAwait(false);
+    }
+
+    // A newly added (or longer) delay can reach before the retained timeline. Fill only that
+    // missing prefix, with throwaway cursors so adding a feed never reshuffles the live plan.
+    private async Task<ChannelSchedule> WithHistoryAsync(SchedulerConfig config, ChannelConfig channel,
+        ChannelSchedule schedule, DateTimeOffset now, CancellationToken token)
+    {
+        var delay = config.Lookback(channel);
+        if (delay == TimeSpan.Zero || schedule.Start <= now - delay) return schedule;
+        var start = SchedulingEngine.AlignToGrid(config, channel, Floor(now - delay, TimeSpan.FromSeconds(1)));
+        var history = await PreviewAsync(config, channel, start, schedule.Start, token).ConfigureAwait(false);
+        return schedule with
+        {
+            Start = history.Start, Entries = [.. history.Entries, .. schedule.Entries],
+            ArchiveDays = [.. history.ArchiveDays, .. schedule.ArchiveDays]
         };
     }
 

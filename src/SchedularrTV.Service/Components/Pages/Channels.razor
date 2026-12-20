@@ -25,7 +25,7 @@
                 <div class="dropdown-menu" role="menu">
                     <button class="dropdown-item" role="menuitem" @onclick="OpenWizard">
                         <Icon Name="sparkles" Size="15" />
-                        <span>Guided setup<small>Choose content, timing and ad breaks.</small></span>
+                        <span>Guided setup<small>Choose programming or mirror another channel.</small></span>
                     </button>
                     <button class="dropdown-item" role="menuitem" @onclick="AddChannel">
                         <Icon Name="plus" Size="15" />
@@ -119,6 +119,10 @@
                     <h2><a href="@($"channels/{Uri.EscapeDataString(channel.Id)}")" @onclick:stopPropagation="true">@channel.Name</a></h2>
                     <div class="row">
                         <span class="channel-number">@channel.Number</span>
+                        @if (!Editor.Working.IsActive(channel))
+                        {
+                            <span class="pill pill-warn">@(channel.Disabled == true ? "Disabled" : "Source unavailable")</span>
+                        }
                         @if (Coordinator.PluginFaultsFor(channel.Id) is { Count: > 0 } channelFaults)
                         {
                             <span class="pill pill-warn" title="@FaultSummary(channelFaults)"><Icon Name="alert" Size="12" />Plugin error</span>
@@ -126,17 +130,21 @@
                     </div>
                 </div>
                 <div class="channel-tile-actions" @onclick:stopPropagation="true">
-                    <button class="btn btn-sm btn-icon" title="Watch live" aria-label="@($"Watch {channel.Name} live")" @onclick="() => _previewing = (channel.Number, channel.Name)">
+                    <button class="btn btn-sm btn-icon" disabled="@(!Editor.Working.IsActive(channel))" title="Watch live" aria-label="@($"Watch {channel.Name} live")" @onclick="() => _previewing = (channel.Number, channel.Name)">
                         <Icon Name="play" Size="14" />
                     </button>
-                    <button class="btn btn-sm btn-icon" title="Guide: what airs and when" aria-label="@($"Guide for {channel.Name}")"
+                    <button class="btn btn-sm btn-icon" disabled="@(!Editor.Working.IsActive(channel))" title="Guide: what airs and when" aria-label="@($"Guide for {channel.Name}")"
                             @onclick="() => _guide = new GuideTarget(channel.Id, channel.Number, channel.Name, channel.Logo, null)">
                         <Icon Name="calendar-clock" Size="14" />
                     </button>
                     <button class="btn btn-sm btn-icon" title="Edit" aria-label="@($"Edit {channel.Name}")" @onclick="() => Open(channel)">
                         <Icon Name="pencil" Size="14" />
                     </button>
-                    @if (_confirmDelete == channel.Id)
+                    @if (Editor.Working.Channels.Any(c => string.Equals(c.MirrorOf, channel.Id, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        <button class="btn btn-sm btn-icon" disabled title="Reassign or remove this channel's mirrors before deleting it."><Icon Name="trash" Size="14" /></button>
+                    }
+                    else if (_confirmDelete == channel.Id)
                     {
                         <button class="btn btn-sm btn-danger confirm" @onclick="() => Remove(channel)">Delete?</button>
                         <button class="btn btn-sm btn-icon" title="Cancel" aria-label="Cancel delete" @onclick="() => _confirmDelete = null">
@@ -152,6 +160,15 @@
                 </div>
             </div>
 
+            @if (channel.MirrorOf is { } sourceId)
+            {
+                <div class="meta-row">
+                    <span class="meta-chip">Mirrors <strong>@(Editor.FindChannel(sourceId)?.Name ?? sourceId)</strong></span>
+                    <span class="meta-chip"><Icon Name="clock" Size="13" />+@DurationText.Format(channel.MirrorDelay ?? TimeSpan.Zero)</span>
+                </div>
+            }
+            else
+            {
             <div class="meta-row">
                 <span class="meta-chip"><Icon Name="layers" Size="13" /><strong>@channel.Blocks.Count</strong> @(channel.Blocks.Count == 1 ? "block" : "blocks")</span>
                 <span class="meta-chip"><Icon Name="clock" Size="13" /><strong>@channel.Anchors.Count</strong> fixed starts</span>
@@ -160,6 +177,7 @@
             </div>
 
             <DayTimeline Blocks="channel.Blocks" AnchorTimes="AnchorTimes(channel)" />
+            }
         </article>
         }
     }

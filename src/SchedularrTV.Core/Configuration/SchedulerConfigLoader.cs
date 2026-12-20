@@ -289,6 +289,17 @@ public static class SchedulerConfigLoader
 
             ValidateTimeZone(channel.TimeZone, $"{scope}.time_zone", errors);
 
+            if (channel.MirrorOf is { } sourceId)
+            {
+                var source = config.Channels.FirstOrDefault(c => string.Equals(c.Id, sourceId, StringComparison.OrdinalIgnoreCase));
+                if (source is null || source.MirrorOf is not null)
+                    errors.Add($"{scope}.mirror_of: choose an existing non-mirror channel.");
+                if (channel.MirrorDelay is { } delay && (delay < TimeSpan.Zero || delay > TimeSpan.FromDays(7)))
+                    errors.Add($"{scope}.mirror_delay: choose a delay between zero and seven days.");
+                continue;
+            }
+            if (channel.Disabled == true) continue;
+
             if (channel.BaseRotation is null && !channel.Blocks.Any(block => !block.FollowOnly) && channel.Anchors.Count == 0
                 && !channel.Themes.Any(t => t.Enabled) && channel.Follow is not { Enabled: true })
             {

@@ -111,7 +111,7 @@
     <dl class="dashboard-status" aria-label="Live overview">
         <div>
             <dt>On air</dt>
-            <dd><strong>@OnAirCount</strong><span>/ @(Editor.Working.Channels.Count + Coordinator.External.Count) channels</span></dd>
+            <dd><strong>@OnAirCount</strong><span>/ @(Editor.Working.Channels.Count(Editor.Working.IsActive) + Coordinator.External.Count) channels</span></dd>
         </div>
         <div title="@SampleDescription">
             <dt>Current viewers</dt>
@@ -210,10 +210,16 @@
     <div class="banner banner-error" role="alert">@_rebuildError</div>
 }
 
-@if (!Coordinator.IsBuilding || Coordinator.LastBuiltAt is not null)
-{
 <section class="card" aria-label="Channel guide">
-    <div class="card-head"><h2>Guide</h2><span class="muted">@AllSchedules.Count channels · Local time</span></div>
+    <div class="card-head">
+        <h2>Guide</h2>
+        <span class="muted">@AllSchedules.Count channels · Local time</span>
+        <button type="button" class="btn btn-sm" style="margin-left:auto" disabled="@Coordinator.IsBuilding"
+                title="Rebuild and publish all schedules from saved settings" @onclick="RefreshSchedule">
+            @if (Coordinator.IsBuilding) { <span class="spinner spinner-sm"></span> }
+            @(Coordinator.IsBuilding ? "Building schedule…" : "Refresh schedule")
+        </button>
+    </div>
     @if (AllSchedules.Count > 0)
     {
         <GuideGrid Schedules="AllSchedules" />
@@ -230,7 +236,6 @@
         </div>
     }
 </section>
-}
 
 @code {
     private readonly CancellationTokenSource _life = new();
@@ -352,6 +357,14 @@
         }
         catch (JSException) { _copyFailed = true; }
         catch (JSDisconnectedException) { }
+    }
+
+    private async Task RefreshSchedule()
+    {
+        if (Coordinator.IsBuilding) return;
+        _rebuildError = null;
+        try { await Coordinator.RefreshAsync(); }
+        catch (Exception ex) { _rebuildError = ex.Message; }
     }
 
     private async Task Rebuild(string id)

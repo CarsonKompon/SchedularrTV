@@ -95,14 +95,14 @@ public sealed class ScheduleBuilder
         Refresh();
         List<ChannelSchedule> schedules = [];
 
-        foreach (ChannelConfig channel in config.Channels)
+        foreach (ChannelConfig channel in config.Channels.Where(c => c.Disabled != true && c.MirrorOf is null))
         {
             cancellationToken.ThrowIfCancellationRequested();
 
             try
             {
                 ChannelSchedule schedule = await _engine
-                    .BuildAsync(config, channel, start, end, cancellationToken)
+                    .BuildAsync(config, channel, start - config.Lookback(channel), end, cancellationToken)
                     .ConfigureAwait(false);
 
                 schedules.Add(schedule);
@@ -114,7 +114,7 @@ public sealed class ScheduleBuilder
             }
         }
 
-        return schedules;
+        return MirrorChannels.Expand(config, schedules);
     }
 
     public Task<ChannelSchedule> BuildChannelAsync(
@@ -126,6 +126,17 @@ public sealed class ScheduleBuilder
         Action<ScheduleBuildProgress>? progress = null)
     {
         Refresh();
+        if (channel.MirrorOf is not null)
+            return BuildMirrorAsync(config, channel, start, end, cancellationToken, progress);
         return _engine.BuildAsync(config, channel, start, end, cancellationToken, progress);
+    }
+
+    private async Task<ChannelSchedule> BuildMirrorAsync(SchedulerConfig config, ChannelConfig channel,
+        DateTimeOffset start, DateTimeOffset end, CancellationToken cancellationToken, Action<ScheduleBuildProgress>? progress)
+    {
+        var source = config.Channels.First(c => string.Equals(c.Id, channel.MirrorOf, StringComparison.OrdinalIgnoreCase));
+        var delay = channel.MirrorDelay ?? TimeSpan.Zero;
+        return MirrorChannels.Shift(await _engine.BuildAsync(config, source, start - delay, end - delay,
+            cancellationToken, progress).ConfigureAwait(false), channel);
     }
 }

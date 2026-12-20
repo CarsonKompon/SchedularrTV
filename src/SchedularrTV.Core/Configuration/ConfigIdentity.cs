@@ -161,6 +161,11 @@ public sealed class ConfigIdentity
 
         foreach (ChannelConfig channel in config.Channels)
         {
+            if (Channel(channel.MirrorOf) is { } source)
+            {
+                channel.MirrorOf = source;
+                changed = true;
+            }
             changed |= FollowFrom(channel.GeneratedPromos, Channel);
             changed |= FollowPluginFrom(channel.Plugins, Channel);
             foreach (BlockConfig block in channel.Blocks)

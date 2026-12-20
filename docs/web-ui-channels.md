@@ -13,6 +13,20 @@
 
 **Empty channel** opens a blank editor. Assign a unique **ID** and **Number**, a display **Name**, and optional group and logo.
 
+## Disable a channel
+
+In **General**, clear **Include channel in schedule and guide** and save. This removes the channel from the lineup, guide and always-on playback while keeping its settings. Its mirrors also go off air. Recheck the box and save to restore it.
+
+## Create a delayed feed
+
+In the first step of **Guided setup**, give the feed its own name and number. Under **Programming source**, choose **Mirror** followed by the source channel. Set **Mirror delay** to `180` minutes for a West Coast feed, or `0` for a simulcast. You can change both in **General**. Mirrors repeat the source's programmes and breaks with their own branding and playback settings. Choose a scheduled channel as the source; mirrors cannot point to other mirrors.
+
+The scheduler keeps enough history for the longest delay (up to seven days). When no earlier schedule is available, such as after a restart, it plans the missing hours from the source's programming rules.
+
+## Refresh the guide
+
+Select **Dashboard → Guide → Refresh schedule** to rebuild and publish from saved settings. The current slot continues playing. The button shows a spinner and is disabled while a build is running.
+
 ## Renumber channels
 
 Select **Channels → Renumber** to change every channel's number in one list. Type new numbers directly, or use **Number in list order from … counting by …** to renumber the whole lineup in one step (numbers held by plugin channels are skipped). Duplicate numbers are flagged before you can apply. Select **Apply**, then **Save changes**. Plugin channels are shown for reference; change their numbers on the plugin's page.

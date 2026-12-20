@@ -3,6 +3,7 @@ using System.Globalization;
 using Microsoft.Extensions.Options;
 using SchedularrTV.Core.Configuration;
 using SchedularrTV.Core.Publishing;
+using SchedularrTV.Core.Scheduling;
 using SchedularrTV.Providers.ErsatzTv;
 
 namespace SchedularrTV.Service;
@@ -42,7 +43,7 @@ public sealed class AlwaysOnKeeper(
     /// <summary>The always-on channels in a schedule: number → counts as watched.</summary>
     public static IReadOnlyDictionary<int, bool> Wanted(SchedulerConfig schedule) =>
         schedule.Channels
-            .Where(channel => channel.AlwaysOn == true)
+            .Where(channel => channel.AlwaysOn == true && schedule.IsActive(channel))
             .GroupBy(channel => channel.Number)
             .ToDictionary(group => group.Key, group => group.First().AlwaysOnCountsAsWatched ?? true);
 
@@ -93,7 +94,7 @@ public sealed class AlwaysOnKeeper(
     {
         // Read every time round: switching a channel on or off applies as soon as the schedule is saved.
         SchedulerConfig schedule = config.Current;
-        List<ChannelConfig> channels = [.. schedule.Channels.Where(channel => channel.AlwaysOn == true)
+        List<ChannelConfig> channels = [.. schedule.Channels.Where(channel => channel.AlwaysOn == true && schedule.IsActive(channel))
             .GroupBy(channel => channel.Number).Select(group => group.First())];
         alwaysOn.Set(Wanted(schedule));
 
