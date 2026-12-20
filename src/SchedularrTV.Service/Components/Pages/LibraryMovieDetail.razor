@@ -14,12 +14,12 @@
 }
 else if (_movie is not { } movie)
 {
-    <PageHeader Title="Movie not found" Eyebrow="Movie" />
+    <PageHeader Title="Movie not found" IconName="film" />
     <div class="empty"><div class="empty-title">Movie not found</div><div>Return to Movies or rescan your library.</div></div>
 }
 else
 {
-    <PageHeader Title="@movie.Title" Eyebrow="Movie">
+    <PageHeader Title="@movie.Title">
         <Leading>
             <div class="library-detail-poster"><Artwork Id="@movie.Id" Title="@movie.Title" Width="160" /></div>
         </Leading>

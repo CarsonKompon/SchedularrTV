@@ -18,7 +18,10 @@
     int failures = Coordinator.Failures.Count;
 }
 <header class="dashboard-heading">
-    <div><h1>Dashboard</h1><span class="dashboard-date">@DateTimeOffset.Now.ToString("dddd, d MMMM")</span></div>
+    <div class="page-header-text">
+        <Icon Name="dashboard" Size="32" StrokeWidth="1.8" Class="page-icon page-dashboard" />
+        <div class="dashboard-title"><h1>Dashboard</h1><span class="dashboard-date">@DateTimeOffset.Now.ToString("dddd, d MMMM")</span></div>
+    </div>
     @if (Coordinator.IsBuilding || failures > 0)
     {
         <span class="pill @(failures > 0 ? "pill-warn" : "pill-accent")" role="status">

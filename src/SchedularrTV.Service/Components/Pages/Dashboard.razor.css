@@ -1,5 +1,5 @@
 .dashboard-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
-.dashboard-heading > div { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px 16px; }
+.dashboard-title { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 16px; }
 .dashboard-heading h1 { margin: 0; font-size: 26px; font-weight: 650; letter-spacing: -.03em; }
 .dashboard-date { color: var(--muted); font-size: 12px; }
 .dashboard-heading > .pill { flex-shrink: 0; }

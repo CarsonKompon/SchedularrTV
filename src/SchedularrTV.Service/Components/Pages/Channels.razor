@@ -6,7 +6,7 @@
 @inject LibraryBrowser Library
 @inject SuggestionStore IgnoredSuggestions
 
-<PageHeader Title="Channels" Eyebrow="Programming">
+<PageHeader Title="Channels" IconName="radio">
     <ChildContent>@Editor.Working.Channels.Count configured @(Editor.Working.Channels.Count == 1 ? "channel" : "channels")</ChildContent>
     <Actions>
         @if (Editor.Working.Channels.Count > 0)

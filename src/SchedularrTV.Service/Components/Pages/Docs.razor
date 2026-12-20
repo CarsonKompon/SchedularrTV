@@ -49,7 +49,7 @@
     <div class="docs-main">
         @if (Slug is null)
         {
-            <PageHeader Title="Documentation" Eyebrow="Help">
+            <PageHeader Title="Documentation" IconName="book">
                 Setup, channels and plugins.
             </PageHeader>
 
@@ -74,14 +74,14 @@
         }
         else if (_page is null)
         {
-            <PageHeader Title="Guide not found" Eyebrow="Documentation" />
+            <PageHeader Title="Guide not found" IconName="book" />
             <div class="empty">
                 There's no guide called “@Slug”. <a href="docs">See all guides</a>.
             </div>
         }
         else
         {
-            <PageHeader Title="@_page.Title">
+            <PageHeader Title="@_page.Title" IconName="book">
                 <ChildContent>@_page.Summary</ChildContent>
                 <Actions>
                     <a class="btn btn-sm btn-ghost" href="@Library.SourceUrl(_page)" target="_blank" rel="noopener noreferrer">

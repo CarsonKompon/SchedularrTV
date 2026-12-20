@@ -12,10 +12,12 @@
 @inject IptvOrgGuides IptvOrgGuides
 
 <div class="page-header">
-    <div>
-        <div class="eyebrow">Plugins</div>
-        <h1>IPTV channels</h1>
-        <p class="muted">Add IPTV playlists and guides to your channel lineup.</p>
+    <div class="page-header-text">
+        <svg class="page-icon" width="32" height="32" aria-hidden="true"><use href="#nav-icon-plugins/iptv" width="100%" height="100%" /></svg>
+        <div>
+            <h1>IPTV channels</h1>
+            <p class="muted">Add IPTV playlists and guides to your channel lineup.</p>
+        </div>
     </div>
     <div class="spacer"></div>
     <button class="btn" type="button" disabled="@Refresher.Refreshing" @onclick="Refresher.RequestRefresh">

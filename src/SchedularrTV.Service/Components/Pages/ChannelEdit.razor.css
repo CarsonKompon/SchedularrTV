@@ -1,6 +1,17 @@
 .logo-fields { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 14px; }
 .logo-options { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
 .logo-drop:focus-within { outline: 2px solid var(--accent); outline-offset: 3px; }
+.channel-tabs .tab ::deep .icon { color: var(--tab-icon, #c499ff); }
+.tab[data-icon="sliders"] { --tab-icon: #87baff; }
+.tab[data-icon="calendar"] { --tab-icon: #57dfc4; }
+.tab[data-icon="play"] { --tab-icon: #8add8d; }
+.tab[data-icon="calendar-clock"] { --tab-icon: #ff8fac; }
+.tab[data-icon="megaphone"] { --tab-icon: #ffac70; }
+.tab[data-icon="chart"] { --tab-icon: #f6cf69; }
+.tab[data-icon="history"] { --tab-icon: #71d6dd; }
+.tab[data-icon="sparkles"] { --tab-icon: #e99bf9; }
+.tab[data-icon="layers"] { --tab-icon: #b897ff; }
+.tab[data-icon="film"] { --tab-icon: #ff9081; }
 .channel-tabs .tab, .pill {
     max-width: 100%;
     overflow-wrap: anywhere;

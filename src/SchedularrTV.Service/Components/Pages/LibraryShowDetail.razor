@@ -14,13 +14,13 @@
 else if (_show is not { } show)
 {
     <a class="back-link" href="library/shows"><Icon Name="arrow-left" Size="14" />All TV shows</a>
-    <PageHeader Title="Show not found" Eyebrow="TV show" />
+    <PageHeader Title="Show not found" IconName="tv" />
     <div class="empty"><div class="empty-title">Show not found</div><div>Return to TV shows or rescan your library.</div></div>
 }
 else
 {
     <a class="back-link" href="library/shows"><Icon Name="arrow-left" Size="14" />All TV shows</a>
-    <PageHeader Title="@show.Name" Eyebrow="TV show">
+    <PageHeader Title="@show.Name">
         <Leading>
             <div class="library-detail-poster"><Artwork Id="@show.Id" Title="@show.Name" Width="160" /></div>
         </Leading>

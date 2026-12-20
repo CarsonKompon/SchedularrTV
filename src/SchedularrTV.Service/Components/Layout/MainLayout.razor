@@ -84,7 +84,8 @@
                 @foreach ((SchedularrTV.Service.Plugins.PluginDescriptor plugin, PluginPage link) in PluginPages)
                 {
                     <NavLink class="nav-item" href="@(link.Path.TrimStart('/'))" title="@($"{link.Title} ({plugin.Manifest.Name})")">
-                        <Icon Name="@(Icon.Exists(link.Icon) ? link.Icon! : "puzzle")" /><span>@(link.Title)</span>
+                        @* Plugin headers reuse their navigation SVG without referencing service components. *@
+                        <Icon Id="@($"nav-icon-{link.Path.TrimStart('/')}")" Name="@(Icon.Exists(link.Icon) ? link.Icon! : "puzzle")" /><span>@(link.Title)</span>
                     </NavLink>
                 }
             }

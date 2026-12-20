@@ -12,14 +12,14 @@
 
 @if (_channel is null)
 {
-    <PageHeader Title="Channel not found" Eyebrow="Channels">
+    <PageHeader Title="Channel not found" IconName="radio">
         <a class="back-link" href="channels"><Icon Name="arrow-left" Size="14" />Back to channels</a>
     </PageHeader>
 }
 else
 {
     <a class="back-link" href="channels"><Icon Name="arrow-left" Size="14" />All channels</a>
-    <PageHeader Title="@_channel.Name" Eyebrow="@($"Channel {_channel.Number}")">
+    <PageHeader Title="@_channel.Name">
         <Leading>
             <div class="logo-tile lg">
                 @if (!string.IsNullOrWhiteSpace(_channel.Logo))
@@ -34,6 +34,7 @@ else
         </Leading>
         <ChildContent>
             <span class="row row-wrap">
+                <span class="pill pill-muted">Channel @_channel.Number</span>
                 <span class="pill pill-muted">@_channel.TvgId</span>
                 @if (!Editor.Working.IsActive(_channel))
                 {
@@ -99,7 +100,7 @@ else
         @foreach (var tab in _tabs)
         {
             <a @key="tab.Key" class="tab @(_tab == tab.Key ? "active" : "")" aria-current="@(_tab == tab.Key ? "page" : null)"
-               href="@tab.Href"><Icon Name="@tab.Icon" Size="15" />@tab.Label</a>
+               href="@tab.Href" data-icon="@tab.Icon"><Icon Name="@tab.Icon" Size="15" />@tab.Label</a>
         }
     </nav>
 

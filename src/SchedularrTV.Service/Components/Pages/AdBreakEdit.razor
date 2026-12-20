@@ -7,12 +7,12 @@
 
 @if (_adBreak is null)
 {
-    <PageHeader Title="Ad break not found" Eyebrow="Ad Breaks" />
+    <PageHeader Title="Ad break not found" IconName="megaphone" />
     <div class="empty">There's no ad break called “@Name”. It may have been renamed or deleted.</div>
 }
 else
 {
-    <PageHeader Title="@Name" Eyebrow="Ad break">
+    <PageHeader Title="@Name" IconName="megaphone">
         <ChildContent>@AdBreaks.Summarise(_adBreak)</ChildContent>
         <Actions>
             @if (_confirmDelete)
