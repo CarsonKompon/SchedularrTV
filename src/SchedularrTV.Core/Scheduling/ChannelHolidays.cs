@@ -7,6 +7,18 @@ namespace SchedularrTV.Core.Scheduling;
 /// <summary>When a channel's holidays fall (<see cref="ChannelHoliday"/>), and which one a moment is in.</summary>
 public static class ChannelHolidays
 {
+    /// <summary>Holiday keywords can be in the episode title even when the synopsis doesn't mention the holiday.</summary>
+    public static QueryExpression ExpandPlotSearch(QueryExpression query) => query switch
+    {
+        AndExpression and => QueryExpression.And(and.Operands.Select(ExpandPlotSearch)),
+        OrExpression or => QueryExpression.Or(or.Operands.Select(ExpandPlotSearch)),
+        NotExpression not => new NotExpression(ExpandPlotSearch(not.Operand)),
+        FieldExpression { Operator: ComparisonOperator.Match or ComparisonOperator.Contains or ComparisonOperator.Matches } field
+            when field.Field.Equals("plot", StringComparison.OrdinalIgnoreCase) =>
+            QueryExpression.Or([field, field with { Field = "title" }]),
+        _ => query
+    };
+
     /// <summary>
     /// The holiday's days in <paramref name="year"/> (the occurrence that starts that year, weeks before and after
     /// included), or null when its dates aren't set or can't be read.

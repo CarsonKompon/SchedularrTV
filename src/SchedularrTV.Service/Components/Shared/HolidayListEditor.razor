@@ -244,11 +244,13 @@
             <label class="field">
                 <span>Holiday episodes</span>
                 <QueryInput Value="@holiday.Query" Placeholder="plot:'christmas' OR plot:'xmas'"
+                            TransformPreview="ChannelHolidays.ExpandPlotSearch"
                             ValueChanged="v => Set(() => holiday.Query = Text(new ChangeEventArgs { Value = v }))" />
             </label>
             <p class="hint">
                 A query in the library query language, e.g. <code>plot:'christmas' OR plot:'xmas'</code> &middot;
-                <code>plot CONTAINS 'halloween' OR tag:'Halloween'</code>. <code>plot:</code> finds the words anywhere in the episode's description.
+                <code>plot CONTAINS 'halloween' OR tag:'Halloween'</code>. For holidays, <code>plot:</code> searches the episode's title and description.
+                Use <code>description:</code> to search only the description.
             </p>
             <label class="check">
                 <input type="checkbox" checked="@holiday.Global" @onchange="e => Set(() => holiday.Global = e.Value is true)" />

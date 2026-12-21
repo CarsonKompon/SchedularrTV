@@ -28,6 +28,7 @@ internal static class HolidayProgramming
             return null;
         }
 
+        query = ChannelHolidays.ExpandPlotSearch(query);
         QueryExpression pool;
         if (holiday.Global || selectors.Count == 0)
         {

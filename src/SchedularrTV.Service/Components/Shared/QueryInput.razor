@@ -88,6 +88,8 @@
 
     [Parameter] public bool Disabled { get; set; }
 
+    [Parameter] public Func<QueryExpression, QueryExpression>? TransformPreview { get; set; }
+
     /// <summary>A note shown under the query in the preview, e.g. that it's an extra condition on a collection.</summary>
     [Parameter] public string? Scope { get; set; } = "searched across the whole library";
 
@@ -140,7 +142,7 @@
 
         try
         {
-            IReadOnlyList<MediaItem> found = await Library.SearchAsync(expression);
+            IReadOnlyList<MediaItem> found = await Library.SearchAsync(TransformPreview?.Invoke(expression) ?? expression);
             if (version != _version)
             {
                 return;

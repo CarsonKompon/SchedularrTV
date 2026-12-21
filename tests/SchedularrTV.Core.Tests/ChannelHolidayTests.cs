@@ -193,7 +193,8 @@ public sealed class ChannelHolidayTests
             items.Add(TestMedia.Episode("Rugrats", 1, episode, TimeSpan.FromMinutes(22), "Kids", overview: festive ?? "The babies go on an adventure."));
             items.Add(TestMedia.Episode("Doug", 1, episode, TimeSpan.FromMinutes(22), "Kids",
                 overview: episode == 7 ? "Doug's Christmas wish." : "Doug writes in his journal."));
-            items.Add(TestMedia.Episode("Hey Arnold", 1, episode, TimeSpan.FromMinutes(22), "Kids", overview: "Arnold helps a friend."));
+            items.Add(TestMedia.Episode("Hey Arnold", 1, episode, TimeSpan.FromMinutes(22), "Kids",
+                title: episode == 3 ? "Arnold's X-Mas" : $"Episode {episode}", overview: "Arnold helps a friend."));
         }
 
         for (int episode = 1; episode <= 5; episode++)
@@ -238,6 +239,20 @@ public sealed class ChannelHolidayTests
     private static bool Festive(MediaItem item) => item.Overview?.Contains("christmas", StringComparison.OrdinalIgnoreCase) == true;
 
     private static ChannelHoliday Christmas() => new() { Name = "Christmas", Dates = HolidayDates.WeekOf, Date = "12-25", Query = "plot:'christmas'" };
+
+    [Theory]
+    [InlineData(false, "plot:'christmas' OR plot: 'x-mas'")]
+    [InlineData(true, "plot:'christmas' OR plot CONTAINS 'x-mas'")]
+    public async Task Holiday_keywords_find_title_only_and_description_only_matches(bool wholeLibrary, string query)
+    {
+        ChannelHoliday holiday = Christmas();
+        holiday.Global = wholeLibrary;
+        holiday.Query = query;
+        var played = await ProgrammesAsync(Channel(holiday), ChristmasWeek);
+        Assert.Contains(played, item => item.Title == "Arnold's X-Mas");
+        Assert.Contains(played, Festive);
+        Assert.All(played, item => Assert.True(Festive(item) || item.Title == "Arnold's X-Mas"));
+    }
 
     [Fact]
     public async Task On_a_holiday_only_its_episodes_of_what_the_channel_plays_air()
