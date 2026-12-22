@@ -299,6 +299,8 @@ public sealed class ChannelConfig
     /// </summary>
     public List<string>? AdBreaks { get; set; }
 
+    public BreakTransitionConfig? BreakTransition { get; set; }
+
     public InterstitialsConfig? Interstitials { get; set; }
 
     /// <summary>Shorthand for <c>interstitials.commercials.base_tags</c>, matching the spec's YAML example.</summary>

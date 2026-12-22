@@ -295,6 +295,14 @@ public static class SchedulerConfigLoader
 
             ValidateTimeZone(channel.TimeZone, $"{scope}.time_zone", errors);
 
+            if (channel.BreakTransition is { } transition)
+            {
+                if (transition.Pause < TimeSpan.Zero || transition.Hold < TimeSpan.Zero)
+                    errors.Add($"{scope}.break_transition: pause and hold cannot be negative.");
+                if (transition.Mode != BreakTransitionMode.None && transition.Fade.TotalSeconds is < 0.1 or > 60)
+                    errors.Add($"{scope}.break_transition.fade: use between 0.1 and 60 seconds.");
+            }
+
             if (channel.MirrorOf is { } sourceId)
             {
                 var source = config.Channels.FirstOrDefault(c => string.Equals(c.Id, sourceId, StringComparison.OrdinalIgnoreCase));

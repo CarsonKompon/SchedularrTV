@@ -379,6 +379,7 @@ else
             <p class="hint">
                 Combine sets from <a href="ad-breaks">Ad breaks</a>. Individual blocks can override these on the Schedule tab.
             </p>
+            <BreakTransitionEditor Channel="_channel" Changed="Editor.MarkDirty" />
         </div>
         <InterstitialsEditor Interstitials="ChannelBreaks" ShowAds="false" Changed="CommitBreaks"
                              ShowsOverride="_channel.InterstitialShows" ClearShowsOverride="() => _channel.InterstitialShows = null" />

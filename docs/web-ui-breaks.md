@@ -2,6 +2,16 @@
 
 An **ad break** is a reusable set of files and folders for commercials, bumpers, filler and promos. Channels can pick one or more sets on their **Ad breaks** tab, for example an "Any channel" set plus a "Kids channel" set. Their clips are pooled.
 
+## Transitions between shows and breaks
+
+Open a channel's **Ad breaks** tab and choose **Break transition**. It applies in both directions, including mid-rolls, without adding transitions between individual ads.
+
+* **No fades** (default): set **Pause** to `0` for a direct cut, or enter seconds of black and silence at each end.
+* **Fade to black**: set **Fade duration** for each fade out and in, and **Hold on black** for the pause between them. For example, `1` and `0.5` fade out for one second, hold for half a second, then fade in for one second.
+* **Crossfade**: set how long the pictures and sounds overlap. A short portion of the ad is slowed with pitch preserved so programme timing stays fixed.
+
+Pauses and holds come out of the break's available time. Any unfilled time still plays as black; across that gap, crossfades fade out and back in instead. Short clips limit the fade length. Fades use FFmpeg on the ErsatzTV Next host (on `PATH` for an independently managed server) and require seekable media. Live feeds use cuts.
+
 ## Create an ad break
 
 ### Simple setup

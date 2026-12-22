@@ -231,7 +231,8 @@ public class MidRollTests
 
     private static readonly DateTimeOffset Day = new(2026, 1, 12, 0, 0, 0, TimeSpan.Zero);
 
-    private static async Task<ChannelSchedule> BuildAsync(MidRollConfig? midRoll, bool withShorts = false)
+    private static async Task<ChannelSchedule> BuildAsync(MidRollConfig? midRoll, bool withShorts = false,
+        BreakTransitionConfig? transition = null)
     {
         List<MediaItem> library =
         [
@@ -256,6 +257,7 @@ public class MidRollTests
             TimeZone = "UTC",
             PadToNearest = Min(30),
             MidRoll = midRoll,
+            BreakTransition = transition,
             BaseRotation = new ContentSelector { Query = "kind == 'Movie'", Order = PlaybackOrder.Random },
             Interstitials = withShorts
                 ? new InterstitialsConfig
@@ -287,6 +289,38 @@ public class MidRollTests
 
         var engine = new SchedulingEngine(new FakeMediaLibrary(library), new InMemoryPlaybackStateStore());
         return await engine.BuildAsync(config, channel, Day, Day.AddHours(1));
+    }
+
+    [Fact]
+    public async Task Break_pauses_are_reserved_on_both_sides_without_moving_programmes()
+    {
+        var normal = await BuildAsync(Chapters);
+        var pause = TimeSpan.FromSeconds(0.5);
+        foreach (var transition in new BreakTransitionConfig[]
+        {
+            new() { Pause = pause },
+            new() { Mode = BreakTransitionMode.FadeToBlack, Hold = pause, Pause = Min(5) }
+        })
+        {
+            var schedule = await BuildAsync(Chapters, transition: transition);
+            var items = schedule.Entries;
+            static IEnumerable<DateTimeOffset> Starts(ChannelSchedule plan) =>
+                plan.Entries.Where(e => e.Kind == ScheduleEntryKind.Program).Select(e => e.Start);
+            Assert.Equal(Starts(normal), Starts(schedule));
+            Assert.Equal(normal.End, items[^1].End);
+            Assert.Contains(items, e => e.Kind == ScheduleEntryKind.Commercial);
+            Assert.Contains(items, e => e.SegmentNumber > 1);
+            for (int i = 1; i < items.Count; i++)
+            {
+                Assert.Equal(items[i - 1].End, items[i].Start);
+                if (items[i].Kind == ScheduleEntryKind.Program || items[i - 1].Kind == ScheduleEntryKind.Program)
+                {
+                    var edge = items[i].Kind == ScheduleEntryKind.Program ? items[i - 1] : items[i];
+                    Assert.Equal(ScheduleEntryKind.Padding, edge.Kind);
+                    Assert.Equal(pause, edge.Duration);
+                }
+            }
+        }
     }
 
     [Fact]

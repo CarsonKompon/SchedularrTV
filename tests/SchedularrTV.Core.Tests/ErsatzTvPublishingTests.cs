@@ -1,4 +1,5 @@
 using System.Text.Json;
+using SchedularrTV.Core.Configuration;
 using SchedularrTV.Core.Media;
 using SchedularrTV.Core.Scheduling;
 using SchedularrTV.Providers.ErsatzTv;
@@ -79,6 +80,75 @@ public class ErsatzTvPublishingTests
     }
 
     // --- Playout documents ----------------------------------------------------------------------
+
+    [Fact]
+    public void Crossfade_handles_a_short_silent_spot_between_two_parts_of_one_show()
+    {
+        var show = SampleSchedule().Entries[0] with { InPoint = TimeSpan.FromMinutes(5), Duration = TimeSpan.FromMinutes(1) };
+        var spot = Ad(show.End, 1);
+        var resume = show with { Start = spot.End, InPoint = show.InPoint + show.Duration };
+        var schedule = Schedule(show, spot, resume) with
+        {
+            BreakTransition = new() { Mode = BreakTransitionMode.Crossfade, Fade = TimeSpan.FromSeconds(2) }
+        };
+        var streams = new Dictionary<string, IReadOnlyList<MediaStream>> { [spot.Item!.Path!] = [] };
+        var items = PlayoutPublisher.Build(schedule, new(), streams).Items;
+        Assert.Equal(4, items.Count);
+        Assert.Equal(359500, Assert.IsType<LocalSource>(items[0].Source).OutPointMs);
+        Assert.Equal(360500, Assert.IsType<LocalSource>(items[^1].Source).InPointMs);
+        Assert.All(items.Skip(1).Take(2), item =>
+        {
+            var script = Assert.IsType<ScriptSource>(item.Source);
+            Assert.Contains(script.Args, a => a.Contains("anullsrc") && a.Contains("acrossfade=d=0.5"));
+            Assert.Equal(TimeSpan.FromSeconds(1), DateTimeOffset.Parse(item.Finish) - DateTimeOffset.Parse(item.Start));
+        });
+        Assert.All(items.Zip(items.Skip(1)), pair => Assert.Equal(pair.First.Finish, pair.Second.Start));
+    }
+
+    [Fact]
+    public void Black_hold_stays_between_the_fades()
+    {
+        var show = SampleSchedule().Entries[0];
+        var hold = new ScheduleEntry { Start = show.End, Duration = TimeSpan.FromSeconds(0.75), Kind = ScheduleEntryKind.Padding };
+        var schedule = Schedule(show, hold, Ad(hold.End, 15)) with
+        {
+            BreakTransition = new() { Mode = BreakTransitionMode.FadeToBlack, Hold = hold.Duration }
+        };
+        var items = PlayoutPublisher.Build(schedule, new()).Items;
+        Assert.Equal(5, items.Count);
+        Assert.Contains(Assert.IsType<ScriptSource>(items[1].Source).Args, a => a.Contains("fade=t=out"));
+        Assert.Equal(hold.Start, DateTimeOffset.Parse(items[2].Start));
+        Assert.Equal(hold.End, DateTimeOffset.Parse(items[2].Finish));
+        Assert.IsType<LavfiSource>(items[2].Tracks!.Video!.Source);
+        Assert.Contains(Assert.IsType<ScriptSource>(items[3].Source).Args, a => a.Contains("fade=t=in"));
+    }
+
+    [Theory]
+    [InlineData(BreakTransitionMode.None, 0)]
+    [InlineData(BreakTransitionMode.FadeToBlack, 4)]
+    [InlineData(BreakTransitionMode.Crossfade, 2)]
+    public void Break_transitions_only_replace_edges_and_preserve_the_playout_window(BreakTransitionMode mode, int scripts)
+    {
+        var schedule = SampleSchedule() with { BreakTransition = new() { Mode = mode } };
+        var items = PlayoutPublisher.Build(schedule, new()).Items;
+        Assert.Equal(schedule.Start, DateTimeOffset.Parse(items[0].Start));
+        Assert.Equal(schedule.End, DateTimeOffset.Parse(items[^1].Finish));
+        Assert.Equal(4 + scripts, items.Count);
+        Assert.All(items.Zip(items.Skip(1)), pair => Assert.Equal(pair.First.Finish, pair.Second.Start));
+        var transitions = items.Select(i => i.Source).OfType<ScriptSource>().ToList();
+        Assert.Equal(scripts, transitions.Count);
+        Assert.All(transitions, script =>
+        {
+            Assert.False(script.IsLive);
+            Assert.NotNull(script.ProbeHint);
+            var graph = script.Args[script.Args.IndexOf("-filter_complex") + 1];
+            Assert.Contains(mode == BreakTransitionMode.Crossfade ? "acrossfade=" : "afade=", graph);
+        });
+        // A commercial followed by filler is one continuous break.
+        var adEnd = schedule.Entries[1].End;
+        Assert.Contains(items, i => i.Source is LocalSource && DateTimeOffset.Parse(i.Finish) == adEnd);
+        Assert.Contains(items, i => i.Source is LocalSource && DateTimeOffset.Parse(i.Start) == adEnd);
+    }
 
     [Theory]
     [InlineData(true, false, "none")]

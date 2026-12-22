@@ -184,6 +184,8 @@ public sealed record ChannelSchedule
 
     public string? ChannelLogo { get; init; }
 
+    public Configuration.BreakTransitionConfig? BreakTransition { get; init; }
+
     public required DateTimeOffset Start { get; init; }
 
     public required DateTimeOffset End { get; init; }

@@ -79,8 +79,7 @@ public sealed class PlayoutPublisher(
                 StringComparison.Ordinal)));
 
     /// <summary>
-    /// The streams of every local file the channels with track preferences will play, read once for all of them.
-    /// Channels without preferences need nothing read.
+    /// Read local streams once for track selection and for fades (a silent clip needs a silent audio input).
     /// </summary>
     private async Task<IReadOnlyDictionary<string, IReadOnlyList<MediaStream>>> TrackStreamsAsync(
         IReadOnlyList<ChannelSchedule> schedules, CancellationToken cancellationToken)
@@ -91,7 +90,7 @@ public sealed class PlayoutPublisher(
         }
 
         List<string> paths = [.. schedules
-            .Where(schedule => ErsatzTvTracks.For(schedule) is not null)
+            .Where(schedule => ErsatzTvTracks.For(schedule) is not null || BreakTransitions.Enabled(schedule))
             .SelectMany(schedule => schedule.Entries.SelectMany(Playable))
             .Select(entry => entry.Item?.Path)
             .OfType<string>()
@@ -128,13 +127,9 @@ public sealed class PlayoutPublisher(
         };
 
         int index = 0;
-        foreach (ScheduleEntry entry in schedule.Entries.OrderBy(e => e.Start).SelectMany(Playable))
+        var playable = schedule.Entries.OrderBy(e => e.Start).SelectMany(Playable).Where(e => e.Duration > TimeSpan.Zero);
+        foreach (var (entry, transition) in BreakTransitions.Apply(playable, schedule, options, streams, playbackUrls))
         {
-            if (entry.Duration <= TimeSpan.Zero)
-            {
-                continue;
-            }
-
             var item = new PlayoutItem
             {
                 Id = (++index).ToString(CultureInfo.InvariantCulture),
@@ -142,7 +137,11 @@ public sealed class PlayoutPublisher(
                 Finish = entry.End.ToString("O", CultureInfo.InvariantCulture)
             };
 
-            if (entry.Item is { } media && playbackUrls?.Resolve(media, options) is { } remoteUrl)
+            if (transition is not null)
+            {
+                item.Source = transition;
+            }
+            else if (entry.Item is { } media && playbackUrls?.Resolve(media, options) is { } remoteUrl)
             {
                 item.Source = HttpSourceFor(entry, remoteUrl);
             }
@@ -179,7 +178,7 @@ public sealed class PlayoutPublisher(
                 };
             }
 
-            item.Graphics = Graphics(entry);
+            if (transition is null) item.Graphics = Graphics(entry);
             document.Items.Add(item);
         }
 
@@ -249,10 +248,10 @@ public sealed class PlayoutPublisher(
     /// <summary>Item attribute holding ErsatzTV probe-hint JSON for the item's source.</summary>
     public const string ProbeHintAttribute = "ersatztv.probe_hint";
 
-    private static bool IsHttp(string path) =>
+    internal static bool IsHttp(string path) =>
         path.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || path.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
 
-    private static bool IsLive(MediaItem item) =>
+    internal static bool IsLive(MediaItem item) =>
         item.Attributes.TryGetValue(LiveAttribute, out string? flag) && bool.TryParse(flag, out bool live) && live;
 
     private static System.Text.Json.Nodes.JsonNode? ProbeHint(MediaItem item)

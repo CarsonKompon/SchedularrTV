@@ -323,6 +323,7 @@ public sealed class SchedulingEngine(
             ChannelTvgId = channel.TvgId,
             ChannelGroup = channel.Group,
             ChannelLogo = channel.Logo,
+            BreakTransition = channel.BreakTransition,
             Start = start,
             End = end,
             Entries = entries,
@@ -872,6 +873,25 @@ public sealed class SchedulingEngine(
     {
         ScheduleBuildSession session = build.Session;
         List<ScheduleEntry> entries = build.Entries;
+        // Reserve silence before packing, so a pause never cuts an ad or moves a show.
+        // Add the padding after contributors finish: they look backwards for the previous show.
+        TimeSpan pause = channel.BreakTransition?.BlackTime() ?? TimeSpan.Zero;
+        if (pause > TimeSpan.Zero)
+        {
+            if (pause.Ticks >= (to - from).Ticks / 2)
+            {
+                entries.Add(Black(from, to - from));
+                return;
+            }
+            from += pause;
+            to -= pause;
+        }
+
+        ScheduleEntry Black(DateTimeOffset at, TimeSpan duration) => new()
+        {
+            Start = at, Duration = duration, Kind = ScheduleEntryKind.Padding, Source = "break pause", BlockName = block?.Name
+        };
+
         DateTimeOffset cursor = from;
         int breakStart = entries.Count;
         InterstitialsConfig interstitials = ResolveInterstitials(config, channel, block);
@@ -1015,7 +1035,7 @@ public sealed class SchedulingEngine(
         {
             // Below tolerance the gap is imperceptible, so stretch the previous slot rather than
             // emitting a black playout item for a fraction of a second.
-            if (residual <= tolerance && entries.Count > 0)
+            if (residual <= tolerance && entries.Count > (pause > TimeSpan.Zero ? breakStart : 0))
             {
                 entries[^1] = entries[^1] with { Duration = entries[^1].Duration + residual };
             }
@@ -1043,6 +1063,12 @@ public sealed class SchedulingEngine(
         foreach (IBreakFinalizer finalizer in Modules.Finalizers)
         {
             await finalizer.FinalizeAsync(context, breakStart, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (pause > TimeSpan.Zero)
+        {
+            entries.Insert(breakStart, Black(from - pause, pause));
+            entries.Add(Black(to, pause));
         }
     }
 
