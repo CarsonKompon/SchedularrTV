@@ -8,6 +8,8 @@
 @media (max-width: 1100px) { .ab-layout { grid-template-columns: minmax(0, 1fr); } }
 .ab-side { display: grid; gap: 16px; min-width: 0; }
 .ab-side .card, .ab-tree-card { margin: 0; }
+.ab-options > summary { cursor: pointer; font-weight: 600; }
+.ab-options[open] > summary { margin-bottom: 12px; }
 
 .ab-suggest { display: grid; gap: 8px; margin-bottom: 16px; }
 .ab-suggest-list { display: flex; flex-wrap: wrap; gap: 6px; }

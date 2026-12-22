@@ -91,4 +91,15 @@ public static class AdBreakPaths
 
     /// <summary>A regex matching any path inside the folder.</summary>
     public static string Inside(string folder) => $"^{Pattern(folder)}{Separator}";
+
+    public static string SourcePattern(string path, AdSourceScope? scope) => scope switch
+    {
+        AdSourceScope.File => $"^{Pattern(path)}$",
+        AdSourceScope.Direct or AdSourceScope.LibraryDirect => Inside(path) + @"[^\\/]+$",
+        _ => Inside(path)
+    };
+
+    public static bool Includes(string source, AdSourceScope? scope, string path) =>
+        scope == AdSourceScope.File ? Same(source, path)
+        : IsUnder(path, source) && (scope is not (AdSourceScope.Direct or AdSourceScope.LibraryDirect) || Key(path).LastIndexOf('/') == Key(source).Length);
 }

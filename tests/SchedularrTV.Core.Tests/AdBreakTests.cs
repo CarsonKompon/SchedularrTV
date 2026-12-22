@@ -59,6 +59,38 @@ public class AdBreakTests
     };
 
     [Fact]
+    public void Explicit_files_and_shallow_folders_override_only_the_matching_clips()
+    {
+        var adBreak = new AdBreakConfig
+        {
+            Folders =
+            [
+                new() { Path = Root, Scope = AdSourceScope.Tree },
+                new() { Path = $@"{Root}\Loops", Role = AdFolderRole.Filler, Scope = AdSourceScope.Direct },
+                new() { Path = $@"{Root}\id (1).mp4", Role = AdFolderRole.Bumpers, Scope = AdSourceScope.File }
+            ],
+            BumperPlacement = BumperPlacement.Start,
+            Promos = [new() { Path = $@"{Root}\next.mp4", Type = AdPromoType.UpNext, Scope = AdSourceScope.File }]
+        };
+        var config = SchedulerConfigLoader.Parse(SchedulerConfigLoader.Serialize(Config(adBreak)));
+        var channel = Channel("Break 0");
+        var breaks = SchedulingEngine.ResolveInterstitials(config, channel, null);
+        var ads = InterstitialQueryBuilder.BuildCommercials(breaks.Commercials!, July, new());
+        var filler = InterstitialQueryBuilder.BuildFiller(breaks.Filler!, July, new());
+        var bumper = AdBreakCompiler.Pool(breaks.OpeningBumpers!, null, July, new());
+        var promos = SchedulingEngine.ResolvedPromos(config, channel).Item1.UpNext.Folders!;
+        var promo = AdBreakCompiler.PromoPool(promos);
+        var items = new[] { "id (1).mp4", "id (1).mp4.bak", "next.mp4", "Loops/gap.mp4", "Loops/Other/spot.mp4" }
+            .Select(name => Clip($"{Root}/{name}")).ToList();
+        Assert.Equal([items[1], items[4]], QueryEvaluator.Filter(items, ads));
+        Assert.Equal(items[3], Assert.Single(QueryEvaluator.Filter(items, filler)));
+        Assert.Equal(items[0], Assert.Single(QueryEvaluator.Filter(items, bumper)));
+        Assert.Equal(items[2], Assert.Single(QueryEvaluator.Filter(items, promo)));
+        Assert.Equal("Any Show", AdBreakCompiler.Describe(items[2], promos)!.Attributes["show_id"]);
+        Assert.Null(AdBreakCompiler.Describe(items[0], promos));
+    }
+
+    [Fact]
     public void Ads_come_from_their_folder_but_not_a_skipped_or_promo_folder_inside_it()
     {
         SchedulerConfig config = Config(AnyChannel());
@@ -143,6 +175,51 @@ public class AdBreakTests
         MediaItem toy = Clip(@"D:\Media\Commercials\Kids\Ads\toy.mp4");
         Assert.True(QueryEvaluator.Matches(toy, Ads(Channel())));
         Assert.False(QueryEvaluator.Matches(toy, Ads(Channel("Break 0"))));
+    }
+
+    [Fact]
+    public void Explicit_seasons_reserve_clips_inside_regular_folders_and_allow_multiple_windows()
+    {
+        string path = $@"{Root}\sale.mp4";
+        AdBreakConfig draft = new()
+        {
+            Folders = [new() { Path = Root, Scope = AdSourceScope.Tree }],
+            Seasons =
+            [
+                new() { Period = AdSeasonPeriod.Holiday, Holiday = "Christmas", Sources = [new() { Path = path, Scope = AdSourceScope.File }] },
+                new() { Month = 7, Sources = [new() { Path = path, Scope = AdSourceScope.File }] }
+            ]
+        };
+        var config = SchedulerConfigLoader.Parse(SchedulerConfigLoader.Serialize(Config(draft)));
+        var commercials = SchedulingEngine.ResolveInterstitials(config, Channel("Break 0"), null).Commercials!;
+        QueryExpression Ads(DateTimeOffset at) => InterstitialQueryBuilder.BuildCommercials(commercials, at, new());
+        Assert.True(QueryEvaluator.Matches(Clip(path), Ads(December)));
+        Assert.True(QueryEvaluator.Matches(Clip(path), Ads(July)));
+        Assert.False(QueryEvaluator.Matches(Clip(path), Ads(July.AddMonths(1))));
+        Assert.True(QueryEvaluator.Matches(Clip($@"{Root}\regular.mp4"), Ads(July.AddMonths(1))));
+        config.AdBreaks["Break 0"].Seasons[1].Enabled = false;
+        Assert.False(QueryEvaluator.Matches(Clip(path), Ads(July)));
+    }
+
+    [Fact]
+    public void Seasonal_only_break_respects_year_boundaries_and_direct_scope()
+    {
+        var season = new AdSeason
+        {
+            Period = AdSeasonPeriod.Range, Start = "2025-12-20", End = "2026-01-02",
+            Sources = [new() { Path = Root, Scope = AdSourceScope.Direct }]
+        };
+        var config = Config(new AdBreakConfig { Seasons = [season] });
+        var commercials = SchedulingEngine.ResolveInterstitials(config, Channel("Break 0"), null).Commercials!;
+        QueryExpression Ads(DateTimeOffset at) => InterstitialQueryBuilder.BuildCommercials(commercials, at, new());
+        var spot = Clip($@"{Root}\sale.mp4");
+        Assert.True(QueryEvaluator.Matches(spot, Ads(December)));
+        Assert.False(QueryEvaluator.Matches(Clip($@"{Root}\nested\sale.mp4"), Ads(December)));
+        Assert.True(QueryEvaluator.Matches(spot, Ads(December.AddDays(13))));
+        Assert.False(QueryEvaluator.Matches(spot, Ads(December.AddDays(14))));
+        season.Yearly = false;
+        Assert.False(QueryEvaluator.Matches(spot, Ads(December)));
+        Assert.True(QueryEvaluator.Matches(spot, Ads(December.AddYears(-1))));
     }
 
     [Fact]

@@ -1,6 +1,5 @@
 @page "/ad-breaks/{Name}"
 @inherits EditorPage
-@inject CommercialTree Tree
 @inject NavigationManager Nav
 
 <a class="back-link" href="ad-breaks"><Icon Name="arrow-left" Size="14" />All ad breaks</a>
@@ -43,33 +42,18 @@ else
         </div>
     }
 
-    @if (_loading)
-    {
-        <p class="muted">Reading your commercials folders…</p>
-    }
-    else
-    {
-        <AdBreakEditor @key="Name" Name="@Name" AdBreak="_adBreak" Roots="_roots" Changed="Editor.MarkDirty" />
-    }
+    <AdBreakEditor @key="Name" Name="@Name" AdBreak="_adBreak" Changed="Editor.MarkDirty" />
 }
 
 @code {
     [Parameter] public string Name { get; set; } = "";
 
     private AdBreakConfig? _adBreak;
-    private IReadOnlyList<CommercialFolder> _roots = [];
-    private bool _loading = true;
     private bool _renaming;
     private string? _renameError;
     private bool _confirmDelete;
 
     protected override void OnParametersSet() => _adBreak = Editor.Working.AdBreaks.GetValueOrDefault(Name);
-
-    protected override async Task OnInitializedAsync()
-    {
-        _roots = await Tree.GetRootsAsync();
-        _loading = false;
-    }
 
     // A discard or reload replaces the working copy, so the ad break is looked up again.
     protected override void OnEditorChanged()

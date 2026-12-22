@@ -38,7 +38,7 @@ public static class AdBreakCompiler
     internal static IReadOnlyList<AdPoolSource> BlockSources(SchedulerConfig config, ChannelConfig channel, BlockConfig block, AdFolderRole role) =>
         [.. (InUse(config, channel, block) ?? []).SelectMany(adBreak => adBreak.Folders
             .Where(folder => folder.Role == role)
-            .Select(folder => new AdPoolSource(folder.Path, Excluded(adBreak, folder.Path, role), adBreak.Seasonal)))];
+            .Select(folder => new AdPoolSource(folder.Path, Excluded(adBreak, folder.Path, role), adBreak.Seasonal, folder.Scope)))];
 
     /// <summary>
     /// The breaks' settings with the ad breaks applied: the pools come from their folders, and their fine tuning sits
@@ -69,9 +69,13 @@ public static class AdBreakCompiler
 
         foreach (AdBreakConfig adBreak in adBreaks)
         {
+            foreach (var season in adBreak.Seasons)
+            foreach (var clip in season.Sources)
+                ads.Add(new(clip.Path, Excluded(adBreak, clip.Path, AdFolderRole.Ads), false, clip.Scope, season));
+
             foreach (AdBreakFolder folder in adBreak.Folders)
             {
-                AdPoolSource source = new(folder.Path, Excluded(adBreak, folder.Path, folder.Role), adBreak.Seasonal);
+                AdPoolSource source = new(folder.Path, Excluded(adBreak, folder.Path, folder.Role), adBreak.Seasonal, folder.Scope);
                 switch (folder.Role)
                 {
                     case AdFolderRole.Ads:
@@ -272,7 +276,7 @@ public static class AdBreakCompiler
         adBreak.AnyShowFolder ?? AdBreakConfig.DefaultAnyShowFolder,
         Seasonal: adBreak.Seasonal ? temporal : null,
         AnyMovieFolder: adBreak.AnyMovieFolder,
-        RatingFolders: RatingFolders(adBreak));
+        RatingFolders: RatingFolders(adBreak), Scope: promo.Scope);
 
     // The ad break's complete rating folders; null when it has none, so its folders read as they always have.
     private static IReadOnlyList<AdPromoRatingFolder>? RatingFolders(AdBreakConfig adBreak) =>
@@ -291,7 +295,7 @@ public static class AdBreakCompiler
         Days: false,
         adBreak.AnyShowFolder ?? AdBreakConfig.DefaultAnyShowFolder,
         Seasonal: temporal,
-        AnyMovieFolder: adBreak.AnyMovieFolder);
+        AnyMovieFolder: adBreak.AnyMovieFolder, Scope: folder.Scope);
 
     private static PromoFolderSource RootFolder(AdBreakConfig adBreak, AdBreakPromoRoot root, AdPromoType type, TemporalTagOptions temporal) => new(
         root.Path,
@@ -304,24 +308,16 @@ public static class AdBreakCompiler
         type,
         adBreak.Seasonal ? temporal : null,
         adBreak.AnyMovieFolder,
-        RatingFolders(adBreak));
+        RatingFolders(adBreak), root.Scope);
 
     /// <summary>Folders inside <paramref name="folder"/> that the ad break gives a different job, and so are left out of it.</summary>
-    private static List<string> Excluded(AdBreakConfig adBreak, string folder, AdFolderRole? role)
+    private static List<AdSourceMatch> Excluded(AdBreakConfig adBreak, string folder, AdFolderRole? role)
     {
-        List<string> excluded = [.. adBreak.Folders
-            .Where(other => other.Role != role && AdBreakPaths.IsUnder(other.Path, folder))
-            .Select(other => other.Path)];
-
-        excluded.AddRange(adBreak.Promos
-            .Where(promo => (role is not null || !AdBreakPaths.Same(promo.Path, folder)) && AdBreakPaths.IsUnder(promo.Path, folder))
-            .Select(promo => promo.Path));
-
-        excluded.AddRange(adBreak.PromoRoots
-            .Where(root => root.Enabled && AdBreakPaths.IsUnder(root.Path, folder))
-            .Select(root => root.Path));
-
-        return [.. excluded.Distinct(StringComparer.OrdinalIgnoreCase)];
+        return [.. (role == AdFolderRole.Ads ? adBreak.Sources() : adBreak.AllSources())
+            .Where(other => other is not AdBreakPromoRoot { Enabled: false }
+                && (other is not AdBreakFolder assigned || assigned.Role != role)
+                && AdBreakPaths.IsUnder(other.Path, folder))
+            .Select(other => new AdSourceMatch(other.Path, other.Scope)).Distinct()];
     }
 
     /// <summary>An ad break's fine tuning, without the pool settings that its folders replace.</summary>
@@ -359,7 +355,18 @@ public static class AdBreakCompiler
     public static QueryExpression Pool(
         IReadOnlyList<AdPoolSource> sources, string? filter, DateTimeOffset moment, TemporalTagOptions options, IEnumerable<QueryExpression>? tagPools = null)
     {
-        QueryExpression pool = QueryExpression.Or(sources.Select(source => Source(source, moment, options)).Concat(tagPools ?? []));
+        QueryExpression pool = QueryExpression.Or(sources.Where(s => s.Calendar is null)
+            .Select(source => Source(source, moment, options)).Concat(tagPools ?? []));
+        if (sources.Any(s => s.Calendar is not null))
+        {
+            // Reserve seasonal clips even when a broad ads folder or tag pool also contains them.
+            // A clip assigned to several seasons is eligible when any one matches.
+            var scheduled = sources.Where(s => s.Calendar is not null).ToArray();
+            var reserved = QueryExpression.Or(scheduled.Select(s => PathMatches(AdBreakPaths.SourcePattern(s.Folder, s.Scope))));
+            var regular = QueryExpression.And([pool, new NotExpression(reserved)]);
+            pool = QueryExpression.Or(scheduled.Where(s => s.Calendar!.Matches(moment, options))
+                .Select(s => Source(s, moment, options)).Prepend(regular));
+        }
         if (pool is NoneExpression || string.IsNullOrWhiteSpace(filter))
         {
             return pool;
@@ -376,7 +383,7 @@ public static class AdBreakCompiler
     public static string PoolIdentity(IReadOnlyList<AdPoolSource> sources, string? filter, IEnumerable<string>? tagPools = null)
     {
         List<string> parts = [.. sources.Select(source =>
-            $"{AdBreakPaths.Key(source.Folder)}|{string.Join(",", source.Excluded.Select(AdBreakPaths.Key))}|{source.Seasonal}")];
+            $"{AdBreakPaths.Key(source.Folder)}|{string.Join(",", source.Excluded.Select(e => AdBreakPaths.Key(e.Path) + e.Scope))}|{source.Seasonal}{source.Scope}{(source.Calendar is null ? "" : ":calendar")}")];
         parts.Add($"filter:{filter}");
         parts.AddRange((tagPools ?? []).Select(pool => $"tags:{pool}"));
         return string.Join("||", parts);
@@ -384,8 +391,8 @@ public static class AdBreakCompiler
 
     private static QueryExpression Source(AdPoolSource source, DateTimeOffset moment, TemporalTagOptions options)
     {
-        List<QueryExpression> clauses = [PathMatches(AdBreakPaths.Inside(source.Folder))];
-        clauses.AddRange(source.Excluded.Select(excluded => (QueryExpression)new NotExpression(PathMatches(AdBreakPaths.Inside(excluded)))));
+        List<QueryExpression> clauses = [PathMatches(AdBreakPaths.SourcePattern(source.Folder, source.Scope))];
+        clauses.AddRange(source.Excluded.Select(excluded => (QueryExpression)new NotExpression(PathMatches(excluded.Pattern))));
 
         if (source.Seasonal)
         {
@@ -423,8 +430,8 @@ public static class AdBreakCompiler
     /// <summary>A query for every clip in the promo folders (before they're matched to a show).</summary>
     public static QueryExpression PromoPool(IReadOnlyList<PromoFolderSource> folders) =>
         QueryExpression.Or(folders.Select(folder => QueryExpression.And(
-            [PathMatches(AdBreakPaths.Inside(folder.Folder)),
-             .. folder.Excluded.Select(excluded => (QueryExpression)new NotExpression(PathMatches(AdBreakPaths.Inside(excluded))))])));
+            [PathMatches(AdBreakPaths.SourcePattern(folder.Folder, folder.Scope)),
+             .. folder.Excluded.Select(excluded => (QueryExpression)new NotExpression(PathMatches(excluded.Pattern)))])));
 
     /// <summary>Set to <c>true</c> on promo clips filed for new episodes (a <c>New</c> folder, or a <c>new_episode</c> tag).</summary>
     public const string NewEpisodeAttribute = "promo_new";
@@ -457,7 +464,7 @@ public static class AdBreakCompiler
 
         // The most specific folder wins, should two of them nest.
         PromoFolderSource? source = folders
-            .Where(folder => AdBreakPaths.IsUnder(path, folder.Folder) && !folder.Excluded.Any(excluded => AdBreakPaths.IsUnder(path, excluded)))
+            .Where(folder => AdBreakPaths.Includes(folder.Folder, folder.Scope, path) && !folder.Excluded.Any(excluded => excluded.Includes(path)))
             .OrderByDescending(folder => AdBreakPaths.Key(folder.Folder).Length)
             .FirstOrDefault();
         if (source is null)

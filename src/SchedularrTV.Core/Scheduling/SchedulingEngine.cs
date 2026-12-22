@@ -1084,7 +1084,7 @@ public sealed class SchedulingEngine(
     {
         MediaSequence commercialSequence = await session
             .GetPoolSequenceAsync(
-                InterstitialQueryBuilder.BuildCommercials(commercials, cursor, config.Settings.TemporalTags),
+                InterstitialQueryBuilder.BuildCommercials(commercials, TimeZoneInfo.ConvertTime(cursor, session.TimeZone), config.Settings.TemporalTags),
                 commercials.Order ?? PlaybackOrder.Shuffle,
                 commercials.MinItemDuration,
                 commercials.MaxItemDuration,

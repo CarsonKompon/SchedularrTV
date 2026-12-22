@@ -1,0 +1,368 @@
+@using SchedularrTV.Providers.FileSystem
+@using Microsoft.Extensions.Options
+@inject IServiceProvider Services
+@inject IOptions<FileSystemLibraryOptions> Options
+@inject LibraryBrowser Library
+@inject TimeProvider Clock
+@implements IDisposable
+
+@if (!Hidden)
+{
+    <section class="ab-simple">
+        @if (_busy)
+        {
+            <div class="scan-status" role="status">
+                <div class="row row-wrap">
+                    <span class="spinner spinner-sm" aria-hidden="true"></span>
+                    <strong>@_stage</strong>
+                    <div class="spacer"></div>
+                    @if (_total is > 0) { <span>@_count.ToString("N0") / @_total.Value.ToString("N0")</span> }
+                    else if (_count > 0) { <span>@_count.ToString("N0") found</span> }
+                </div>
+                <progress aria-label="@_stage" max="@_total" value="@(_total is > 0 ? _count : (int?)null)"></progress>
+                @if (_folder is not null) { <code title="@_folder">@_folder</code> }
+            </div>
+        }
+        else
+        {
+            <div class="row row-wrap">
+                <strong>@Summary(_selected)</strong>
+                <div class="spacer"></div>
+                <button class="btn btn-sm" type="button" @onclick="Scan"><Icon Name="refresh" Size="14" /> Rescan</button>
+            </div>
+        }
+        <p class="hint">Choose any combination of files and folders on the server. Saving registers them automatically, without moving your clips.</p>
+        @if (_error is not null) { <p class="hint warn" role="alert">@_error</p> }
+        @if (_message is not null) { <p class="hint warn" role="alert">@_message</p> }
+        @foreach (var category in Categories.Take(4)) { @Category(category) }
+        <details open="@AdBreak.Folders.Any(f => f.Role is AdFolderRole.BlockStart or AdFolderRole.BlockEnd)">
+            <summary>Block intros &amp; outros</summary>
+            <div class="block-sources">
+                @foreach (var category in Categories.Skip(4)) { @Category(category) }
+            </div>
+        </details>
+        @if (AdBreak.Folders.Any(f => f.Role == AdFolderRole.Skip))
+        {
+            @Category(new("skip", "Excluded folders", "These exceptions are managed in Folder tree."))
+        }
+        <details open="@(AdBreak.Seasons.Count > 0)">
+            <summary>Seasonal Ads @if (AdBreak.Seasons.Count > 0) { <span class="pill pill-muted">@AdBreak.Seasons.Count</span> }</summary>
+            <div class="block-sources">
+                <p class="hint">These ads mix with regular commercials only on matching dates. Each season has its own clips.</p>
+                @foreach (var season in AdBreak.Seasons)
+                {
+                    <AdSeasonEditor @key="season" Season="season" Changed="Changed" Remove="() => RemoveSeason(season)">
+                        @Category(new("season", "Seasonal clips", "", season))
+                    </AdSeasonEditor>
+                }
+                <button type="button" class="btn btn-sm" @onclick="AddSeason"><Icon Name="plus" Size="14" /> Add season</button>
+            </div>
+        </details>
+    </section>
+}
+
+@code {
+    [Parameter, EditorRequired] public AdBreakConfig AdBreak { get; set; } = new();
+    [Parameter] public EventCallback Changed { get; set; }
+    [Parameter] public EventCallback<IReadOnlyList<MediaItem>> ClipsChanged { get; set; }
+    [Parameter] public EventCallback<bool> BusyChanged { get; set; }
+    [Parameter] public bool Hidden { get; set; }
+    [Parameter] public bool Wizard { get; set; }
+    [CascadingParameter] public LocalAccess? Local { get; set; }
+
+    private sealed record Group(string Job, string Title, string Hint, AdSeason? Season = null);
+    private static readonly Group[] Categories =
+    [
+        new("ads", "Commercials", "Whole clips that fit the break."),
+        new("bumpers", "Bumpers & idents", "Station branding between programmes and ads."),
+        new("filler", "Filler", "Clips that can be cut short to fill the remaining time."),
+        new("promos", "Promos", "Choose a spot for each source, or detect types by subfolder name."),
+        new("blockstart", "Block start", "Open a programming block with one clip."),
+        new("blockend", "Block end", "Close a programming block with one clip.")
+    ];
+
+    private RenderFragment Category(Group group) => __builder =>
+    {
+        <div class="source-group">
+            <div class="row row-wrap">
+                <strong>@group.Title</strong>
+                <div class="spacer"></div>
+                @if (group.Job != "skip")
+                {
+                    @if (Local?.IsLocal != false)
+                    {
+                        <FilePathPicker Multiple PickFolder Extensions="Array.Empty<string>()" ButtonText="Add folder…" OnPicked="paths => Add(group, paths, false)" />
+                        <FilePathPicker Multiple Extensions="Options.Value.Extensions" ButtonText="Add files…" OnPicked="paths => Add(group, paths, true)" />
+                    }
+                    <button class="btn btn-sm" type="button" @onclick="() => { _typing = _typing == group ? null : group; _text = string.Empty; }">Enter paths</button>
+                }
+            </div>
+            @if (group.Hint.Length > 0) { <p class="hint">@group.Hint</p> }
+            @if (_typing == group)
+            {
+                <textarea rows="2" aria-label="@($"{group.Title} paths")" placeholder="One full server path per line" @bind="_text" @bind:event="oninput"></textarea>
+                <div class="row row-wrap">
+                    <button type="button" class="btn btn-sm" @onclick="() => Add(group, _text.Split('\n'), false)">Add folders</button>
+                    <button type="button" class="btn btn-sm" @onclick="() => Add(group, _text.Split('\n'), true)">Add files</button>
+                </div>
+            }
+            @foreach (var source in group.Season?.Sources ?? AdBreak.Sources().Where(s => Job(s) == group.Job).ToList())
+            {
+                bool file = source.Scope == AdSourceScope.File;
+                <div class="source-row" @key="source">
+                    <div class="row">
+                        <Icon Name="@(file ? "film" : "folder")" Size="15" />
+                        <code title="@source.Path">@source.Path</code>
+                        <button class="btn btn-sm btn-icon btn-danger" type="button" aria-label="@($"Remove {source.Path}")" title="Remove source" @onclick="() => Remove(source, group.Season)"><Icon Name="trash" Size="14" /></button>
+                    </div>
+                    <div class="row row-wrap">
+                        @if (!_busy && group.Job != "skip")
+                        {
+                            var items = _bySource.GetValueOrDefault(source) ?? [];
+                            @if (_missing.Contains(source.Path)) { <span class="hint warn">Missing or inaccessible</span> }
+                            else if (items.Count == 0) { <span class="hint warn">No usable clips</span> }
+                            else { <span class="muted">@Summary(items)</span> }
+                        }
+                        @if (group.Job == "promos")
+                        {
+                            <select aria-label="@($"Promo type for {source.Path}")" value="@(source is AdBreakPromo promo ? AdBreakFolderJobs.PromoChoice(promo.Type) : "promos")"
+                                    @onchange="e => ChangeType(source, e.Value?.ToString()!)">
+                                @if (!file) { <option value="promos">Detect by subfolder</option> }
+                                @foreach (var type in Enum.GetValues<AdPromoType>())
+                                {
+                                    <option value="@AdBreakFolderJobs.PromoChoice(type)">@AdBreakPromo.FolderName(type)</option>
+                                }
+                            </select>
+                        }
+                        @if (!file && source is not AdBreakPromoRoot && group.Job != "skip")
+                        {
+                            <label class="check"><input type="checkbox" checked="@(source.Scope is not (AdSourceScope.Direct or AdSourceScope.LibraryDirect))"
+                                @onchange="e => Recursion(source, e.Value is true)" /> Search subfolders</label>
+                        }
+                    </div>
+                    @if (source is AdBreakPromoRoot && !_busy && _bySource.TryGetValue(source, out var found)
+                        && !found.Any(c => AdBreakPaths.FoldersBetween(source.Path, c.Path!).Any(name => AdBreakPromo.FromFolderName(name) is not null)))
+                    {
+                        <p class="hint warn">No promo type subfolders found. Choose a promo type above to use these clips.</p>
+                    }
+                </div>
+            }
+            @if (Wizard && group.Job == "bumpers" && AdBreak.Folders.Any(f => f.Role == AdFolderRole.Bumpers))
+            {
+                <label class="field"><span>Bumpers go</span>
+                    <select @bind="AdBreak.BumperPlacement">
+                        <option value="@BumperPlacement.Mixed">Mixed in with the ads</option>
+                        <option value="@BumperPlacement.StartAndEnd">At the start and end</option>
+                        <option value="@BumperPlacement.Start">At the start</option>
+                        <option value="@BumperPlacement.End">At the end</option>
+                    </select>
+                </label>
+            }
+        </div>
+    };
+
+    private static string Job(AdBreakSource source) => source is AdBreakFolder f ? AdBreakFolderJobs.RoleChoice(f.Role) : "promos";
+    private static string Summary(List<MediaItem> clips)
+    {
+        var duration = TimeSpan.FromTicks(clips.Sum(c => c.Duration.Ticks));
+        return $"{clips.Count:N0} {(clips.Count == 1 ? "clip" : "clips")} · {(int)duration.TotalHours}:{duration.Minutes:00}:{duration.Seconds:00}";
+    }
+
+    private Group? _typing;
+    private string? _message, _error;
+    private string _text = "";
+    private bool _busy;
+    private string _stage = "";
+    private string? _folder;
+    private int _count;
+    private int? _total;
+    private CancellationTokenSource? _scan;
+    private readonly Dictionary<AdBreakSource, List<MediaItem>> _bySource = [];
+    private List<MediaItem> _selected = [];
+    private HashSet<string> _missing = [];
+    private (AdBreakSource Source, AdSourceScope? Scope)[] _last = [];
+
+    private Task AddSeason()
+    {
+        var today = Clock.GetLocalNow();
+        AdBreak.Seasons.Add(new AdSeason
+        {
+            Month = today.Month, Weekday = today.DayOfWeek, Season = TemporalTagResolver.GetSeason(today.Month),
+            Start = today.ToString("yyyy-MM-dd"), End = today.AddDays(6).ToString("yyyy-MM-dd")
+        });
+        return Changed.InvokeAsync();
+    }
+
+    private Task RemoveSeason(AdSeason season)
+    {
+        if (_typing?.Season == season) _typing = null;
+        AdBreak.Seasons.Remove(season);
+        return Edit();
+    }
+
+    private async Task Add(Group group, IReadOnlyList<string> paths, bool file)
+    {
+        _message = null;
+        foreach (var input in paths)
+        {
+            string path = input.Trim().Trim('"');
+            if (path.Length == 0) continue;
+            if (!Path.IsPathFullyQualified(path) || (file && !Options.Value.Extensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase)))
+            {
+                _message = $"Use a full server path to a {(file ? "supported video file" : "folder")}: {path}";
+                continue;
+            }
+            try { path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)); }
+            catch (Exception ex) when (ex is IOException or ArgumentException or NotSupportedException) { _message = ex.Message; continue; }
+            if (AdBreakFolderJobs.Explicit(AdBreak, path) is { } assigned)
+            {
+                _message = $"{path} is already assigned to {assigned.Label}.";
+                continue;
+            }
+            var scope = file ? AdSourceScope.File : AdSourceScope.Tree;
+            if (group.Season is { } season)
+            {
+                if (season.Sources.Any(s => AdBreakPaths.Same(s.Path, path))) _message = $"{path} is already in this season.";
+                else season.Sources.Add(new() { Path = path, Scope = scope });
+                continue;
+            }
+            if (AdBreak.Seasons.Any(s => s.Sources.Any(c => AdBreakPaths.Same(c.Path, path))))
+            {
+                _message = $"{path} is already assigned to Seasonal Ads.";
+                continue;
+            }
+            string choice = group.Job;
+            if (group.Job == "promos")
+            {
+                var type = AdBreakPromo.FromFolderName(AdBreakPaths.Name(path));
+                if (file || type is not null) choice = AdBreakFolderJobs.PromoChoice(type ?? AdPromoType.UpNext);
+            }
+            AdBreakFolderJobs.Set(AdBreak, path, choice, scope);
+        }
+        if (_message is null) _typing = null;
+        await Edit();
+    }
+
+    private Task Remove(AdBreakSource source, AdSeason? season)
+    {
+        season?.Sources.Remove(source);
+        if (source is AdBreakFolder folder) AdBreak.Folders.Remove(folder);
+        if (source is AdBreakPromo promo) AdBreak.Promos.Remove(promo);
+        if (source is AdBreakPromoRoot root) AdBreak.PromoRoots.Remove(root);
+        _message = null;
+        return Edit();
+    }
+
+    private Task Recursion(AdBreakSource source, bool enabled)
+    {
+        source.Scope = source.Scope is null or AdSourceScope.LibraryDirect
+            ? enabled ? null : AdSourceScope.LibraryDirect
+            : enabled ? AdSourceScope.Tree : AdSourceScope.Direct;
+        return Edit();
+    }
+
+    private Task ChangeType(AdBreakSource source, string choice)
+    {
+        if (source is AdBreakPromo promo && choice.StartsWith("promo:", StringComparison.Ordinal)
+            && Enum.TryParse<AdPromoType>(choice[6..], out var type))
+            promo.Type = type;
+        else AdBreakFolderJobs.Set(AdBreak, source.Path, choice);
+        return Edit();
+    }
+
+    private async Task Edit()
+    {
+        await Changed.InvokeAsync();
+        await Refresh();
+    }
+
+    protected override Task OnParametersSetAsync() => Refresh();
+    private Task Refresh() => _last.SequenceEqual(AdBreak.AllSources().Select(s => (s, s.Scope))) ? Task.CompletedTask : Scan();
+
+    private async Task Scan()
+    {
+        _scan?.Cancel();
+        using var scan = _scan = new CancellationTokenSource();
+        var token = scan.Token;
+        _last = [.. AdBreak.AllSources().Select(s => (s, s.Scope))];
+        _busy = true;
+        _error = null;
+        (_folder, _stage, _count, _total) = (null, "Preparing to read clips…", 0, null);
+        // Scans report every file, including cache hits. Limit updates across the Blazor connection.
+        long nextUpdate = 0;
+        void Report(string folder, string stage, int count, int? total)
+        {
+            long now = Environment.TickCount64;
+            if (now < nextUpdate || token.IsCancellationRequested) return;
+            nextUpdate = now + 150;
+            _ = InvokeAsync(() =>
+            {
+                if (_scan != scan) return;
+                (_folder, _stage, _count, _total) = (folder, stage, count, total);
+                StateHasChanged();
+            });
+        }
+        try
+        {
+            await BusyChanged.InvokeAsync(true);
+            var sources = AdBreak.AllSources().OrderByDescending(s => s.Path.Length).ToArray();
+            var local = AdBreak.LocalSources().ToArray();
+            IReadOnlyList<MediaItem> extra = [];
+            if (local.Length > 0)
+            {
+                if (Services.GetService(typeof(FileSystemMediaLibrary)) is FileSystemMediaLibrary scanner)
+                    extra = await Task.Run(() => scanner.PreviewBreakAsync(local, token, Report), token);
+                else _error = "Enable the Local media folders plugin to scan local clips.";
+            }
+            var missing = await Task.Run(() => local.Where(s => !(s.Scope == AdSourceScope.File ? File.Exists(s.Path) : Directory.Exists(s.Path)))
+                .Select(s => s.Path).ToHashSet(), token);
+            bool useLibrary = !Wizard && (AdBreak.TagRules is not null ||
+                sources.Any(s => s.Scope is null or AdSourceScope.LibraryDirect && s is not AdBreakFolder { Role: AdFolderRole.Skip }));
+            IReadOnlyList<MediaItem> library = useLibrary ? await Library.GetClipsAsync(token) : [];
+            token.ThrowIfCancellationRequested();
+            var files = sources.Where(s => s.Scope == AdSourceScope.File)
+                .ToLookup(s => AdBreakPaths.Key(s.Path), StringComparer.OrdinalIgnoreCase);
+            var folders = sources.Where(s => s.Scope != AdSourceScope.File).ToArray();
+            var clips = extra.Concat(library.Where(c => c.Path is { } path && !files.Contains(AdBreakPaths.Key(path)) &&
+                    !folders.Any(s => s.Scope is AdSourceScope.Tree or AdSourceScope.Direct && AdBreakPaths.Includes(s.Path, s.Scope, path))))
+                .DistinctBy(c => c.Path, StringComparer.OrdinalIgnoreCase).ToList();
+            _missing = missing;
+            _bySource.Clear();
+            _selected = [];
+            var seasonal = AdBreak.Seasons.SelectMany(s => s.Sources).ToHashSet();
+            foreach (var clip in clips)
+            {
+                if (clip.Path is not { } path) continue;
+                var matches = seasonal.Where(s => AdBreakPaths.Includes(s.Path, s.Scope, path));
+                bool reserved = false;
+                foreach (var match in matches)
+                {
+                    if (!_bySource.TryGetValue(match, out var assigned)) _bySource[match] = assigned = [];
+                    assigned.Add(clip);
+                    reserved = true;
+                }
+                if (reserved) { _selected.Add(clip); continue; }
+                var source = files[AdBreakPaths.Key(path)].FirstOrDefault() ??
+                    folders.FirstOrDefault(s => AdBreakPaths.Includes(s.Path, s.Scope, path));
+                if (source is null or AdBreakFolder { Role: AdFolderRole.Skip }) continue;
+                if (!_bySource.TryGetValue(source, out var items)) _bySource[source] = items = [];
+                items.Add(clip);
+                _selected.Add(clip);
+            }
+            await ClipsChanged.InvokeAsync(clips);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception ex) { _error = $"Couldn't read clips: {ex.GetBaseException().Message}"; }
+        finally
+        {
+            if (_scan == scan)
+            {
+                _scan = null;
+                _busy = false;
+                await BusyChanged.InvokeAsync(false);
+            }
+        }
+    }
+
+    public void Dispose() { _scan?.Cancel(); _scan = null; }
+}

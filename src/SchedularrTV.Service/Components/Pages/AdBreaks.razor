@@ -1,21 +1,19 @@
 @page "/ad-breaks"
 @inherits EditorPage
-@inject CommercialTree Tree
 @inject NavigationManager Nav
 
 <PageHeader Title="Ad breaks" IconName="megaphone">
     <ChildContent>Reusable sets of ads, bumpers and promos.</ChildContent>
     <Actions>
-        <button class="btn btn-primary" type="button" @onclick="OpenCreate" disabled="@_loading">
-            @if (_loading) { <span class="spinner spinner-sm"></span> <span>Loading folders…</span> }
-            else { <Icon Name="plus" Size="15" /><span>New ad break</span> }
+        <button class="btn btn-primary" type="button" @onclick="OpenCreate">
+            <Icon Name="plus" Size="15" /><span>New ad break</span>
         </button>
     </Actions>
 </PageHeader>
 
 @if (_wizardOpen)
 {
-    <AdBreakWizard Roots="_roots" OnCreated="Created" OnCancel="() => _wizardOpen = false" />
+    <AdBreakWizard OnCreated="Created" OnCancel="() => _wizardOpen = false" />
 }
 
 @if (Editor.Working.AdBreaks.Count == 0)
@@ -24,21 +22,22 @@
         <Icon Name="megaphone" Size="32" StrokeWidth="1.5" />
         <div class="empty-title">No ad breaks yet</div>
         <div>
-            Choose a commercials folder, then assign the set to a channel.
+            Pick files or folders for your ads, bumpers, filler and promos, then assign the break to a channel.
         </div>
-        <button class="btn btn-primary" disabled="@_loading" @onclick="OpenCreate">New ad break</button>
+        <button class="btn btn-primary" @onclick="OpenCreate">New ad break</button>
     </div>
 }
 else
 {
     string term = _search.Trim();
     var matches = Editor.Working.AdBreaks.Where(entry => entry.Key.Contains(term, StringComparison.OrdinalIgnoreCase)
-        || entry.Value.Root?.Contains(term, StringComparison.OrdinalIgnoreCase) == true)
+        || entry.Value.Root?.Contains(term, StringComparison.OrdinalIgnoreCase) == true
+        || entry.Value.AllSources().Any(source => source.Path.Contains(term, StringComparison.OrdinalIgnoreCase)))
         .OrderBy(entry => entry.Key, StringComparer.OrdinalIgnoreCase).ToList();
     <div class="toolbar">
         <div class="search-field">
             <Icon Name="search" Size="15" />
-            <input type="search" aria-label="Find an ad break" placeholder="Find an ad break or folder…" @bind="_search" @bind:event="oninput" />
+            <input type="search" aria-label="Find an ad break" placeholder="Find an ad break, file or folder…" @bind="_search" @bind:event="oninput" />
         </div>
         <span class="muted" role="status">@matches.Count of @Editor.Working.AdBreaks.Count</span>
     </div>
@@ -125,25 +124,13 @@ else
         return problem;
     }
 
-    private IReadOnlyList<CommercialFolder> _roots = [];
     private string _search = "";
-    private bool _loading;
     private bool _wizardOpen;
     private string? _confirmDelete;
 
     public static string Href(string name) => $"ad-breaks/{Uri.EscapeDataString(name)}";
 
-    private async Task OpenCreate()
-    {
-        if (_loading) return;
-        _loading = true;
-        try
-        {
-            _roots = await Tree.GetRootsAsync();
-            _wizardOpen = true;
-        }
-        finally { _loading = false; }
-    }
+    private void OpenCreate() => _wizardOpen = true;
 
     private void Created(string name)
     {
@@ -191,14 +178,15 @@ else
         int folders = adBreak.Folders.Count(folder => folder.Role != AdFolderRole.Skip);
         int promos = adBreak.Promos.Count + adBreak.PromoRoots.Count;
         bool tagRules = adBreak.TagRules is { IsEmpty: false };
-        if (folders == 0 && promos == 0 && !tagRules)
+        if (folders == 0 && promos == 0 && !tagRules && adBreak.Seasons.Count == 0)
         {
             return "empty";
         }
 
         List<string> parts = [];
-        if (folders > 0) parts.Add(folders == 1 ? "1 folder" : $"{folders} folders");
-        if (promos > 0) parts.Add(promos == 1 ? "1 promo folder" : $"{promos} promo folders");
+        if (adBreak.Seasons.Count > 0) parts.Add(adBreak.Seasons.Count == 1 ? "1 season" : $"{adBreak.Seasons.Count} seasons");
+        if (folders > 0) parts.Add(folders == 1 ? "1 source" : $"{folders} sources");
+        if (promos > 0) parts.Add(promos == 1 ? "1 promo source" : $"{promos} promo sources");
         if (tagRules) parts.Add("Tag rules");
         return string.Join(" · ", parts);
     }

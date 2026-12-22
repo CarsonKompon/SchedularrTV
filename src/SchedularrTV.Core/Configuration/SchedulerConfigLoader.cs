@@ -208,9 +208,15 @@ public static class SchedulerConfigLoader
                 errors.Add("ad_breaks: every ad break needs a name.");
             }
 
-            if (adBreak.Folders.Count == 0 && adBreak.Promos.Count == 0 && adBreak.PromoRoots.Count == 0 && adBreak.TagRules is null or { IsEmpty: true })
+            if (!adBreak.AllSources().Any() && adBreak.TagRules is null or { IsEmpty: true })
             {
                 warnings.Add($"{scope}: no folders are chosen, so its breaks stay empty.");
+            }
+
+            foreach (var season in adBreak.Seasons)
+            {
+                if (season.Problem() is { } problem) errors.Add($"{scope}.seasons: {problem}");
+                if (season.Sources.Count == 0) warnings.Add($"{scope}.seasons: {season.Describe()} has no ads.");
             }
 
             if (adBreak.MaxPromosPerBreak < 0)
@@ -1328,6 +1334,16 @@ public static class SchedulerConfigLoader
 
     private static void NormalizeAdBreak(AdBreakConfig adBreak)
     {
+        adBreak.Seasons ??= [];
+        foreach (var season in adBreak.Seasons)
+        {
+            season.Sources = [.. (season.Sources ?? []).Where(s => !string.IsNullOrWhiteSpace(s.Path))];
+            foreach (var source in season.Sources)
+            {
+                source.Path = source.Path.Trim();
+                source.Scope ??= AdSourceScope.Tree;
+            }
+        }
         adBreak.Folders ??= [];
         adBreak.Promos ??= [];
         adBreak.PromoRoots ??= [];

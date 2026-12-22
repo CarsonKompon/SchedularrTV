@@ -54,6 +54,29 @@ public sealed class CommercialTree(LibraryBrowser browser, IOptions<FileSystemLi
 {
     private const int MaxFolders = 20_000;
 
+    // Include unsaved local folders when switching views. Don't add siblings of individually picked files.
+    public static IReadOnlyList<CommercialFolder> WithSources(IReadOnlyList<CommercialFolder> roots, AdBreakConfig adBreak,
+        IReadOnlyList<MediaItem> clips)
+    {
+        List<CommercialFolder> result = [.. roots];
+        var known = roots.SelectMany(root => root.Descendants()).Select(f => AdBreakPaths.Key(f.Path))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var source in adBreak.LocalSources().Where(s => s.Scope != AdSourceScope.File).OrderBy(s => s.Path.Length))
+        {
+            if (known.Contains(AdBreakPaths.Key(source.Path))) continue;
+            CommercialFolder root = new() { Name = AdBreakPaths.Name(source.Path), Path = source.Path };
+            Dictionary<string, CommercialFolder> index = new(StringComparer.OrdinalIgnoreCase) { [AdBreakPaths.Key(root.Path)] = root };
+            foreach (var clip in clips)
+                if (clip.Path is { } path && AdBreakPaths.Includes(source.Path, source.Scope, path) && Folder(path) is { } directory)
+                    Count(root, directory, index);
+            known.UnionWith(index.Keys);
+            Total(root);
+            Sort(root);
+            result.Add(root);
+        }
+        return result;
+    }
+
     public async Task<IReadOnlyList<CommercialFolder>> GetRootsAsync(CancellationToken cancellationToken = default)
     {
         IReadOnlyList<MediaItem> clips;

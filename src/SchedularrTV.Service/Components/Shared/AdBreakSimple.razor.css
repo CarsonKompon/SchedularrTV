@@ -1,0 +1,20 @@
+.ab-simple { min-width: 0; }
+.source-group { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 14px; }
+.scan-status { position: sticky; top: 0; z-index: 2; display: grid; gap: 8px; padding: 12px; margin-bottom: 12px; background: var(--panel); border: 1px solid var(--accent); font-size: 13px; font-variant-numeric: tabular-nums; }
+.scan-status code { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--muted); font-size: 12px; direction: rtl; text-align: left; }
+.scan-status progress:indeterminate { background: linear-gradient(90deg, var(--line) 25%, var(--accent), var(--line) 75%) 0 0 / 200% 100%; animation: shimmer 1.5s linear infinite; }
+.scan-status progress:indeterminate::-webkit-progress-bar { background: transparent; }
+@media (prefers-reduced-motion: reduce) { .scan-status progress:indeterminate { animation: none; } }
+.source-group strong { font-size: 14px; }
+.source-group .hint { margin: 5px 0; overflow-wrap: anywhere; }
+.source-row { margin-top: 8px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 9px; background: rgba(0,0,0,.12); }
+.source-row code { flex: 1; overflow-wrap: anywhere; font-size: 12px; }
+.source-row select { width: auto; max-width: 100%; font-size: 13px; }
+.source-row .row-wrap { font-size: 12px; gap: 12px; }
+.source-row .check { margin: 0; }
+.source-group textarea { width: 100%; margin: 8px 0; }
+details { margin: 16px 0; border: 1px solid var(--line); }
+summary { cursor: pointer; font-weight: 600; padding: 12px; }
+details[open] summary { border-bottom: 1px solid var(--line); }
+.block-sources { background: var(--bg-elev); padding: 14px 14px 12px 18px; border-left: 3px solid var(--accent); }
+.block-sources .source-group:first-child { margin: 0; padding: 0; border: 0; }

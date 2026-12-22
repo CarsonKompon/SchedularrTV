@@ -108,22 +108,26 @@ public enum AdPromoType
     Eventually
 }
 
-/// <summary>A folder of an ad break and what its clips are for. A folder inside another one overrides it.</summary>
-public sealed class AdBreakFolder
+/// <summary>Local sources scan a tree, one directory or one file. LibraryDirect limits an existing library without scanning it locally.</summary>
+public enum AdSourceScope { Tree, Direct, File, LibraryDirect }
+
+public class AdBreakSource
 {
-    /// <summary>Full path of the folder, e.g. <c>D:\Media\Commercials\Any Channel\Ads</c>.</summary>
     public string Path { get; set; } = string.Empty;
 
+    /// <summary>Null uses an existing library folder. Explicit sources also register with the local scanner.</summary>
+    public AdSourceScope? Scope { get; set; }
+}
+
+public sealed class AdBreakFolder : AdBreakSource
+{
     public AdFolderRole Role { get; set; } = AdFolderRole.Ads;
 }
 
 /// <summary>A promo an ad break plays, and the folder its clips are in.</summary>
-public sealed class AdBreakPromo
+public sealed class AdBreakPromo : AdBreakSource
 {
     public AdPromoType Type { get; set; } = AdPromoType.UpNext;
-
-    /// <summary>Full path of the folder, e.g. <c>D:\Media\Commercials\Any Channel\Up Next</c>.</summary>
-    public string Path { get; set; } = string.Empty;
 
     public bool Enabled { get; set; } = true;
 
@@ -204,6 +208,16 @@ public sealed class AdBreakConfig
     public string? Root { get; set; }
 
     public List<AdBreakFolder> Folders { get; set; } = [];
+
+    public List<AdSeason> Seasons { get; set; } = [];
+
+    public IEnumerable<AdBreakSource> Sources() => Folders.Cast<AdBreakSource>().Concat(Promos).Concat(PromoRoots);
+
+    public IEnumerable<AdBreakSource> AllSources() => Sources().Concat(Seasons.SelectMany(season => season.Sources));
+
+    public IEnumerable<AdBreakSource> LocalSources() => AllSources().Where(source =>
+        source.Scope is AdSourceScope.Tree or AdSourceScope.Direct or AdSourceScope.File
+        && source is not AdBreakFolder { Role: AdFolderRole.Skip });
 
     /// <summary>
     /// Folders of promos sorted by show and promo type in any order (<c>Promos/Looney Tunes/Back To The Show/</c> or
@@ -310,11 +324,8 @@ public sealed class AdPromoRatingFolder
 /// A folder of promos sorted by show and type: every promo type is found by its folder's name ("Up Next",
 /// "You're Watching", "Back to the Show"…), and the other folder on the way is the show it's for.
 /// </summary>
-public sealed class AdBreakPromoRoot
+public sealed class AdBreakPromoRoot : AdBreakSource
 {
-    /// <summary>Full path of the folder, e.g. <c>D:\Media\Commercials\Promos</c>.</summary>
-    public string Path { get; set; } = string.Empty;
-
     public bool Enabled { get; set; } = true;
 
     /// <summary>Clips in no show's folder (or in the "Any Show" folder) play for any show.</summary>

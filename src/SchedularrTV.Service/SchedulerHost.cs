@@ -151,6 +151,11 @@ public static class SchedulerHost
 
         builder.Services.AddSingleton(TimeProvider.System);
         builder.Services.AddSingleton<SchedulerConfigProvider>();
+        builder.Services.AddSingleton<Func<IEnumerable<SchedularrTV.Core.Configuration.AdBreakSource>>>(sp =>
+        {
+            var provider = sp.GetRequiredService<SchedulerConfigProvider>();
+            return () => provider.Current.AdBreaks.Values.SelectMany(adBreak => adBreak.LocalSources());
+        });
         builder.Services.AddSingleton<ILibraryScope, SchedulerConfigLibraryScope>();
 
         // Channels set to play around the clock are held open in ErsatzTV, and the viewer sources are told which they are.
@@ -302,6 +307,15 @@ public static class SchedulerHost
         LibraryBrowser browser = app.Services.GetRequiredService<LibraryBrowser>();
         plugins.Changed += browser.Invalidate;
         app.Services.GetRequiredService<AppRuntime>().SettingsSaved += browser.Invalidate;
+        var breakSources = app.Services.GetRequiredService<Func<IEnumerable<SchedularrTV.Core.Configuration.AdBreakSource>>>();
+        var previousSources = breakSources().Select(s => (s.Path, s.Scope)).ToHashSet();
+        app.Services.GetRequiredService<SchedulerConfigProvider>().ConfigChanged += _ =>
+        {
+            var current = breakSources().Select(s => (s.Path, s.Scope)).ToHashSet();
+            if (previousSources.SetEquals(current)) return;
+            previousSources = current;
+            browser.Invalidate();
+        };
 
         if (picturesOnlyRemotely)
         {

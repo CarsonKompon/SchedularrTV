@@ -5,7 +5,15 @@ namespace SchedularrTV.Core.Configuration;
 /// <paramref name="Folder"/> except what's below <paramref name="Excluded"/> (folders inside it given another job).
 /// </summary>
 /// <param name="Seasonal">Clips filed under a month, season, holiday or date folder only play then.</param>
-public sealed record AdPoolSource(string Folder, IReadOnlyList<string> Excluded, bool Seasonal);
+public sealed record AdPoolSource(string Folder, IReadOnlyList<AdSourceMatch> Excluded, bool Seasonal, AdSourceScope? Scope = null,
+    AdSeason? Calendar = null);
+
+public readonly record struct AdSourceMatch(string Path, AdSourceScope? Scope)
+{
+    public static implicit operator AdSourceMatch(string path) => new(path, null);
+    public string Pattern => AdBreakPaths.SourcePattern(Path, Scope);
+    public bool Includes(string path) => AdBreakPaths.Includes(Path, Scope, path);
+}
 
 /// <summary>One folder of promos, as a build sees it. See <see cref="AdBreakPromo"/> for what the flags mean.</summary>
 /// <param name="Type">
@@ -19,7 +27,7 @@ public sealed record AdPoolSource(string Folder, IReadOnlyList<string> Excluded,
 /// <param name="RatingFolders">Show folders holding clips for any programme with certain ratings.</param>
 public sealed record PromoFolderSource(
     string Folder,
-    IReadOnlyList<string> Excluded,
+    IReadOnlyList<AdSourceMatch> Excluded,
     bool PerShow,
     bool AnyShow,
     bool Times,
@@ -28,7 +36,8 @@ public sealed record PromoFolderSource(
     AdPromoType? Type = null,
     SchedularrTV.Core.Temporal.TemporalTagOptions? Seasonal = null,
     string? AnyMovieFolder = null,
-    IReadOnlyList<AdPromoRatingFolder>? RatingFolders = null)
+    IReadOnlyList<AdPromoRatingFolder>? RatingFolders = null,
+    AdSourceScope? Scope = null)
 {
     /// <summary>The "any movie" folder's name as used: <see cref="AnyMovieFolder"/>, or "Any Movie".</summary>
     public string AnyMovie => string.IsNullOrWhiteSpace(AnyMovieFolder) ? AdBreakConfig.DefaultAnyMovieFolder : AnyMovieFolder;

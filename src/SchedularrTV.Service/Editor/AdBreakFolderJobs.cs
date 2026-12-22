@@ -73,6 +73,7 @@ public static class AdBreakFolderJobs
     {
         foreach (CommercialFolder ancestor in folder.Ancestors())
         {
+            if (adBreak.Sources().Any(s => s.Scope is AdSourceScope.Direct or AdSourceScope.LibraryDirect && AdBreakPaths.Same(s.Path, ancestor.Path))) continue;
             if (Explicit(adBreak, ancestor.Path) is { } job)
             {
                 return job;
@@ -103,8 +104,13 @@ public static class AdBreakFolderJobs
     }
 
     /// <summary>Gives a folder a job (or none), replacing whatever it had.</summary>
-    public static void Set(AdBreakConfig adBreak, string path, string choice)
+    public static void Set(AdBreakConfig adBreak, string path, string choice, AdSourceScope? scope = null)
     {
+        scope ??= adBreak.Sources().FirstOrDefault(s => AdBreakPaths.Same(s.Path, path))?.Scope;
+        if (scope is null && adBreak.LocalSources().Any(parent => AdBreakPaths.IsUnder(path, parent.Path)))
+            scope = AdSourceScope.Tree;
+        if (choice == PromoRootChoice && scope is AdSourceScope.Direct or AdSourceScope.LibraryDirect)
+            scope = scope == AdSourceScope.Direct ? AdSourceScope.Tree : null;
         AdBreakPromo? previous = adBreak.Promos.FirstOrDefault(promo => AdBreakPaths.Same(promo.Path, path));
         adBreak.Folders.RemoveAll(folder => AdBreakPaths.Same(folder.Path, path));
         adBreak.Promos.RemoveAll(promo => AdBreakPaths.Same(promo.Path, path));
@@ -112,15 +118,17 @@ public static class AdBreakFolderJobs
 
         if (choice == PromoRootChoice)
         {
-            adBreak.PromoRoots.Add(new AdBreakPromoRoot { Path = path });
+            adBreak.PromoRoots.Add(new AdBreakPromoRoot { Path = path, Scope = scope });
         }
         else if (choice.StartsWith("promo:", StringComparison.Ordinal) && Enum.TryParse(choice[6..], out AdPromoType type))
         {
-            adBreak.Promos.Add(NewPromo(type, path, previous));
+            var promo = NewPromo(type, path, previous);
+            promo.Scope = scope;
+            adBreak.Promos.Add(promo);
         }
         else if (choice is "ads" or "bumpers" or "blockstart" or "blockend" or "filler" or "skip")
         {
-            adBreak.Folders.Add(new AdBreakFolder { Path = path, Role = Enum.Parse<AdFolderRole>(choice, ignoreCase: true) });
+            adBreak.Folders.Add(new AdBreakFolder { Path = path, Scope = scope, Role = Enum.Parse<AdFolderRole>(choice, ignoreCase: true) });
         }
     }
 

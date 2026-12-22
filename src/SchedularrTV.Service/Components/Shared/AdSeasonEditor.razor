@@ -1,0 +1,109 @@
+@using System.Globalization
+@inject ConfigEditor Editor
+
+<div class="ad-season">
+    <div class="row row-wrap">
+        <strong>@Season.Describe()</strong>
+        <div class="spacer"></div>
+        <label class="check"><input type="checkbox" @bind="Season.Enabled" @bind:after="Notify" /> Enabled</label>
+        <button type="button" class="btn btn-sm btn-icon btn-danger" title="Remove season" aria-label="Remove season"
+                @onclick="() => Remove.InvokeAsync()"><Icon Name="trash" Size="14" /></button>
+    </div>
+    <div class="season-fields">
+        <label class="field"><span>Season name</span>
+            <input type="text" @bind="Season.Name" @bind:after="Notify" placeholder="@Season.Describe()" />
+        </label>
+        <label class="field"><span>Play during</span>
+            <select @bind="Season.Period" @bind:after="ChangePeriod">
+                <option value="Month">Month</option>
+                <option value="Season">Season of the year</option>
+                <option value="Holiday">Holiday</option>
+                <option value="Weekday">Day of the week</option>
+                <option value="Date">Specific date</option>
+                <option value="Range">Date range</option>
+            </select>
+        </label>
+        @switch (Season.Period)
+        {
+            case AdSeasonPeriod.Month:
+                <label class="field"><span>Month</span>
+                    <select @bind="Season.Month" @bind:after="Notify">
+                        @for (int month = 1; month <= 12; month++)
+                        {
+                            <option value="@month">@CultureInfo.InvariantCulture.DateTimeFormat.GetMonthName(month)</option>
+                        }
+                    </select>
+                </label>
+                break;
+            case AdSeasonPeriod.Season:
+                <label class="field"><span>Season</span>
+                    <select @bind="Season.Season" @bind:after="Notify">
+                        <option value="Winter">Winter (Dec–Feb)</option>
+                        <option value="Spring">Spring (Mar–May)</option>
+                        <option value="Summer">Summer (Jun–Aug)</option>
+                        <option value="Fall">Fall (Sep–Nov)</option>
+                    </select>
+                </label>
+                break;
+            case AdSeasonPeriod.Holiday:
+                <label class="field"><span>Holiday</span>
+                    <select @bind="Season.Holiday" @bind:after="Notify">
+                        @if (!Holidays.Any(h => h.Name == Season.Holiday))
+                        {
+                            <option value="@Season.Holiday">Missing: @Season.Holiday</option>
+                        }
+                        @foreach (var holiday in Holidays)
+                        {
+                            <option value="@holiday.Name">@holiday.Name</option>
+                        }
+                    </select>
+                </label>
+                break;
+            case AdSeasonPeriod.Weekday:
+                <label class="field"><span>Day</span>
+                    <select @bind="Season.Weekday" @bind:after="Notify">
+                        @foreach (var day in Enum.GetValues<DayOfWeek>()) { <option value="@day">@day</option> }
+                    </select>
+                </label>
+                break;
+            default:
+                <label class="field"><span>@(Season.Period == AdSeasonPeriod.Date ? "Date" : "First day")</span>
+                    <input type="date" value="@Season.Start" @onchange="e => { Season.Start = e.Value?.ToString(); return Notify(); }" />
+                </label>
+                @if (Season.Period == AdSeasonPeriod.Range)
+                {
+                    <label class="field"><span>Last day (inclusive)</span>
+                        <input type="date" value="@Season.End" @onchange="e => { Season.End = e.Value?.ToString(); return Notify(); }" />
+                    </label>
+                }
+                <label class="check"><input type="checkbox" @bind="Season.Yearly" @bind:after="Notify" /> Repeat every year</label>
+                break;
+        }
+    </div>
+    @if (Season.Period == AdSeasonPeriod.Holiday)
+    {
+        @if (Holidays.FirstOrDefault(h => h.Name == Season.Holiday) is { } rule)
+        {
+            <p class="hint">Uses the holiday window in Channel defaults → Seasonal tags and holidays.
+                @if (rule.NthWeekday is null) { <span>@rule.Start through @rule.End (MM-DD).</span> }</p>
+        }
+        else { <p class="hint warn">Select an available holiday to play these ads.</p> }
+    }
+    @if (Season.Problem() is { } problem) { <p class="hint warn">@problem</p> }
+    @ChildContent
+</div>
+
+@code {
+    [Parameter, EditorRequired] public AdSeason Season { get; set; } = new();
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    [Parameter] public EventCallback Changed { get; set; }
+    [Parameter] public EventCallback Remove { get; set; }
+
+    private IReadOnlyList<HolidayDefinition> Holidays => AdSeason.Holidays(Editor.Working.Settings.TemporalTags);
+    private Task Notify() => Changed.InvokeAsync();
+    private Task ChangePeriod()
+    {
+        if (Season.Period == AdSeasonPeriod.Holiday) Season.Holiday ??= Holidays.FirstOrDefault()?.Name;
+        return Notify();
+    }
+}

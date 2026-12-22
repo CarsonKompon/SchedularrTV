@@ -1,16 +1,24 @@
 @* One ad break collection: its folders (picked in the commercials libraries' folder trees), its promos and settings. *@
 @inject ConfigEditor Editor
 @inject TimeProvider Clock
+@inject CommercialTree Tree
 
-<AdBreakTimeline Name="@Name" AdBreak="AdBreak" />
+<AdBreakTimeline Name="@Name" AdBreak="AdBreak" Clips="_clips" />
 
+<div class="row row-wrap ab-summary" role="group" aria-label="Source editor">
+    <button type="button" class="btn @(_simple ? "btn-primary" : "")" aria-pressed="@_simple.ToString().ToLowerInvariant()" @onclick="() => _simple = true"><Icon Name="film" /> Simple setup</button>
+    <button type="button" class="btn @(!_simple ? "btn-primary" : "")" aria-pressed="@((!_simple).ToString().ToLowerInvariant())" @onclick="ShowTree"><Icon Name="folder" /> Folder tree</button>
+</div>
+
+@if (!_simple)
+{
 <div class="ab-summary row row-wrap">
-    <span class="pill job-ads">@Count(AdFolderRole.Ads) ads folder(s)</span>
-    <span class="pill job-bumpers">@Count(AdFolderRole.Bumpers) bumper folder(s)</span>
-    <span class="pill job-bumpers">@Count(AdFolderRole.BlockStart) block start folder(s)</span>
-    <span class="pill job-bumpers">@Count(AdFolderRole.BlockEnd) block end folder(s)</span>
-    <span class="pill job-filler">@Count(AdFolderRole.Filler) filler folder(s)</span>
-    <span class="pill job-promo">@(AdBreak.Promos.Count + AdBreak.PromoRoots.Count) promo folder(s)</span>
+    <span class="pill job-ads">@Count(AdFolderRole.Ads) ads</span>
+    <span class="pill job-bumpers">@Count(AdFolderRole.Bumpers) bumpers</span>
+    <span class="pill job-bumpers">@Count(AdFolderRole.BlockStart) block start</span>
+    <span class="pill job-bumpers">@Count(AdFolderRole.BlockEnd) block end</span>
+    <span class="pill job-filler">@Count(AdFolderRole.Filler) filler</span>
+    <span class="pill job-promo">@(AdBreak.Promos.Count + AdBreak.PromoRoots.Count) promos</span>
     @if (AdBreak.Seasonal)
     {
         <span class="pill pill-muted">Seasonal</span>
@@ -36,13 +44,31 @@
     </div>
 }
 
+}
 <div class="ab-layout">
     <section class="card ab-tree-card">
+        <AdBreakSimple AdBreak="AdBreak" Changed="Notify" Hidden="@(!_simple)" ClipsChanged="UpdateClips" />
+        @if (!_simple && !_loaded)
+        {
+            <p class="muted">Reading your commercials folders…</p>
+        }
+        else if (!_simple)
+        {
+        @if (AdBreak.Seasons.Count > 0)
+        {
+            <button type="button" class="btn btn-sm" @onclick="() => _simple = true">Edit Seasonal Ads in Simple setup (@AdBreak.Seasons.Count)</button>
+        }
+        @foreach (var file in AdBreak.Sources().Where(s => s.Scope == AdSourceScope.File))
+        {
+            <div class="row row-wrap"><Icon Name="film" Size="14" /><code class="ab-path">@file.Path</code>
+                <span class="pill pill-muted">@AdBreakFolderJobs.Explicit(AdBreak, file.Path)?.Label</span>
+                <button type="button" class="btn btn-sm" @onclick="() => _simple = true">Edit in Simple setup</button></div>
+        }
         <div class="card-head">
             <h2>Folders</h2>
             <span class="muted">Pick what each folder holds. Folders inside it follow along unless you pick otherwise.</span>
             <div class="spacer"></div>
-            @if (Roots.Count > 0)
+            @if (AvailableRoots.Count > 0)
             {
                 <button class="btn btn-sm" type="button" @onclick="() => _pickingRoot = !_pickingRoot">
                     <Icon Name="folder" Size="14" />@(AdBreak.Root is null ? "Choose its folder" : "Change folder")
@@ -54,10 +80,10 @@
         {
             <div class="banner">
                 <p class="hint">The folder holding everything this ad break uses. Only it is shown below.</p>
-                <FolderTreePicker Roots="Roots" Selected="@AdBreak.Root" SelectedChanged="SetRoot" />
+                <FolderTreePicker Roots="AvailableRoots" Selected="@AdBreak.Root" SelectedChanged="SetRoot" />
             </div>
         }
-        else if (AdBreak.Root is null && Roots.Count > 0)
+        else if (AdBreak.Root is null && AvailableRoots.Count > 0)
         {
             <p class="hint">
                 Showing every commercials library. Choose the folder that holds this ad break's clips to see just that one.
@@ -84,12 +110,12 @@
             </div>
         }
 
-        @if (Roots.Count == 0)
+        @if (AvailableRoots.Count == 0)
         {
             <div class="empty">
                 <Icon Name="folder" Size="28" StrokeWidth="1.5" />
                 <div class="empty-title">No commercials libraries yet</div>
-                <div>Add a commercials folder in <a href="settings/app#commercials">Settings</a> first.</div>
+                <div>Add a folder in Simple setup or <a href="settings/app#commercials">Settings</a>.</div>
             </div>
         }
         else
@@ -106,11 +132,14 @@
                 Counts are clips in the folder and everything inside it.
             </p>
         }
+        }
     </section>
 
     <div class="ab-side">
         <section class="card">
             <div class="card-head"><h2>Settings</h2></div>
+            @if (!_simple)
+            {
             <label class="check">
                 <input type="checkbox" checked="@AdBreak.Seasonal" @onchange="e => { AdBreak.Seasonal = e.Value is true; return Notify(); }" />
                 <span>Seasonal folders (dates, months, holidays)</span>
@@ -119,6 +148,7 @@
                 Clips in a folder named for a month, season, holiday or date (<code>December</code>, <code>Winter</code>,
                 <code>Christmas</code>, <code>12-25</code>) only play then. Everything else plays all year.
             </p>
+            }
 
             <label class="field">
                 <span>Bumpers go</span>
@@ -130,6 +160,8 @@
                 </select>
             </label>
 
+            <details>
+                <summary class="ab-advanced">Advanced</summary>
             <div class="grid grid-2">
                 <label class="field" title="Bumpers stand in as &quot;Now Playing&quot; promos for any show, last thing before a show starts">
                     <span>Bumpers as "Now Playing"</span>
@@ -156,8 +188,6 @@
                 turns with your "any show" promos.
             </p>
 
-            <details>
-                <summary class="ab-advanced">Advanced</summary>
                 <div class="grid grid-2">
                     <label class="field">
                         <span>"Any show" folder name</span>
@@ -224,8 +254,8 @@
             </details>
         </section>
 
-        <section class="card">
-            <div class="card-head"><h2>Promos</h2></div>
+        <details class="card ab-options" open="@(!_simple)">
+            <summary>Promo settings</summary>
             @foreach (AdBreakPromoRoot promoRoot in AdBreak.PromoRoots.ToList())
             {
                 <div class="ab-promo">
@@ -346,10 +376,10 @@
                     }
                 </div>
             }
-        </section>
+        </details>
 
-        <section class="card">
-            <div class="card-head"><h2>Rating folders</h2></div>
+        <details class="card ab-options" open="@(!_simple || AdBreak.RatingFolders.Count > 0)">
+            <summary>Rating folders</summary>
             <p class="hint" style="margin-top:0;">
                 Like the "any show" folder, but only for programmes with certain ratings: put a <code>Rated 18+</code> folder
                 (with its own Now Playing, You're Watching… folders) beside your show folders for a "viewer discretion is
@@ -400,10 +430,10 @@
                 without a rating never match. A rating folder's clips are only used for programmes with those ratings, never
                 as a show of that name.
             </p>
-        </section>
+        </details>
 
-        <section class="card">
-            <div class="card-head"><h2>Paired promos</h2></div>
+        <details class="card ab-options" open="@(!_simple || AdBreak.PromoPairs.Count > 0)">
+            <summary>Paired promos</summary>
             <p class="hint" style="margin-top:0;">
                 Two promos that always go together, like a quiz question and its answer. When the first plays, the second is the
                 one that follows, and the second never plays on its own.
@@ -441,7 +471,7 @@
                 You're Watching that starts a pair is only picked when its answer fits in the same break. A Now Playing's
                 partner plays as the This Has Been once that show (all its stacked episodes) is over.
             </p>
-        </section>
+        </details>
 
         @if (AdBreak.TagRules is { } rules)
         {
@@ -560,13 +590,26 @@
 
     [Parameter, EditorRequired] public string Name { get; set; } = "";
     [Parameter, EditorRequired] public AdBreakConfig AdBreak { get; set; } = new();
-    [Parameter] public IReadOnlyList<CommercialFolder> Roots { get; set; } = [];
+    private IReadOnlyList<CommercialFolder> Roots = [];
     [Parameter] public EventCallback Changed { get; set; }
 
     private readonly HashSet<string> _open = new(StringComparer.OrdinalIgnoreCase);
     private IReadOnlyList<FolderSuggestion> _suggestions = [];
     private IReadOnlyList<string> _shows = [];
-    private IReadOnlyList<CommercialFolder>? _openedFor;
+    private bool _loaded, _loading;
+    private IReadOnlyList<MediaItem>? _clips;
+    private IReadOnlyList<CommercialFolder>? _draftRoots;
+    private IReadOnlyList<CommercialFolder> AvailableRoots => _draftRoots ?? Roots;
+    private bool _simple;
+
+    private void UpdateClips(IReadOnlyList<MediaItem> clips)
+    {
+        _clips = clips;
+        if (!_loaded) return;
+        _draftRoots = CommercialTree.WithSources(Roots, AdBreak, clips);
+        foreach (var root in AvailableRoots) _open.Add(root.Path);
+        Refresh();
+    }
 
     private TemporalTagOptions Temporal => Editor.Working.Settings.TemporalTags;
 
@@ -575,12 +618,23 @@
     private FillerTierConfig Filler => AdBreak.Filler ?? _filler;
     private readonly FillerTierConfig _filler = new();
 
-    protected override void OnParametersSet()
+    protected override Task OnInitializedAsync()
     {
-        if (!ReferenceEquals(_openedFor, Roots))
+        _simple = AdBreak.Root is null;
+        return _simple ? Task.CompletedTask : ShowTree();
+    }
+
+    private async Task ShowTree()
+    {
+        _simple = false;
+        if (_loading || _loaded) return;
+        _loading = true;
+        try
         {
+            Roots = await Tree.GetRootsAsync();
+            _loaded = true;
+            _draftRoots = CommercialTree.WithSources(Roots, AdBreak, _clips ?? []);
             // Roots, and the way down to every folder already in use, start open.
-            _openedFor = Roots;
             foreach (CommercialFolder root in TreeRoots)
             {
                 _open.Add(root.Path);
@@ -595,8 +649,13 @@
                     }
                 }
             }
+            Refresh();
         }
+        finally { _loading = false; }
+    }
 
+    protected override void OnParametersSet()
+    {
         _now = Clock.GetLocalNow();
         _shows = ExampleShows();
         SyncTagBreaks();
@@ -606,7 +665,7 @@
     private DateTimeOffset _now;
 
     private void Refresh() =>
-        _suggestions = AdBreakFolderJobs.Suggest(AdBreak, Roots, within: TreeRoots.Count == 1 && AdBreak.Root is not null ? TreeRoots[0].Path : null, temporal: Temporal);
+        _suggestions = AdBreakFolderJobs.Suggest(AdBreak, AvailableRoots, within: TreeRoots.Count == 1 && AdBreak.Root is not null ? TreeRoots[0].Path : null, temporal: Temporal);
 
     private bool _pickingRoot;
     private bool _rootMissing;
@@ -619,10 +678,10 @@
             _rootMissing = false;
             if (AdBreak.Root is not { } path)
             {
-                return Roots;
+                return AvailableRoots;
             }
 
-            foreach (CommercialFolder library in Roots)
+            foreach (CommercialFolder library in AvailableRoots)
             {
                 if (library.Descendants().FirstOrDefault(folder => AdBreakPaths.Same(folder.Path, path)) is { } found)
                 {
@@ -631,7 +690,7 @@
             }
 
             _rootMissing = Roots.Count > 0;
-            return Roots;
+            return AvailableRoots;
         }
     }
 
@@ -640,9 +699,7 @@
         ? []
         :
         [
-            .. AdBreak.Folders.Select(folder => folder.Path)
-                .Concat(AdBreak.Promos.Select(promo => promo.Path))
-                .Concat(AdBreak.PromoRoots.Select(promoRoot => promoRoot.Path))
+            .. AdBreak.Sources().Where(s => s.Scope != AdSourceScope.File).Select(s => s.Path)
                 .Where(path => !AdBreakPaths.Same(path, root) && !AdBreakPaths.IsUnder(path, root))
                 .Distinct(StringComparer.OrdinalIgnoreCase)
         ];
@@ -780,7 +837,7 @@
 
     private void OpenTo(string path)
     {
-        foreach (CommercialFolder root in Roots)
+        foreach (CommercialFolder root in AvailableRoots)
         {
             if (root.Descendants().FirstOrDefault(folder => AdBreakPaths.Same(folder.Path, path)) is { } found)
             {

@@ -50,7 +50,7 @@ public static class AdBreakPreview
         (PromoConfig promos, List<string>? promoBrands) = SchedulingEngine.ResolvedPromos(config, channel);
         Pools pools = new(breaks, promos, promoBrands, settings, clips, now, new Random(seed))
         {
-            BumperFolders = [.. adBreak.Folders.Where(folder => folder.Role == AdFolderRole.Bumpers).Select(folder => folder.Path)]
+            BumperFolders = [.. adBreak.Folders.Where(folder => folder.Role == AdFolderRole.Bumpers)]
         };
 
         List<PreviewSegment> segments = [];
@@ -260,11 +260,11 @@ public static class AdBreakPreview
         public List<MediaItem> Eventually { get; }
 
         /// <summary>The ad break's bumper folders.</summary>
-        public IReadOnlyList<string> BumperFolders { get; init; } = [];
+        public IReadOnlyList<AdBreakFolder> BumperFolders { get; init; } = [];
 
         /// <summary>Whether a clip is from one of the ad break's bumper folders.</summary>
         public bool IsBumper(MediaItem item) =>
-            item.Path is { } path && BumperFolders.Any(folder => AdBreakPaths.IsUnder(path, folder));
+            item.Path is { } path && BumperFolders.Any(folder => AdBreakPaths.Includes(folder.Path, folder.Scope, path));
 
         /// <summary>The clips one promo spot can play, for any show.</summary>
         public List<MediaItem> Spot(PromoSpotConfig spot) =>

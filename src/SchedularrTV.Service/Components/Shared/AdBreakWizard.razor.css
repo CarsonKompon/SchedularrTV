@@ -1,3 +1,5 @@
 .abw-embedded { display: grid; gap: 12px; border: 1px solid var(--line); padding: 12px; background: var(--bg-elev); }
 .abw-suggestions { max-height: 40vh; overflow: auto; }
 .abw-suggestions code { font-size: 12px; word-break: break-all; }
+.checklist code { overflow-wrap: anywhere; }
+.checklist span, .abw-embedded { min-width: 0; }

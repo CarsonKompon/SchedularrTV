@@ -2,6 +2,7 @@ using System.Collections.Frozen;
 using System.Diagnostics.CodeAnalysis;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using SchedularrTV.Core.Configuration;
 using SchedularrTV.Core.Media;
 using SchedularrTV.Core.Ordering;
 using SchedularrTV.Core.Query;
@@ -25,12 +26,13 @@ public sealed class FileSystemMediaLibrary(
     IOptions<FileSystemLibraryOptions> options,
     ILogger<FileSystemMediaLibrary> logger,
     TimeProvider? timeProvider = null,
-    SchedularrTV.Plugins.IMediaLibraryNotifier? notifier = null) : IMediaLibrary, IMediaSourceInfo, IExtrasSource
+    SchedularrTV.Plugins.IMediaLibraryNotifier? notifier = null,
+    Func<IEnumerable<AdBreakSource>>? breakSources = null) : IMediaLibrary, IMediaSourceInfo, IExtrasSource
 {
     public string Name => "Local folders";
 
     /// <summary>Whether any folder (commercials, TV or movies) is set up.</summary>
-    public bool IsConfigured => _options.Folders.Count > 0;
+    public bool IsConfigured => _options.Folders.Count > 0 || breakSources?.Invoke().Any() == true;
 
     private volatile MediaSourceProgress? _loading;
 
@@ -157,7 +159,7 @@ public sealed class FileSystemMediaLibrary(
 
     public async ValueTask RefreshAsync(CancellationToken cancellationToken = default)
     {
-        if (_options.Folders.Count > 0)
+        if (IsConfigured)
         {
             await Cache.RefreshAsync(Fingerprint(), cancellationToken).ConfigureAwait(false);
         }
@@ -165,11 +167,12 @@ public sealed class FileSystemMediaLibrary(
 
     // What a snapshot was scanned with: when the folders are changed in the app it's rescanned straight away.
     private string Fingerprint() =>
-        System.Text.Json.JsonSerializer.Serialize(new { _options.Folders, _options.Extensions, _options.MinDuration });
+        System.Text.Json.JsonSerializer.Serialize(new { _options.Folders, _options.Extensions, _options.MinDuration,
+            Breaks = breakSources?.Invoke().Select(s => new { s.Path, s.Scope }) });
 
     private async ValueTask<Snapshot> EnsureSnapshotAsync(CancellationToken cancellationToken)
     {
-        if (_options.Folders.Count == 0)
+        if (!IsConfigured)
         {
             return Empty;
         }
@@ -225,7 +228,13 @@ public sealed class FileSystemMediaLibrary(
                 }
             }
 
-            logger.LogInformation("File system library scanned: {Count} items across {Folders} folder(s).", items.Count, _options.Folders.Count);
+            if (breakSources is not null)
+            {
+                var extra = breakSources().Where(s => !_options.Folders.Any(f => !f.IsLibrary &&
+                    (AdBreakPaths.Same(f.Path, s.Path) || AdBreakPaths.IsUnder(s.Path, f.Path))));
+                items.AddRange(await ReadBreakSourcesAsync(extra, probe, cancellationToken).ConfigureAwait(false));
+            }
+            logger.LogInformation("File system library scanned: {Count} items across {Folders} configured folder(s) and ad breaks.", items.Count, _options.Folders.Count);
             return new Snapshot(items, images, showFolders);
         }
         finally
@@ -239,11 +248,57 @@ public sealed class FileSystemMediaLibrary(
         }
     }
 
+    /// <summary>Probe a draft without adding it to the live snapshot or racing its probe cache.</summary>
+    public async Task<IReadOnlyList<MediaItem>> PreviewBreakAsync(IEnumerable<AdBreakSource> sources, CancellationToken token,
+        Action<string, string, int, int?>? progress = null)
+    {
+        await _scanLock.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            return await ReadBreakSourcesAsync(sources, new MediaProbe(_options, logger), token, progress).ConfigureAwait(false);
+        }
+        finally { _scanLock.Release(); }
+    }
+
+    private async Task<List<MediaItem>> ReadBreakSourcesAsync(IEnumerable<AdBreakSource> sources, MediaProbe probe, CancellationToken token,
+        Action<string, string, int, int?>? progress = null)
+    {
+        List<MediaItem> result = [];
+        HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
+        var paths = sources.Where(s => Path.IsPathFullyQualified(s.Path)).OrderBy(s => s.Path.Length)
+            .DistinctBy(s => (AdBreakPaths.Key(s.Path), s.Scope)).ToList();
+        List<string> trees = [];
+        foreach (var group in paths.GroupBy(s => s.Scope == AdSourceScope.File ? Path.GetDirectoryName(s.Path) : s.Path,
+                     StringComparer.OrdinalIgnoreCase))
+        {
+            token.ThrowIfCancellationRequested();
+            if (string.IsNullOrEmpty(group.Key)) continue;
+            if (trees.Any(root => AdBreakPaths.IsUnder(group.Key, root))) continue;
+            bool folder = group.Any(s => s.Scope != AdSourceScope.File);
+            bool recurse = group.Any(s => s.Scope == AdSourceScope.Tree);
+            var options = new MediaFolderOptions { Path = group.Key, Tags = ["Commercials"] };
+            try
+            {
+                void Report(string stage, int count, int? total) => progress?.Invoke(options.Path, stage, count, total);
+                Report("Finding video files", 0, null);
+                var clips = await ScanFolderAsync(options, probe, token, Report, recurse,
+                    folder ? null : group.Select(s => s.Path)).ConfigureAwait(false);
+                if (recurse) trees.Add(group.Key);
+                result.AddRange(clips.Where(clip => seen.Add(clip.Id)));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+            {
+                logger.LogWarning(ex, "Couldn't read ad break source {Path}", group.Key);
+            }
+        }
+        return result;
+    }
+
     private async Task<IReadOnlyList<MediaItem>> ScanFolderAsync(
         MediaFolderOptions folder,
         MediaProbe probe,
         CancellationToken cancellationToken,
-        Action<string, int, int?> progress)
+        Action<string, int, int?> progress, bool recursive = true, IEnumerable<string>? selected = null)
     {
         string root = Path.GetFullPath(folder.Path);
 
@@ -254,13 +309,14 @@ public sealed class FileSystemMediaLibrary(
         }
 
         HashSet<string> extensions = new(_options.Extensions, StringComparer.OrdinalIgnoreCase);
-        var enumeration = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true };
+        var enumeration = new EnumerationOptions { RecurseSubdirectories = recursive, IgnoreInaccessible = true };
 
         // As in ErsatzTV: hidden (dot) folders, folders marked .etvignore (or .ignore) and macOS "._" files are left out.
         Dictionary<string, bool> ignored = new(StringComparer.OrdinalIgnoreCase);
         List<FileInfo> files = [];
-        foreach (FileInfo file in new DirectoryInfo(root)
-            .EnumerateFiles("*", enumeration)
+        var candidates = selected?.Select(path => new FileInfo(path)).Where(file => file.Exists)
+            ?? new DirectoryInfo(root).EnumerateFiles("*", enumeration);
+        foreach (FileInfo file in candidates
             .Where(f => extensions.Contains(f.Extension) && !LocalNaming.IsResourceFork(f.Name) && !InIgnoredFolder(root, f.DirectoryName, ignored)))
         {
             cancellationToken.ThrowIfCancellationRequested();

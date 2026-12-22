@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using SchedularrTV.Core.Configuration;
 using SchedularrTV.Core.Media;
 using SchedularrTV.Core.Query;
 using SchedularrTV.Providers.FileSystem;
@@ -359,6 +360,43 @@ public sealed class LocalLibraryTests : IDisposable
         LocalImages? poster = await library.ImagesAsync(versions[0].Id);
         Assert.EndsWith("poster.jpg", poster!.Primary, StringComparison.Ordinal);
         Assert.Null(await library.ImagesAsync(loose.Id));
+    }
+
+    [Fact]
+    public async Task Break_sources_register_on_save_without_importing_siblings_or_duplicating_clips()
+    {
+        string ads = Path.Combine(_folder, "Ads");
+        string spot = Path.Combine(ads, "spot.mp4");
+        string nested = Path.Combine(ads, "Sub", "nested.mp4");
+        string ident = Path.Combine(_folder, "Station", "id.mp4");
+        var cache = new Dictionary<string, ProbeEntry>();
+        foreach (string path in new[] { spot, nested, ident, Path.Combine(_folder, "Station", "unselected.mp4") })
+        {
+            Write(path);
+            FileInfo file = new(path);
+            cache[path] = new(file.Length, file.LastWriteTimeUtc.Ticks, TimeSpan.FromSeconds(15).Ticks);
+        }
+        var options = new FileSystemLibraryOptions { CachePath = Path.Combine(_folder, "probe.json") };
+        File.WriteAllText(options.CachePath, System.Text.Json.JsonSerializer.Serialize(cache));
+        var draft = new AdBreakConfig
+        {
+            Folders = [new() { Path = ads, Scope = AdSourceScope.Direct }, new() { Path = ident, Scope = AdSourceScope.File }]
+        };
+        var saved = new AdBreakConfig();
+        var library = new FileSystemMediaLibrary(Options.Create(options), NullLogger<FileSystemMediaLibrary>.Instance,
+            breakSources: () => saved.LocalSources());
+        Assert.Equal(2, (await library.PreviewBreakAsync(draft.LocalSources(), default)).Count);
+        Assert.Empty(await library.SearchAsync(QueryExpression.All));
+        saved = draft;
+        var clips = await library.SearchAsync(QueryExpression.All);
+        Assert.Equal(2, clips.Count);
+        Assert.Contains(clips, c => c.Path == spot);
+        Assert.Contains(clips, c => c.Path == ident);
+        saved.Folders[0].Scope = AdSourceScope.Tree;
+        saved.Folders.Add(new() { Path = nested, Scope = AdSourceScope.File });
+        Assert.Equal(3, (await library.SearchAsync(QueryExpression.All)).Count);
+        saved.Folders.Clear();
+        Assert.Empty(await library.SearchAsync(QueryExpression.All));
     }
 
     [Fact]

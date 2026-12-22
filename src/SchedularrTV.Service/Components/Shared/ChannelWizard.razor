@@ -2,7 +2,6 @@
 @implements IDisposable
 @inject ConfigEditor Editor
 @inject LibraryBrowser Library
-@inject CommercialTree CommercialFolderTree
 @inject IEnumerable<IMediaSourceInfo> Sources
 @using SchedularrTV.Providers.ErsatzTv
 @inject Microsoft.Extensions.Options.IOptions<ErsatzTvOptions> ErsatzOptions
@@ -199,25 +198,15 @@
                 <h2>Ad breaks</h2>
                 @if (_creatingAdBreak)
                 {
-                    <AdBreakWizard Embedded="true" Roots="_commercialRoots" OnCreated="AdBreakCreated" OnCancel="() => _creatingAdBreak = false" />
+                    <AdBreakWizard Embedded="true" OnCreated="AdBreakCreated" OnCancel="() => _creatingAdBreak = false" />
                 }
                 else
                 {
                     <p class="hint">Pick the ad breaks this channel uses; their ads, bumpers, filler and promos are pooled.</p>
                     <AdBreakPicker Values="_adBreaks" ValuesChanged="v => _adBreaks = v" EmptyText="@(Editor.Working.Settings.DefaultAdBreaks is { Count: > 0 } defaults ? $"None: uses the defaults ({string.Join(", ", defaults)})" : "None: breaks stay empty (black)")" />
-                    @if (_commercialRoots.Count > 0)
-                    {
-                        <button class="btn btn-sm" type="button" @onclick="() => _creatingAdBreak = true">
-                            <Icon Name="plus" Size="13" />New ad break from a folder
-                        </button>
-                    }
-                    else
-                    {
-                        <p class="hint">
-                            No commercials found. Add them in <strong>Settings → Commercials library</strong>, then set up ad
-                            breaks under <strong>Ad Breaks</strong>.
-                        </p>
-                    }
+                    <button class="btn btn-sm" type="button" @onclick="() => _creatingAdBreak = true">
+                        <Icon Name="plus" Size="13" />New ad break
+                    </button>
                     <p class="hint">Change them later on the channel's Ad breaks tab.</p>
                 }
                 break;
@@ -422,7 +411,6 @@
     private bool _midRoll;
 
     private List<string>? _adBreaks;
-    private IReadOnlyList<CommercialFolder> _commercialRoots = [];
     private bool _creatingAdBreak;
 
     private bool _addBlock;
@@ -486,15 +474,6 @@
             _loading = false;
             Watch(false);
             if (CurrentStep == 2) StateHasChanged();
-        }
-
-        try
-        {
-            _commercialRoots = await CommercialFolderTree.GetRootsAsync();
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            _commercialRoots = [];
         }
 
         // With a single ad break about (and no defaults to fall back on), it's very likely the one this channel wants.

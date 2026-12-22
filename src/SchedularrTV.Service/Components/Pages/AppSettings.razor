@@ -2,6 +2,7 @@
 @using SchedularrTV.Hosting
 @using SchedularrTV.Service.Hosting
 @inject AppRuntime Runtime
+@inject SchedulerConfigProvider Schedule
 @inject AppSettingsForm Form
 @inject OnboardingState Onboarding
 @inject IJSRuntime JS
@@ -114,6 +115,24 @@ else if (_saved && !Form.IsDirty)
 <div class="card" id="commercials">
     <div class="card-head"><h2>Commercials library</h2></div>
     <FolderSettings Form="Form" Changed="Edited" />
+    @if (Schedule.Current.AdBreaks.Any(pair => pair.Value.LocalSources().Any()))
+    {
+        <details>
+            <summary>Sources registered by ad breaks</summary>
+            <p class="hint">Edit these files and folders in the ad break that uses them.</p>
+            @foreach (var (name, adBreak) in Schedule.Current.AdBreaks)
+            {
+                @foreach (var source in adBreak.LocalSources())
+                {
+                    <div class="row row-wrap">
+                        <a href="@AdBreaks.Href(name)">@name</a>
+                        <code style="overflow-wrap:anywhere">@source.Path</code>
+                        <span class="muted">@(source.Scope switch { AdSourceScope.File => "File", AdSourceScope.Direct => "Folder only", _ => "Includes subfolders" })</span>
+                    </div>
+                }
+            }
+        </details>
+    }
 </div>
 
 <div class="card" id="hardware">

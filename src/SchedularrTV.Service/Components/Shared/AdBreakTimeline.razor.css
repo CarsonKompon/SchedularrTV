@@ -20,5 +20,5 @@
 .abt-dur { color: var(--faint); font-variant-numeric: tabular-nums; }
 .abt-dot { display: inline-block; width: 9px; height: 9px; flex: none; }
 
-.abt-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; }
+.abt-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; margin-top: 14px; }
 .abt-legend > span { display: inline-flex; align-items: center; gap: 5px; }

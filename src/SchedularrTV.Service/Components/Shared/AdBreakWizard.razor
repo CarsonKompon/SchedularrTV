@@ -1,4 +1,4 @@
-@* Creates an ad break: its name and the folder holding everything for it, then which folders inside get a job of their own. *@
+@inject CommercialTree Tree
 @inject ConfigEditor Editor
 
 @if (Embedded)
@@ -26,7 +26,17 @@ else
 }
 
 @code {
-    [Parameter] public IReadOnlyList<CommercialFolder> Roots { get; set; } = [];
+    private IReadOnlyList<CommercialFolder> Roots = [];
+    private bool _loading;
+
+    private async Task ChooseTree()
+    {
+        _simple = false;
+        if (_loading || Roots.Count > 0) return;
+        _loading = true;
+        try { Roots = await Tree.GetRootsAsync(); }
+        finally { _loading = false; }
+    }
 
     /// <summary>Called with the new ad break's name once it's added (unsaved).</summary>
     [Parameter] public EventCallback<string> OnCreated { get; set; }
@@ -36,7 +46,13 @@ else
     /// <summary>Shown inside another wizard (the new channel one) rather than as a dialog of its own.</summary>
     [Parameter] public bool Embedded { get; set; }
 
-    private static readonly string[] Steps = ["Name and folder", "Folders inside it", "Ready"];
+    private static readonly string[] SimpleSteps = ["Setup", "Add sources", "Ready"];
+    private static readonly string[] TreeSteps = ["Setup", "Folders inside it", "Ready"];
+    private string[] Steps => _simple ? SimpleSteps : TreeSteps;
+    private bool _simple = true;
+    private bool _busy;
+    private readonly AdBreakConfig _draft = new();
+    private IReadOnlyList<MediaItem> _clips = [];
 
     private int _step;
     private string _name = "";
@@ -55,11 +71,24 @@ else
         switch (_step)
         {
             case 0:
-                <h2>Name it and pick its folder</h2>
+                <h2>How are your clips organized?</h2>
                 <label class="field">
                     <span>Ad break name</span>
                     <input type="text" value="@_name" placeholder="Any channel, Kids channel…" @oninput="e => _name = e.Value?.ToString() ?? string.Empty" />
                 </label>
+                <div class="wizard-choices">
+                    <button type="button" class="wizard-choice @(_simple ? "on" : "")" aria-pressed="@_simple.ToString().ToLowerInvariant()" @onclick="() => _simple = true">
+                        <strong><Icon Name="film" /> Simple setup</strong>
+                        <span>Pick files or folders for each category, anywhere on disk.</span>
+                    </button>
+                    <button type="button" class="wizard-choice @(!_simple ? "on" : "")" aria-pressed="@((!_simple).ToString().ToLowerInvariant())" @onclick="ChooseTree">
+                        <strong><Icon Name="folder" /> Folder tree</strong>
+                        <span>Start with one library folder and detect roles from subfolder names.</span>
+                    </button>
+                </div>
+                @if (_simple) { break; }
+                @if (_loading) { <p class="hint">Reading library folders…</p> break; }
+                @if (Roots.Count == 0) { <p class="hint">No library folders yet. Use Simple setup to add folders directly, or add a commercials library in App settings.</p> break; }
                 <div class="field">
                     <span>Folder with all of its commercials (and its bumpers, filler and promos)</span>
                     <FolderTreePicker Roots="Roots" Selected="@_root?.Path" SelectedChanged="PickRoot" />
@@ -73,6 +102,9 @@ else
                 }
                 break;
 
+            case 1 when _simple:
+                <AdBreakSimple Wizard AdBreak="_draft" ClipsChanged="clips => _clips = clips" BusyChanged="busy => _busy = busy" />
+                break;
             case 1:
                 <h2>Folders inside @_root?.Name</h2>
                 @if (_suggestions.Count == 0)
@@ -106,6 +138,23 @@ else
 
             default:
                 <h2>Ready to create @_name.Trim()</h2>
+                @if (_simple)
+                {
+                    <ul class="checklist">
+                        @foreach (var source in _draft.Sources())
+                        {
+                            <li><Icon Name="@(source.Scope == AdSourceScope.File ? "film" : "folder")" Size="15" />
+                                <span>@AdBreakFolderJobs.Explicit(_draft, source.Path)?.Label · <code>@source.Path</code></span></li>
+                        }
+                        @foreach (var season in _draft.Seasons)
+                        {
+                            var title = string.IsNullOrWhiteSpace(season.Name) ? season.Describe() : $"{season.Name} · {season.Describe()}";
+                            <li><Icon Name="calendar" Size="15" /><span>@title · @season.Sources.Count @(season.Sources.Count == 1 ? "source" : "sources") @(!season.Enabled ? "(disabled)" : "")</span></li>
+                        }
+                    </ul>
+                    <AdBreakTimeline Name="@_name" AdBreak="_draft" Clips="_clips" />
+                    break;
+                }
                 <ul class="checklist">
                     <li><Icon Name="folder" Size="15" /><span>Everything in <strong>@_root?.Name</strong> plays as ads</span></li>
                     @foreach (FolderSuggestion suggestion in _suggestions.Where(_accepted.Contains))
@@ -142,7 +191,7 @@ else
             }
             else
             {
-                <button class="btn btn-primary" type="button" @onclick="Next">Next<Icon Name="chevron-right" Size="14" /></button>
+                <button class="btn btn-primary" type="button" disabled="@_busy" @onclick="Next">Next<Icon Name="chevron-right" Size="14" /></button>
             }
         </div>
     };
@@ -152,7 +201,10 @@ else
         : Editor.Working.AdBreaks.ContainsKey(_name.Trim()) ? $"An ad break called \"{_name.Trim()}\" already exists."
         : null;
 
-    private string? Problem => _step == 0 ? NameProblem ?? (_root is null ? "Pick the folder its clips are in." : null) : null;
+    private string? Problem => _step == 0 ? NameProblem ?? (!_simple && _root is null ? "Pick the folder its clips are in." : null)
+        : _step != 1 || !_simple ? null
+        : !_draft.AllSources().Any() ? "Add at least one file or folder."
+        : _draft.Seasons.Select(s => s.Problem()).FirstOrDefault(problem => problem is not null);
 
     private void PickRoot(CommercialFolder folder)
     {
@@ -169,13 +221,13 @@ else
     private void Next()
     {
         _tried = true;
-        if (Problem is not null || _root is null)
+        if (Problem is not null)
         {
             return;
         }
 
         _tried = false;
-        if (_step == 0)
+        if (_step == 0 && !_simple && _root is not null)
         {
             AdBreakConfig start = AdBreakFolderJobs.FromRoot(_root, [], seasonal: false);
             _suggestions = AdBreakFolderJobs.Suggest(start, Roots, max: 60, within: _root.Path, temporal: Temporal);
@@ -190,6 +242,7 @@ else
 
     private void Back()
     {
+        _busy = false;
         _tried = false;
         _step--;
     }
@@ -204,7 +257,7 @@ else
 
     private async Task Create()
     {
-        if (_root is null || NameProblem is not null)
+        if ((!_simple && _root is null) || NameProblem is not null)
         {
             _step = 0;
             _tried = true;
@@ -212,7 +265,7 @@ else
         }
 
         string name = _name.Trim();
-        Editor.Working.AdBreaks[name] = AdBreakFolderJobs.FromRoot(_root, _suggestions.Where(_accepted.Contains), _seasonal);
+        Editor.Working.AdBreaks[name] = _simple ? _draft : AdBreakFolderJobs.FromRoot(_root!, _suggestions.Where(_accepted.Contains), _seasonal);
         Editor.MarkDirty();
         await OnCreated.InvokeAsync(name);
     }

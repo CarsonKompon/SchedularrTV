@@ -8,9 +8,19 @@
         <h2>Preview</h2>
         <span class="muted">An example half-hour slot: a 22-minute show with two mid-rolls, then the break before the next show.</span>
         <div class="spacer"></div>
+        @if (AdBreak.Seasons.Count > 0)
+        {
+            <label>Preview date <input type="date" @bind="_date" @bind:after="Rebuild" /></label>
+        }
         <button class="btn btn-sm" type="button" disabled="@(_clips is null)" @onclick="Shuffle"><Icon Name="refresh" Size="14" />Shuffle</button>
     </div>
 
+    @if (AdBreak.Seasons.Count > 0)
+    {
+        var active = AdBreak.Seasons.Where(s => s.Matches(PreviewTime, Editor.Working.Settings.TemporalTags))
+            .Select(s => string.IsNullOrWhiteSpace(s.Name) ? s.Describe() : s.Name).ToList();
+        <p class="hint">Seasonal Ads: @(active.Count == 0 ? "No matching seasons" : string.Join(", ", active))</p>
+    }
     @if (AdBreak.Folders.Any(folder => folder.Role is AdFolderRole.BlockStart or AdFolderRole.BlockEnd))
     {
         <p class="hint">Block start/end clips play once at the block's boundaries, outside this per-show break preview.
@@ -78,16 +88,28 @@
 @code {
     [Parameter, EditorRequired] public string Name { get; set; } = "";
     [Parameter, EditorRequired] public AdBreakConfig AdBreak { get; set; } = new();
+    [Parameter] public IReadOnlyList<MediaItem>? Clips { get; set; }
 
     private IReadOnlyList<MediaItem>? _clips;
     private IReadOnlyList<PreviewSegment> _segments = [];
     private int _seed = 1;
+    private DateOnly? _date;
+    private DateTimeOffset PreviewTime
+    {
+        get
+        {
+            var now = TimeZoneInfo.ConvertTime(Clock.GetUtcNow(), SchedulingEngine.ResolveTimeZone(Editor.Working.Settings.TimeZone));
+            return AdBreak.Seasons.Count > 0 && _date is { } date
+                ? new DateTimeOffset(date.ToDateTime(TimeOnly.FromDateTime(now.DateTime)), now.Offset) : now;
+        }
+    }
 
     protected override async Task OnInitializedAsync()
     {
         try
         {
-            _clips = await Library.GetClipsAsync();
+            if (Clips is null && AdBreak.LocalSources().Any()) return;
+            _clips = Clips ?? await Library.GetClipsAsync();
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -98,7 +120,12 @@
     }
 
     // The ad break is edited in place, so the preview follows every change.
-    protected override void OnParametersSet() => Rebuild();
+    protected override void OnParametersSet()
+    {
+        if (AdBreak.Seasons.Count > 0) _date ??= DateOnly.FromDateTime(PreviewTime.Date);
+        if (Clips is not null) _clips = Clips;
+        Rebuild();
+    }
 
     private void Shuffle()
     {
@@ -115,7 +142,7 @@
 
         try
         {
-            _segments = AdBreakPreview.Build(Name, AdBreak, Editor.Working.Settings, _clips, Clock.GetLocalNow(), _seed);
+            _segments = AdBreakPreview.Build(Name, AdBreak, Editor.Working.Settings, _clips, PreviewTime, _seed);
         }
         catch (Exception ex) when (ex is SchedularrTV.Core.Query.QueryParseException or SchedulerConfigException or FormatException or ArgumentException)
         {

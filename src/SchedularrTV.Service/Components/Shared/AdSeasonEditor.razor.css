@@ -1,0 +1,5 @@
+.ad-season { padding: 12px; margin-bottom: 12px; background: var(--panel); border: 1px solid var(--line); }
+.season-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(165px, 100%), 1fr)); gap: 10px; margin-top: 10px; }
+.season-fields .field, .ad-season .check { margin: 0; min-width: 0; }
+.season-fields input, .season-fields select { min-width: 0; max-width: 100%; }
+.ad-season .hint { margin: 10px 0 0; }

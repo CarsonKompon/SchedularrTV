@@ -1,8 +1,23 @@
 # Configure breaks and promos
 
-An **ad break** is a reusable set of folders from your commercials libraries: which folders hold ads, which hold bumpers, which hold filler, and which hold promos. Channels then pick one or more ad breaks on their **Ad breaks** tab, for example an "Any channel" set plus a "Kids channel" set. Their clips are pooled.
+An **ad break** is a reusable set of files and folders for commercials, bumpers, filler and promos. Channels can pick one or more sets on their **Ad breaks** tab, for example an "Any channel" set plus a "Kids channel" set. Their clips are pooled.
 
 ## Create an ad break
+
+### Simple setup
+
+1. Open **Programming → Ad breaks → New ad break**. Name it, keep **Simple setup** selected and choose **Next**.
+2. Under each category you need, use **Add folder** or **Add files**. You can mix sources on different drives. From another computer, use **Enter paths** with one full path on the scheduler's computer per line. No copying or shared parent folder is required.
+3. Check the clip counts and durations. Turn off **Search subfolders** to use only the videos directly in a folder. A more specific assignment takes priority: for example, a single bumper inside your ads folder plays as a bumper. **Rescan** checks the files again.
+4. Choose where bumpers play. For promos, select a type such as **Up Next** for loose clips, or **Detect by subfolder** for a folder organized by promo type. Expand **Block intros & outros** for block-specific clips.
+5. For date-specific commercials, expand **Seasonal Ads** and choose **Add season**. Give it an optional name, choose when it plays, then add files, folders or server paths to that season.
+6. Choose **Next** to preview, then **Create ad break** and **Save changes**. Assign the break to a channel on its **Ad breaks** tab.
+
+Saving automatically registers the selected sources with the local commercials library. An individual file doesn't import its neighbours. See **Settings → Commercials library → Sources registered by ad breaks**. Removing a source doesn't delete media. Sources still used by other breaks or configured separately in Settings remain available.
+
+Switch between **Simple setup** and **Folder tree** in the editor at any time. Both edit the same configuration. Individual files are listed separately in the tree. The YAML `scope` on each source is `file`, `direct` (folder only), or `tree` (including subfolders). Omit it for an existing library folder, or use `library_direct` to limit that folder without registering a local scan.
+
+### Folder tree
 
 1. Add clip folders under **App settings → Commercials library** and select **Save**.
 2. Open **Programming → Ad Breaks** and select **Create**.
@@ -81,6 +96,14 @@ The top of each ad break shows an example half-hour slot: a 22-minute show split
 Block start/end clips are outside this per-show preview; inspect a built block in the schedule to see them.
 
 ## Match seasonal commercials
+
+### Simple setup: Seasonal Ads
+
+Choose a month, season of the year, holiday, weekday, specific date or inclusive date range. For dates and ranges, leave **Repeat every year** checked for recurring events (including December into January), or clear it for a one-time campaign. Holidays follow the windows in **Channel defaults → Seasonal tags and holidays**.
+
+Matching ads mix with regular commercials. A seasonal clip inside a regular commercials folder is reserved for its seasons. If several seasons include it, any enabled match makes it eligible. Use **Preview date** to check which seasons apply and see an example break.
+
+### Folder tree: Seasonal folders
 
 Turn on **Seasonal folders** in the ad break's settings. Clips inside a folder named for a month, season, holiday or date (`December`, `Winter`, `Christmas`, `12-25`, `2026-12-25`) then only play at that time; everything else (including an `Any Time` folder) plays all year. The tree shows greyed-out example folders under each ads, bumpers or filler folder. Holidays come from **Channel defaults → Seasonal tags and holidays**.
 
