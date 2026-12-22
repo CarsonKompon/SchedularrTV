@@ -8,9 +8,15 @@ public static class MirrorChannels
         channel.Disabled != true && (channel.MirrorOf is null || config.Channels.Any(c =>
             c.Disabled != true && c.MirrorOf is null && string.Equals(c.Id, channel.MirrorOf, StringComparison.OrdinalIgnoreCase)));
 
-    public static TimeSpan Lookback(this SchedulerConfig config, ChannelConfig source) =>
+    private static IEnumerable<TimeSpan> Delays(SchedulerConfig config, ChannelConfig source) =>
         config.Channels.Where(c => c.Disabled != true && string.Equals(c.MirrorOf, source.Id, StringComparison.OrdinalIgnoreCase))
-            .Max(c => c.MirrorDelay) ?? TimeSpan.Zero;
+            .Select(c => c.MirrorDelay ?? TimeSpan.Zero);
+
+    public static TimeSpan Lookback(this SchedulerConfig config, ChannelConfig source) =>
+        Delays(config, source).Where(d => d > TimeSpan.Zero).DefaultIfEmpty().Max();
+
+    public static TimeSpan Lookahead(this SchedulerConfig config, ChannelConfig source) =>
+        -Delays(config, source).Where(d => d < TimeSpan.Zero).DefaultIfEmpty().Min();
 
     // Expand only after planning: a mirror never advances playback cursors or rolls its own breaks.
     public static IReadOnlyList<ChannelSchedule> Expand(SchedulerConfig config, IReadOnlyList<ChannelSchedule> schedules)

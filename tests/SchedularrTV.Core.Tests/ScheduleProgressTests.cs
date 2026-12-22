@@ -182,6 +182,29 @@ public sealed class ScheduleProgressTests
     }
 
     [Fact]
+    public async Task Negative_mirror_extends_the_existing_source_beyond_the_guide_horizon()
+    {
+        var clock = new TestClock(new DateTimeOffset(2026, 9, 24, 1, 15, 0, TimeSpan.Zero));
+        using var fixture = new Fixture(new ControlledLibrary(false), clock: clock);
+        var initial = await fixture.Coordinator.RebuildAsync(true, true, CancellationToken.None);
+        var shift = TimeSpan.FromHours(-3);
+        fixture.Save(config => config.Channels.Add(new ChannelConfig
+        {
+            Id = "east", Name = "East", Number = 3, MirrorOf = "FIRST", MirrorDelay = shift
+        }));
+        var schedules = await fixture.Coordinator.RebuildAsync(true, true, CancellationToken.None, onlyChanged: true);
+        Assert.Equal(initial[0].Entries, schedules[0].Entries.Take(initial[0].Entries.Count));
+        Assert.True(schedules[2].End >= clock.Now.AddHours(1));
+        Assert.Contains(schedules[2].Entries, e => e.Start <= clock.Now && e.End > clock.Now);
+        Assert.Equal(schedules[0].Entries.Select(e => e with { Start = e.Start + shift }), schedules[2].Entries);
+
+        clock.Now += TimeSpan.FromMinutes(45);
+        await fixture.Coordinator.RefreshAsync();
+        Assert.Contains(fixture.Publisher.Latest[0].Entries, e => e.Start <= clock.Now && e.End > clock.Now);
+        Assert.True(fixture.Publisher.Latest[2].End >= clock.Now.AddHours(1));
+    }
+
+    [Fact]
     public async Task Adding_a_delayed_mirror_keeps_the_live_plan_and_replays_history_across_rebuilds()
     {
         var clock = new TestClock(new DateTimeOffset(2026, 9, 24, 1, 15, 0, TimeSpan.Zero));
@@ -286,7 +309,7 @@ public sealed class ScheduleProgressTests
     [Theory]
     [InlineData("missing", 0)]
     [InlineData("west", 0)]
-    [InlineData("east", -1)]
+    [InlineData("east", -10081)]
     [InlineData("east", 10081)]
     public void Invalid_mirror_sources_and_delays_are_rejected(string source, int minutes)
     {

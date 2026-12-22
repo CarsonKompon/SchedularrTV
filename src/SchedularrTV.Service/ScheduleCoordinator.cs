@@ -379,6 +379,12 @@ public sealed class ScheduleCoordinator(
                 || _failures.ContainsKey(channel.Id)
                 || !_builtInputs.TryGetValue(channel.Id, out string? built) || built != inputs[channel.Id])
                 .Select(channel => channel.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            // A new or advanced mirror can need more future programming from an unchanged
+            // source. Extend its published plan without replacing the existing entries.
+            var extend = active.Where(c => affected.Contains(c.Id) && c.MirrorOf is not null && c.MirrorDelay < TimeSpan.Zero)
+                .Select(c => c.MirrorOf!).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            extend.ExceptWith(affected);
+            affected.UnionWith(extend);
             var builtInputs = new Dictionary<string, string>(_builtInputs, StringComparer.OrdinalIgnoreCase);
             bool lineupChanged = !previousById.Keys.SequenceEqual(inputs.Keys, StringComparer.OrdinalIgnoreCase);
             string pluginInputs = PluginInputs(config);
@@ -435,7 +441,7 @@ public sealed class ScheduleCoordinator(
                     long started = System.Diagnostics.Stopwatch.GetTimestamp();
                     try
                     {
-                        bool channelReplan = replan || !_builtInputs.TryGetValue(channel.Id, out string? previousInputs)
+                        bool channelReplan = (replan && !extend.Contains(channel.Id)) || !_builtInputs.TryGetValue(channel.Id, out string? previousInputs)
                             || previousInputs != inputs[channel.Id];
                         var schedule = plan
                             ? await BuildChannelAsync(config, channel, now, channelReplan, token,
@@ -924,7 +930,7 @@ public sealed class ScheduleCoordinator(
 
         // Measured from "now" rather than from the resume point, so topping up adds the interval that
         // has elapsed instead of another full horizon on top of the plan that is already there.
-        DateTimeOffset end = now + config.Settings.Horizon;
+        DateTimeOffset end = now + config.Settings.Horizon + config.Lookahead(channel);
         DateTimeOffset alignedEnd = SchedulingEngine.AlignToGrid(config, channel, end);
         if (alignedEnd < end)
         {

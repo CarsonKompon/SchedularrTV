@@ -282,7 +282,7 @@
                     <li><Icon Name="radio" Size="15" /><span>Channel <strong>@_number</strong>, “@_name.Trim()”</span></li>
                     @if (Draft.MirrorOf is { } sourceId)
                     {
-                        <li><Icon Name="clock" Size="15" /><span>Mirrors @(Editor.FindChannel(sourceId)?.Name ?? sourceId) · +@DurationText.Format(Draft.MirrorDelay ?? TimeSpan.Zero)</span></li>
+                        <li><Icon Name="clock" Size="15" /><span>Mirrors @(Editor.FindChannel(sourceId)?.Name ?? sourceId) · @DurationText.FormatShift(Draft.MirrorDelay)</span></li>
                     }
                     else
                     {

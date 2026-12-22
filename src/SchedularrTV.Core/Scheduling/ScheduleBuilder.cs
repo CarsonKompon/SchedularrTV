@@ -102,7 +102,7 @@ public sealed class ScheduleBuilder
             try
             {
                 ChannelSchedule schedule = await _engine
-                    .BuildAsync(config, channel, start - config.Lookback(channel), end, cancellationToken)
+                    .BuildAsync(config, channel, start - config.Lookback(channel), end + config.Lookahead(channel), cancellationToken)
                     .ConfigureAwait(false);
 
                 schedules.Add(schedule);

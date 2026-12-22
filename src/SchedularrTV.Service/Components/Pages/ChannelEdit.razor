@@ -42,7 +42,7 @@ else
                 }
                 @if (_channel.MirrorOf is not null)
                 {
-                    <span class="pill pill-muted">Mirror · +@DurationText.Format(_channel.MirrorDelay ?? TimeSpan.Zero)</span>
+                    <span class="pill pill-muted">Mirror · @DurationText.FormatShift(_channel.MirrorDelay)</span>
                 }
                 else
                 {

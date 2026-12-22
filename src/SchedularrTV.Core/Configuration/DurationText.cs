@@ -26,6 +26,17 @@ public static class DurationText
         }
     }
 
+    public static string FormatShift(TimeSpan? value)
+    {
+        var shift = value ?? TimeSpan.Zero;
+        var magnitude = shift.Duration();
+        // A clock-style hh:mm:ss alone would drop whole days from a multi-day shift.
+        var text = magnitude.Days > 0 && magnitude.Ticks % TimeSpan.TicksPerHour != 0
+            ? $"{magnitude.Days}d {Format(magnitude - TimeSpan.FromDays(magnitude.Days))}"
+            : Format(magnitude);
+        return (shift < TimeSpan.Zero ? "-" : "+") + text;
+    }
+
     /// <summary>Renders the shortest unambiguous form, matching how the samples are written.</summary>
     public static string Format(TimeSpan? value)
     {

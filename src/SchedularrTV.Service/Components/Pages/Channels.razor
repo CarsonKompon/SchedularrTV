@@ -177,7 +177,7 @@
             {
                 <div class="meta-row">
                     <span class="meta-chip">Mirrors <strong>@(Editor.FindChannel(sourceId)?.Name ?? sourceId)</strong></span>
-                    <span class="meta-chip"><Icon Name="clock" Size="13" />+@DurationText.Format(channel.MirrorDelay ?? TimeSpan.Zero)</span>
+                    <span class="meta-chip"><Icon Name="clock" Size="13" />@DurationText.FormatShift(channel.MirrorDelay)</span>
                 </div>
             }
             else

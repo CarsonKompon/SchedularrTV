@@ -300,8 +300,8 @@ public static class SchedulerConfigLoader
                 var source = config.Channels.FirstOrDefault(c => string.Equals(c.Id, sourceId, StringComparison.OrdinalIgnoreCase));
                 if (source is null || source.MirrorOf is not null)
                     errors.Add($"{scope}.mirror_of: choose an existing non-mirror channel.");
-                if (channel.MirrorDelay is { } delay && (delay < TimeSpan.Zero || delay > TimeSpan.FromDays(7)))
-                    errors.Add($"{scope}.mirror_delay: choose a delay between zero and seven days.");
+                if (channel.MirrorDelay is { } delay && (delay < TimeSpan.FromDays(-7) || delay > TimeSpan.FromDays(7)))
+                    errors.Add($"{scope}.mirror_delay: choose a shift of up to seven days earlier or later.");
                 continue;
             }
             if (channel.Disabled == true) continue;
