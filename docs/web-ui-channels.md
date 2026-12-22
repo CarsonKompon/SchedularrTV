@@ -23,7 +23,9 @@ For plugin channels such as IPTV and Streamers, clear **Include in schedule and 
 
 In the first step of **Guided setup**, give the feed its own name and number. Under **Programming source**, choose **Mirror** followed by the source channel. Set **Mirror delay** to `180` minutes for a West Coast feed, or `0` for a simulcast. You can change both in **General**. Mirrors repeat the source's programmes and breaks with their own branding and playback settings. Choose a scheduled channel as the source; mirrors cannot point to other mirrors.
 
-The scheduler keeps enough history for the longest delay (up to seven days). When no earlier schedule is available, such as after a restart, it plans the missing hours from the source's programming rules.
+Search by channel name or number, or look for the channel logo. Negative delays air the source earlier: with `-180`, the source's 8 PM show airs at 5 PM on the mirror. You can shift up to seven days in either direction.
+
+The scheduler plans ahead for early feeds and keeps enough history for delayed feeds. When no earlier schedule is available, such as after a restart, it plans the missing hours from the source's programming rules.
 
 ## Refresh the guide
 

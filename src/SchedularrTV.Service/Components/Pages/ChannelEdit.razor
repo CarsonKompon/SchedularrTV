@@ -113,7 +113,6 @@ else
                        @onchange="e => { _channel.Disabled = e.Value is true ? null : true; Editor.MarkDirty(); }" />
                 Include channel in schedule and guide
             </label>
-            <MirrorSettings Channel="_channel" Changed="Editor.MarkDirty" />
             <div class="grid grid-3">
                 <label class="field">
                     <span>Name</span>
@@ -148,9 +147,11 @@ else
                 <label class="field">
                     <span>Time zone <span class="opt">(blank = global)</span></span>
                     <input type="text" value="@_channel.TimeZone" placeholder="@Editor.Working.Settings.TimeZone"
-                           @onchange="e => { _channel.TimeZone = Text(e); Editor.MarkDirty(); }" />
+                            @onchange="e => { _channel.TimeZone = Text(e); Editor.MarkDirty(); }" />
                 </label>
             </div>
+
+            <MirrorSettings Channel="_channel" Changed="Editor.MarkDirty" />
 
             <div class="field">
                 <span>Logo</span>

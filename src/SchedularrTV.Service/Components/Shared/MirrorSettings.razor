@@ -7,27 +7,43 @@
 else if (Sources.Any())
 {
     <div class="grid grid-2">
-        <label class="field">
-            <span>Programming source</span>
-            <select value="@(SelectedSource ?? "")" @onchange="SetSource">
-                <option value="">Own schedule</option>
-                @foreach (var source in Sources)
-                {
-                    <option value="@source.Id">Mirror @source.Number · @source.Name @(source.Disabled == true ? "(disabled)" : "")</option>
-                }
-            </select>
-        </label>
+        <div class="field">
+            <span id="@(_pickerId + "-label")">Programming source</span>
+            <button type="button" class="source-trigger" popovertarget="@_pickerId" @onclick="() => _search = string.Empty"
+                    aria-labelledby="@($"{_pickerId}-label {_pickerId}-value")">
+                <span class="source-name" id="@(_pickerId + "-value")">@SourceLabel(SelectedSource)</span>
+                <Icon Name="chevron-down" Size="16" />
+            </button>
+            <div class="source-picker" id="@_pickerId" popover="auto">
+                <input type="search" autofocus aria-label="Search channels" placeholder="Search by name or number…"
+                       @bind="_search" @bind:event="oninput" />
+                <div class="source-list">
+                    @if (string.IsNullOrWhiteSpace(_search))
+                    {
+                        @Option(null)
+                    }
+                    @foreach (var source in Sources.Where(Matches))
+                    {
+                        @Option(source)
+                    }
+                    @if (!string.IsNullOrWhiteSpace(_search) && !Sources.Any(Matches))
+                    {
+                        <div class="muted">No matching channels</div>
+                    }
+                </div>
+            </div>
+        </div>
         @if (Channel.MirrorOf is not null)
         {
             <label class="field">
                 <span>Mirror delay (minutes)</span>
-                <input type="number" min="0" max="10080" @bind:get="DelayMinutes" @bind:set="SetDelay" />
+                <input type="number" min="-10080" max="10080" @bind:get="DelayMinutes" @bind:set="SetDelay" />
             </label>
         }
     </div>
     @if (Channel.MirrorOf is not null)
     {
-        <p class="hint">Repeats the source schedule including breaks. Use 180 for a three-hour delay, or 0 for a simulcast. Maximum: seven days. Disabling the source takes this feed off air.</p>
+        <p class="hint">Use −180 to air three hours earlier, 0 for a simulcast, or 180 to air three hours later. Shift up to seven days either way. Breaks follow the source. Disabling the source takes this feed off air.</p>
     }
 }
 
@@ -36,19 +52,45 @@ else if (Sources.Any())
     [Parameter] public EventCallback Changed { get; set; }
     private IEnumerable<ChannelConfig> Sources => Editor.Working.Channels
         .Where(c => c.MirrorOf is null && c.Id != Channel.Id).OrderBy(c => c.Number);
-    private string? SelectedSource => Sources.FirstOrDefault(c => string.Equals(c.Id, Channel.MirrorOf, StringComparison.OrdinalIgnoreCase))?.Id;
+    private readonly string _pickerId = $"mirror-{Guid.NewGuid():N}";
+    private string _search = "";
+    private ChannelConfig? SelectedSource => Sources.FirstOrDefault(IsSelected);
+    private bool IsSelected(ChannelConfig? source) => string.Equals(source?.Id, Channel.MirrorOf, StringComparison.OrdinalIgnoreCase);
+    private bool Matches(ChannelConfig source) => string.IsNullOrWhiteSpace(_search)
+        || $"{source.Number} {source.Name}".Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase);
     private int DelayMinutes => (int)(Channel.MirrorDelay?.TotalMinutes ?? 0);
 
-    private Task SetSource(ChangeEventArgs e)
+    private RenderFragment SourceLabel(ChannelConfig? source) => @<text>
+        <span class="source-logo">
+            @if (!string.IsNullOrWhiteSpace(source?.Logo))
+            {
+                <img src="@source.Logo" alt="" loading="lazy" decoding="async" />
+            }
+            else
+            {
+                <Icon Name="@(source is null ? "calendar-clock" : "tv")" Size="17" />
+            }
+        </span>
+        <span>@(source is null ? "Own schedule" : $"Mirror {source.Number} · {source.Name}{(source.Disabled == true ? " (disabled)" : "")}")</span>
+    </text>;
+
+    private RenderFragment Option(ChannelConfig? source) => @<button type="button" class="dropdown-item" @key="source"
+        popovertarget="@_pickerId" popovertargetaction="hide" aria-pressed="@(IsSelected(source) ? "true" : "false")"
+        @onclick="() => SetSource(source)">
+        @SourceLabel(source)
+        @if (IsSelected(source)) { <Icon Name="check" Size="15" /> }
+    </button>;
+
+    private Task SetSource(ChannelConfig? source)
     {
-        Channel.MirrorOf = e.Value is string { Length: > 0 } id ? id : null;
+        Channel.MirrorOf = source?.Id;
         Channel.MirrorDelay = Channel.MirrorOf is null ? null : Channel.MirrorDelay ?? TimeSpan.FromHours(3);
         return Changed.InvokeAsync();
     }
 
     private Task SetDelay(int minutes)
     {
-        Channel.MirrorDelay = TimeSpan.FromMinutes(Math.Clamp(minutes, 0, 10080));
+        Channel.MirrorDelay = TimeSpan.FromMinutes(Math.Clamp(minutes, -10080, 10080));
         return Changed.InvokeAsync();
     }
 }
