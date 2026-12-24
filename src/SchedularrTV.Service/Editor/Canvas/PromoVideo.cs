@@ -229,13 +229,17 @@ public sealed class PromoVideoStreams(string ffmpegPath, int fps, IReadOnlyDicti
             try
             {
                 if (!process.HasExited) process.Kill(entireProcessTree: true);
+                // Kill is asynchronous. Release the source file before the render returns.
+                process.WaitForExit();
             }
             catch (InvalidOperationException)
             {
                 // Already gone.
             }
-
-            process.Dispose();
+            finally
+            {
+                process.Dispose();
+            }
         }
     }
 

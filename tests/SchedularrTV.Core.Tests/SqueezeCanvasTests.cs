@@ -129,6 +129,8 @@ public sealed class SqueezeCanvasTests
             layer.Keyframes = [new() { Width = 960, Height = 720 }, new() { At = TimeSpan.FromSeconds(0.2), Width = 480, Height = 720 }];
             var job = Job() with { SourcePath = source, SourceStart = TimeSpan.Zero, Length = TimeSpan.FromSeconds(0.5), CanvasCrop = crop };
             await new PromoRenderer().RenderAsync(canvas.Compose(job, outputHeight: 144), output);
+            // The decoder must release its input immediately, even when only half the clip was read.
+            File.Delete(source);
             await Run("ffmpeg", "-v", "error", "-y", "-ss", "0.3", "-i", output, "-frames:v", "1", frame);
             using var bitmap = SKBitmap.Decode(await File.ReadAllBytesAsync(frame));
             Assert.Equal((192, 144), (bitmap.Width, bitmap.Height));
