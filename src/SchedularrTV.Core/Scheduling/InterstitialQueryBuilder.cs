@@ -17,7 +17,8 @@ public static class InterstitialQueryBuilder
     public static QueryExpression BuildCommercials(CommercialsConfig commercials, DateTimeOffset moment, TemporalTagOptions temporalOptions) =>
         commercials.Sources is { } sources
             ? AdBreakCompiler.Pool(sources, commercials.Filter, moment, temporalOptions,
-                (commercials.TagPools ?? []).Select(pool => BuildCommercials(pool, moment, temporalOptions)))
+                (commercials.TagPools ?? []).Select(pool => AdBreakCompiler.LimitAds(
+                    BuildCommercials(pool, moment, temporalOptions), pool.MinItemDuration, pool.MaxItemDuration)))
             : Build(
             commercials.Query,
             commercials.BaseQuery,
@@ -48,7 +49,8 @@ public static class InterstitialQueryBuilder
     /// </summary>
     public static string CommercialsIdentity(CommercialsConfig commercials) =>
         commercials.Sources is { } sources
-            ? AdBreakCompiler.PoolIdentity(sources, commercials.Filter, (commercials.TagPools ?? []).Select(CommercialsIdentity))
+            ? AdBreakCompiler.PoolIdentity(sources, commercials.Filter, (commercials.TagPools ?? []).Select(pool =>
+                CommercialsIdentity(pool) + AdBreakCompiler.LengthIdentity(pool.MinItemDuration, pool.MaxItemDuration)))
             : Build(commercials.Query, commercials.BaseQuery, commercials.BaseTags, commercials.Types, false, commercials.Filter,
                 default, new TemporalTagOptions()).ToQueryString() + (commercials.AutoTemporalTags == true ? "|temporal" : "");
 

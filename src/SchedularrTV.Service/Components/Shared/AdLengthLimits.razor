@@ -1,0 +1,40 @@
+<div class="grid grid-2">
+    <label class="field">
+        <span>Minimum ad length (seconds)</span>
+        <input type="number" min="0" step="any" placeholder="No minimum"
+               @bind:get="AdBreak.Commercials?.MinItemDuration?.TotalSeconds" @bind:set="SetMinimum" />
+    </label>
+    <label class="field">
+        <span>Maximum ad length (seconds)</span>
+        <input type="number" min="0" step="any" placeholder="No maximum"
+               @bind:get="AdBreak.Commercials?.MaxItemDuration?.TotalSeconds" @bind:set="SetMaximum" />
+    </label>
+</div>
+@if (AdBreak.Commercials?.AdLengthProblem() is { } problem)
+{
+    <p class="hint warn" role="alert">@problem</p>
+}
+else
+{
+    <p class="hint">Checks the full length of each regular or seasonal ad. Bumpers, promos and filler are exempt. Leave either limit blank to skip it.</p>
+}
+
+@code {
+    [Parameter, EditorRequired] public AdBreakConfig AdBreak { get; set; } = default!;
+    [Parameter] public EventCallback Changed { get; set; }
+
+    private static TimeSpan? Duration(double? value) => value is { } seconds
+        ? TimeSpan.FromSeconds(Math.Clamp(seconds, 0, Math.Floor(TimeSpan.MaxValue.TotalSeconds))) : null;
+
+    private Task SetMinimum(double? value)
+    {
+        (AdBreak.Commercials ??= new()).MinItemDuration = Duration(value);
+        return Changed.InvokeAsync();
+    }
+
+    private Task SetMaximum(double? value)
+    {
+        (AdBreak.Commercials ??= new()).MaxItemDuration = Duration(value);
+        return Changed.InvokeAsync();
+    }
+}

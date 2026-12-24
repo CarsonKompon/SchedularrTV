@@ -170,7 +170,9 @@ A block can use its own ad breaks: open it under **Schedule** and pick them unde
 
 ## Fine tuning
 
-Ad lengths, repeats per break, tolerance, strict fit, trimming and looping are under the ad break's **Settings → Advanced**.
+Set **Minimum ad length** and **Maximum ad length** in seconds when creating an ad break or under its **Settings**. Leave either field blank for no limit on that side. For example, `15` and `30` allow files from 15 through 30 seconds, including both endpoints. The limits apply to the original file length of regular and seasonal ads in that collection, even when several collections are combined. They don't filter bumpers (including those mixed with ads), promos, filler or block intros and outros.
+
+Repeats per break, tolerance, strict fit, trimming and looping are under **Settings → Advanced**.
 
 ## Upgrading from tag-based breaks
 

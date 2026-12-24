@@ -57,21 +57,40 @@ public static class AdBreakCompiler
             }.Merge(tuning);
         }
 
-        InterstitialsConfig resolved = (block?.Interstitials ?? new InterstitialsConfig())
-            .Merge(channel.Interstitials)
+        var overrides = (block?.Interstitials ?? new InterstitialsConfig()).Merge(channel.Interstitials);
+        InterstitialsConfig resolved = overrides
             .Merge(tuning)
             .Merge(config.Settings.Interstitials);
 
         List<AdPoolSource> ads = [];
+        List<CommercialsConfig> tagAds = [];
         List<AdPoolSource> filler = [];
         List<AdPoolSource> opening = [];
         List<AdPoolSource> closing = [];
 
         foreach (AdBreakConfig adBreak in adBreaks)
         {
+            // Each collection contributes its own ads. A different collection's limits
+            // must not affect these, even when both are assigned to the same channel.
+            var min = overrides.Commercials?.MinItemDuration;
+            var max = overrides.Commercials?.MaxItemDuration;
+            // Channel/block restrictions may narrow a collection, never widen it.
+            if (adBreak.Commercials?.MinItemDuration is { } lower && (min is null || min < lower)) min = lower;
+            if (adBreak.Commercials?.MaxItemDuration is { } upper && (max is null || max > upper)) max = upper;
+            min ??= config.Settings.Interstitials?.Commercials?.MinItemDuration;
+            max ??= config.Settings.Interstitials?.Commercials?.MaxItemDuration;
+            void AddAd(AdPoolSource source) => ads.Add(source with { MinAdLength = min, MaxAdLength = max });
+
+            if (adBreak.TagRules?.Commercials is { } tags)
+            {
+                var pool = tags.Merge(null);
+                pool.MinItemDuration = min;
+                pool.MaxItemDuration = max;
+                tagAds.Add(pool);
+            }
             foreach (var season in adBreak.Seasons)
             foreach (var clip in season.Sources)
-                ads.Add(new(clip.Path, Excluded(adBreak, clip.Path, AdFolderRole.Ads), false, clip.Scope, season));
+                AddAd(new(clip.Path, Excluded(adBreak, clip.Path, AdFolderRole.Ads), false, clip.Scope, season));
 
             foreach (AdBreakFolder folder in adBreak.Folders)
             {
@@ -79,7 +98,7 @@ public static class AdBreakCompiler
                 switch (folder.Role)
                 {
                     case AdFolderRole.Ads:
-                        ads.Add(source);
+                        AddAd(source);
                         break;
                     case AdFolderRole.Filler:
                         filler.Add(source);
@@ -107,7 +126,6 @@ public static class AdBreakCompiler
             }
         }
 
-        List<CommercialsConfig> tagAds = [.. adBreaks.Select(adBreak => adBreak.TagRules?.Commercials).OfType<CommercialsConfig>()];
         List<FillerTierConfig> tagFiller = [.. adBreaks.Select(adBreak => adBreak.TagRules?.Filler).OfType<FillerTierConfig>()];
 
         CommercialsConfig commercials = resolved.Commercials!.Merge(null);
@@ -383,10 +401,24 @@ public static class AdBreakCompiler
     public static string PoolIdentity(IReadOnlyList<AdPoolSource> sources, string? filter, IEnumerable<string>? tagPools = null)
     {
         List<string> parts = [.. sources.Select(source =>
-            $"{AdBreakPaths.Key(source.Folder)}|{string.Join(",", source.Excluded.Select(e => AdBreakPaths.Key(e.Path) + e.Scope))}|{source.Seasonal}{source.Scope}{(source.Calendar is null ? "" : ":calendar")}")];
+            $"{AdBreakPaths.Key(source.Folder)}|{string.Join(",", source.Excluded.Select(e => AdBreakPaths.Key(e.Path) + e.Scope))}|{source.Seasonal}{source.Scope}{(source.Calendar is null ? "" : ":calendar")}"
+            + LengthIdentity(source.MinAdLength, source.MaxAdLength))];
         parts.Add($"filter:{filter}");
         parts.AddRange((tagPools ?? []).Select(pool => $"tags:{pool}"));
         return string.Join("||", parts);
+    }
+
+    internal static string LengthIdentity(TimeSpan? min, TimeSpan? max) =>
+        min is null && max is null ? "" : $"|length:{min?.Ticks}:{max?.Ticks}";
+
+    internal static QueryExpression LimitAds(QueryExpression pool, TimeSpan? min, TimeSpan? max)
+    {
+        if (min is null && max is null) return pool;
+        static string Seconds(TimeSpan duration) => duration.TotalSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        List<QueryExpression> clauses = [pool];
+        if (min is { } lower) clauses.Add(new FieldExpression("duration", ComparisonOperator.GreaterThanOrEqual, [Seconds(lower)]));
+        if (max is { } upper) clauses.Add(new FieldExpression("duration", ComparisonOperator.LessThanOrEqual, [Seconds(upper)]));
+        return QueryExpression.And(clauses);
     }
 
     private static QueryExpression Source(AdPoolSource source, DateTimeOffset moment, TemporalTagOptions options)
@@ -399,7 +431,7 @@ public static class AdBreakCompiler
             clauses.AddRange(Seasonal(source.Folder, moment, options));
         }
 
-        return QueryExpression.And(clauses);
+        return LimitAds(QueryExpression.And(clauses), source.MinAdLength, source.MaxAdLength);
     }
 
     /// <summary>

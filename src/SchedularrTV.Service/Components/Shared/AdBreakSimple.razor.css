@@ -1,4 +1,5 @@
 .ab-simple { min-width: 0; }
+.ad-limits { margin-top: 12px; }
 .source-group { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 14px; }
 .scan-status { position: sticky; top: 0; z-index: 2; display: grid; gap: 8px; padding: 12px; margin-bottom: 12px; background: var(--panel); border: 1px solid var(--accent); font-size: 13px; font-variant-numeric: tabular-nums; }
 .scan-status code { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--muted); font-size: 12px; direction: rtl; text-align: left; }

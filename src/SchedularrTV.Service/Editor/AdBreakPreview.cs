@@ -227,9 +227,7 @@ public static class AdBreakPreview
             _now = now;
 
             CommercialsConfig commercials = breaks.Commercials!;
-            Ads = [.. Find(InterstitialQueryBuilder.BuildCommercials(commercials, now, settings.TemporalTags))
-                .Where(item => (commercials.MinItemDuration is not { } min || item.Duration >= min)
-                               && (commercials.MaxItemDuration is not { } max || item.Duration <= max))];
+            Ads = [.. Find(InterstitialQueryBuilder.BuildCommercials(commercials, now, settings.TemporalTags))];
             Filler = breaks.Filler is { IsEnabled: true } filler ? Find(InterstitialQueryBuilder.BuildFiller(filler, now, settings.TemporalTags)) : [];
             Opening = Find(AdBreakCompiler.Pool(breaks.OpeningBumpers ?? [], null, now, settings.TemporalTags));
             Closing = Find(AdBreakCompiler.Pool(breaks.ClosingBumpers ?? [], null, now, settings.TemporalTags));

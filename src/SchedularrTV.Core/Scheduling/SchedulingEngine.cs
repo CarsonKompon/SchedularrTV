@@ -1112,8 +1112,9 @@ public sealed class SchedulingEngine(
             .GetPoolSequenceAsync(
                 InterstitialQueryBuilder.BuildCommercials(commercials, TimeZoneInfo.ConvertTime(cursor, session.TimeZone), config.Settings.TemporalTags),
                 commercials.Order ?? PlaybackOrder.Shuffle,
-                commercials.MinItemDuration,
-                commercials.MaxItemDuration,
+                // Named breaks already filter their individual ad sources before mixing in bumpers.
+                commercials.Sources is null ? commercials.MinItemDuration : null,
+                commercials.Sources is null ? commercials.MaxItemDuration : null,
                 "commercials",
                 cancellationToken,
                 InterstitialQueryBuilder.CommercialsIdentity(commercials))

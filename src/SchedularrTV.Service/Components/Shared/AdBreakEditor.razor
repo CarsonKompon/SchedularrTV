@@ -138,6 +138,7 @@
     <div class="ab-side">
         <section class="card">
             <div class="card-head"><h2>Settings</h2></div>
+            <AdLengthLimits AdBreak="AdBreak" Changed="Notify" />
             @if (!_simple)
             {
             <label class="check">
@@ -210,10 +211,6 @@
 
                 <h3>Ads</h3>
                 <div class="grid grid-2">
-                    <DurationInput Label="Shortest ad" Value="Commercials.MinItemDuration"
-                                   ValueChanged="v => { Commercials.MinItemDuration = v; return NotifyTuning(); }" />
-                    <DurationInput Label="Longest ad" Value="Commercials.MaxItemDuration"
-                                   ValueChanged="v => { Commercials.MaxItemDuration = v; return NotifyTuning(); }" />
                     <DurationInput Label="Tolerance" Value="Commercials.Tolerance" Placeholder="500ms"
                                    ValueChanged="v => { Commercials.Tolerance = v; return NotifyTuning(); }" />
                     <label class="field">

@@ -6,7 +6,12 @@ namespace SchedularrTV.Core.Configuration;
 /// </summary>
 /// <param name="Seasonal">Clips filed under a month, season, holiday or date folder only play then.</param>
 public sealed record AdPoolSource(string Folder, IReadOnlyList<AdSourceMatch> Excluded, bool Seasonal, AdSourceScope? Scope = null,
-    AdSeason? Calendar = null);
+    AdSeason? Calendar = null)
+{
+    // Applied before pooling so mixed bumpers never inherit an ad's length limits.
+    public TimeSpan? MinAdLength { get; init; }
+    public TimeSpan? MaxAdLength { get; init; }
+}
 
 public readonly record struct AdSourceMatch(string Path, AdSourceScope? Scope)
 {

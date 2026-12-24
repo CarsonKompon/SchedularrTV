@@ -1,8 +1,10 @@
 using SchedularrTV.Core.Configuration;
 using SchedularrTV.Core.Media;
+using SchedularrTV.Core.Ordering;
 using SchedularrTV.Core.Query;
 using SchedularrTV.Core.Scheduling;
 using SchedularrTV.Core.Temporal;
+using SchedularrTV.Service.Editor;
 using Xunit;
 
 namespace SchedularrTV.Core.Tests;
@@ -15,12 +17,12 @@ public class AdBreakTests
 
     private static readonly DateTimeOffset July = new(2026, 7, 10, 20, 0, 0, TimeSpan.Zero);
 
-    private static MediaItem Clip(string path) => new()
+    private static MediaItem Clip(string path, double seconds = 30) => new()
     {
         Id = path,
         Title = Path.GetFileNameWithoutExtension(path),
         Kind = MediaKind.Filler,
-        Duration = TimeSpan.FromSeconds(30),
+        Duration = TimeSpan.FromSeconds(seconds),
         Path = path
     };
 
@@ -254,6 +256,61 @@ public class AdBreakTests
         SchedulerConfig config = Config(AnyChannel());
         Assert.Null(SchedulingEngine.ResolveInterstitials(config, Channel(), null).Commercials!.Sources);
         Assert.NotNull(SchedulingEngine.ResolveInterstitials(config, Channel("Break 0"), null).Commercials!.Sources);
+    }
+
+    [Fact]
+    public async Task Ad_length_limits_include_the_endpoints_and_leave_mixed_bumpers_and_filler_alone()
+    {
+        var collection = AnyChannel();
+        collection.Commercials = new() { MinItemDuration = TimeSpan.FromSeconds(15), MaxItemDuration = TimeSpan.FromSeconds(30) };
+        var config = SchedulerConfigLoader.Parse(SchedulerConfigLoader.Serialize(Config(collection)));
+        var channel = Channel("Break 0");
+        channel.Interstitials = new() { Commercials = new() { MinItemDuration = TimeSpan.FromSeconds(5), MaxItemDuration = TimeSpan.FromMinutes(1) } };
+        channel.TimeZone = "UTC";
+        channel.PadToNearest = TimeSpan.FromMinutes(30);
+        channel.BaseRotation = new() { Include = [new() { Show = "Show" }] };
+        var clips = new[]
+        {
+            Clip($"{Root}/Ads/short.mp4", 14.99), Clip($"{Root}/Ads/min.mp4", 15),
+            Clip($"{Root}/Ads/max.mp4", 30), Clip($"{Root}/Ads/long.mp4", 30.01),
+            Clip($"{Root}/Bumpers/id.mp4", 4), Clip($"{Root}/Filler/loop.mp4", 60)
+        };
+        var breaks = SchedulingEngine.ResolvedBreaks(config, channel);
+        var ads = InterstitialQueryBuilder.BuildCommercials(breaks.Commercials!, July, new());
+        Assert.Equal([clips[1], clips[2], clips[4]], QueryEvaluator.Filter(clips, ads));
+        Assert.True(QueryEvaluator.Matches(clips[5], InterstitialQueryBuilder.BuildFiller(breaks.Filler!, July, new())));
+
+        var preview = AdBreakPreview.Build("Break 0", config.AdBreaks["Break 0"], config.Settings, clips, July, 1)
+            .SelectMany(s => s.Items).ToList();
+        Assert.Contains(preview, i => i.Kind == PreviewKind.Bumper && i.Duration == clips[4].Duration);
+        Assert.All(preview.Where(i => i.Kind == PreviewKind.Ad), i => Assert.InRange(i.Duration.TotalSeconds, 15, 30));
+
+        var library = new FakeMediaLibrary([TestMedia.Episode("Show", 1, 1, TimeSpan.FromMinutes(22)), .. clips]);
+        var plan = await new SchedulingEngine(library, new InMemoryPlaybackStateStore())
+            .BuildAsync(config, channel, July, July.AddMinutes(30));
+        Assert.Contains(plan.Entries, e => e.Item == clips[4]);
+        Assert.DoesNotContain(plan.Entries, e => e.Item == clips[0] || e.Item == clips[3]);
+    }
+
+    [Fact]
+    public void Pooled_breaks_keep_independent_limits_for_seasonal_and_tag_based_ads()
+    {
+        var first = new AdBreakConfig
+        {
+            Commercials = new() { MinItemDuration = TimeSpan.FromSeconds(15) },
+            Seasons = [new() { Month = 7, Sources = [new() { Path = $"{Root}/Sale", Scope = AdSourceScope.Tree }] }]
+        };
+        var second = new AdBreakConfig
+        {
+            Commercials = new() { MaxItemDuration = TimeSpan.FromSeconds(10) },
+            TagRules = new() { Commercials = new() { Query = "title == 'spot'" } }
+        };
+        var breaks = SchedulingEngine.ResolvedBreaks(Config(first, second), Channel("Break 0", "Break 1"));
+        var ads = InterstitialQueryBuilder.BuildCommercials(breaks.Commercials!, July, new());
+        Assert.False(QueryEvaluator.Matches(Clip($"{Root}/Sale/special.mp4", 10), ads));
+        Assert.True(QueryEvaluator.Matches(Clip($"{Root}/Sale/special.mp4", 20), ads));
+        Assert.True(QueryEvaluator.Matches(Clip($"{Root}/Other/spot.mp4", 10), ads));
+        Assert.False(QueryEvaluator.Matches(Clip($"{Root}/Other/spot.mp4", 20), ads));
     }
 
     [Fact]

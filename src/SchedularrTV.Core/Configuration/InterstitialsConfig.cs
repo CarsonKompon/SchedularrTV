@@ -90,6 +90,15 @@ public sealed class CommercialsConfig
 
     public TimeSpan? MaxItemDuration { get; set; }
 
+    public string? AdLengthProblem()
+    {
+        if (MinItemDuration < TimeSpan.Zero || MaxItemDuration < TimeSpan.Zero)
+            return "Ad lengths cannot be negative.";
+        if (MinItemDuration > MaxItemDuration)
+            return "Minimum ad length cannot exceed maximum ad length.";
+        return null;
+    }
+
     /// <summary>Residual gap at or below this length is left to the filler tier rather than packed.</summary>
     public TimeSpan? Tolerance { get; set; }
 

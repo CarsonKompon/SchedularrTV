@@ -224,6 +224,8 @@ public static class SchedulerConfigLoader
                 errors.Add($"{scope}.max_promos_per_break: must be zero or greater.");
             }
 
+            if (adBreak.Commercials?.AdLengthProblem() is { } lengthError)
+                errors.Add($"{scope}.commercials: {lengthError}");
             ValidateQuery(adBreak.Commercials?.Filter, $"{scope}.commercials.filter", errors);
             ValidateQuery(adBreak.Filler?.Filter, $"{scope}.filler.filter", errors);
 

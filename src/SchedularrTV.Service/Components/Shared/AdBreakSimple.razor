@@ -147,6 +147,10 @@
                     }
                 </div>
             }
+            @if (Wizard && group.Job == "ads")
+            {
+                <div class="ad-limits"><AdLengthLimits AdBreak="AdBreak" Changed="Changed" /></div>
+            }
             @if (Wizard && group.Job == "bumpers" && AdBreak.Folders.Any(f => f.Role == AdFolderRole.Bumpers))
             {
                 <label class="field"><span>Bumpers go</span>
