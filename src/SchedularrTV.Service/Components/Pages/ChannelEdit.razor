@@ -1,6 +1,7 @@
 @page "/channels/{ChannelId}"
 @inherits EditorPage
 @inject NavigationManager Nav
+@inject IJSRuntime JS
 @inject RotationResetter Rotation
 @inject LogoStore Logos
 @inject SchedulerConfigProvider SavedConfig
@@ -18,6 +19,7 @@
 }
 else
 {
+    bool active = Editor.Working.IsActive(_channel);
     <a class="back-link" href="channels"><Icon Name="arrow-left" Size="14" />All channels</a>
     <PageHeader Title="@_channel.Name">
         <Leading>
@@ -36,7 +38,7 @@ else
             <span class="row row-wrap">
                 <span class="pill pill-muted">Channel @_channel.Number</span>
                 <span class="pill pill-muted">@_channel.TvgId</span>
-                @if (!Editor.Working.IsActive(_channel))
+                @if (!active)
                 {
                     <span class="pill pill-warn">@(_channel.Disabled == true ? "Disabled" : "Source unavailable")</span>
                 }
@@ -59,19 +61,41 @@ else
             </span>
         </ChildContent>
         <Actions>
+            <button class="btn btn-icon" type="button" disabled="@(!active)" title="Watch live"
+                    aria-label="@($"Watch {_channel.Name} live")" @onclick="() => _previewing = true">
+                <Icon Name="play" Size="15" />
+            </button>
+            <button class="btn btn-icon" type="button" disabled="@(!active)" title="Programme guide"
+                    aria-label="@($"Guide for {_channel.Name}")" @onclick="() => _guideOpen = true">
+                <Icon Name="calendar-clock" Size="15" />
+            </button>
             <button class="btn" type="button" disabled="@(Editor.Working.Channels.Count < 2)"
-                    aria-expanded="@(_copyOpen ? "true" : "false")" @onclick="OpenCopy"><Icon Name="copy" Size="15" />Copy settings</button>
+                    aria-haspopup="dialog" @onclick="OpenCopy"><Icon Name="copy" Size="15" />Copy settings</button>
         </Actions>
     </PageHeader>
 
     <PluginFaultBanner Faults="Coordinator.PluginFaultsFor(_channel.Id)" ChannelName="@_channel.Name" />
 
-    @if (_copyOpen)
+    @if (_previewing)
     {
-        <div class="banner banner-warn">
+        <ChannelPreview Number="_channel.Number" Name="@_channel.Name" OnClose="() => _previewing = false" />
+    }
+    @if (_guideOpen)
+    {
+        <ChannelGuidePreview ChannelId="@_channel.Id" Number="_channel.Number" Name="@_channel.Name"
+                             Logo="@_channel.Logo" OnClose="() => _guideOpen = false" />
+    }
+
+    <dialog class="modal" @key="ChannelId" @ref="_copyDialog" aria-labelledby="copy-settings-title">
+        <form @onsubmit="CopyFrom" @onsubmit:preventDefault="true">
+            <div class="modal-head">
+                <h2 id="copy-settings-title">Copy settings to @_channel.Name</h2>
+                <div class="spacer"></div>
+                <button class="btn btn-sm btn-icon btn-ghost" type="button" aria-label="Close" @onclick="CloseCopy"><Icon Name="x" Size="15" /></button>
+            </div>
             <label class="field">
                 <span>Source channel</span>
-                <select @bind="_copySourceId">
+                <select @bind="_copySourceId" autofocus required>
                     <option value="">Choose a channel</option>
                     @foreach (var source in Editor.Working.Channels.Where(channel => channel.Id != _channel.Id).OrderBy(channel => channel.Number))
                     {
@@ -80,16 +104,17 @@ else
                 </select>
             </label>
             <p class="hint">Replaces settings but keeps this channel’s name, number, ID, logo, enabled status and mirror settings.</p>
-            <div class="row row-wrap">
-                <button class="btn btn-primary btn-sm" type="button" disabled="@string.IsNullOrWhiteSpace(_copySourceId)" @onclick="CopyFrom">Copy settings</button>
-                <button class="btn btn-sm" type="button" @onclick="() => _copyOpen = false">Cancel</button>
-            </div>
             @if (_copyError is not null)
             {
                 <span class="field-error" role="alert">@_copyError</span>
             }
-        </div>
-    }
+            <div class="wizard-foot">
+                <div class="spacer"></div>
+                <button class="btn" type="button" @onclick="CloseCopy">Cancel</button>
+                <button class="btn btn-primary" type="submit" disabled="@string.IsNullOrWhiteSpace(_copySourceId)">Copy settings</button>
+            </div>
+        </form>
+    </dialog>
     @if (_copyMessage is not null)
     {
         <div class="banner banner-ok" role="status">@_copyMessage</div>
@@ -495,29 +520,38 @@ else
     private string? _idError;
     private int _idVersion;
     private string? _logoError;
-    private bool _copyOpen;
+    private bool _previewing;
+    private bool _guideOpen;
+    private ElementReference _copyDialog;
     private string _copySourceId = "";
     private string? _copyError;
     private string? _copyMessage;
 
-    private void OpenCopy()
+    private async Task OpenCopy()
     {
-        _copyOpen = !_copyOpen;
         _copySourceId = "";
         _copyError = null;
         _copyMessage = null;
+        await using var module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/dialog.js");
+        await module.InvokeVoidAsync("show", _copyDialog);
     }
 
-    private void CopyFrom()
+    private async Task CloseCopy()
+    {
+        await using var module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/dialog.js");
+        await module.InvokeVoidAsync("close", _copyDialog);
+    }
+
+    private async Task CopyFrom()
     {
         try
         {
             string sourceName = Editor.FindChannel(_copySourceId)?.Name ?? _copySourceId;
             _channel = Editor.CopyChannelSettings(ChannelId, _copySourceId);
-            _copyOpen = false;
             _copyMessage = $"Copied settings from {sourceName}. Save to apply.";
             _idError = null;
             _logoError = null;
+            await CloseCopy();
         }
         catch (InvalidOperationException exception)
         {
@@ -691,7 +725,7 @@ else
         {
             _channel = channel;
             _emptyBreaks = new();
-            _resetting = _uploading = _copyOpen = false;
+            _resetting = _uploading = _previewing = _guideOpen = false;
             _resetMessage = _idError = _logoError = _copyError = _copyMessage = null;
         }
         RefreshTabs();

@@ -236,7 +236,7 @@
     </div>
     @if (_schedules.Count > 0)
     {
-        <GuideGrid Schedules="_schedules" />
+        <GuideGrid Schedules="_schedules" ChannelHref="ChannelHref" />
     }
     else
     {
@@ -269,6 +269,10 @@
     private IReadOnlyList<ExternalChannel> _external = [];
     private int _onAirCount;
     private DateTimeOffset _nextAirChange;
+
+    private string? ChannelHref(string id) => Editor.FindChannel(id) is { } channel
+        ? $"channels/{Uri.EscapeDataString(channel.Id)}"
+        : _external.FirstOrDefault(e => e.Schedule.ChannelId == id)?.EditPath;
 
     private void UpdateSchedules()
     {

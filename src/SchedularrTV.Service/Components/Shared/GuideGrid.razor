@@ -46,12 +46,14 @@
         {
             <div class="guide-row @(schedule.ArchiveFollowEnabled || schedule.ArchiveDays.Count > 0 ? "guide-follow" : "")" @key="schedule.ChannelId">
                 <div class="guide-channel">
-                    @if (!string.IsNullOrWhiteSpace(schedule.ChannelLogo))
-                    {
-                        <img src="@schedule.ChannelLogo" alt="" loading="lazy" decoding="async" />
-                    }
-                    <span class="guide-number">@schedule.ChannelNumber</span>
-                    <span class="guide-name" title="@schedule.ChannelName">@schedule.ChannelName</span>
+                    <a class="guide-channel-link" href="@ChannelHref?.Invoke(schedule.ChannelId)" title="@schedule.ChannelName">
+                        @if (!string.IsNullOrWhiteSpace(schedule.ChannelLogo))
+                        {
+                            <img src="@schedule.ChannelLogo" alt="" loading="lazy" decoding="async" />
+                        }
+                        <span class="guide-number">@schedule.ChannelNumber</span>
+                        <span class="guide-name">@schedule.ChannelName</span>
+                    </a>
                     @if (schedule.ArchiveFollowEnabled || schedule.ArchiveDays.Count > 0)
                     {
                         <button class="btn btn-sm guide-compare-toggle" title="Compare archive schedule"
@@ -165,6 +167,7 @@
 
 @code {
     [Parameter, EditorRequired] public IReadOnlyList<ChannelSchedule> Schedules { get; set; } = [];
+    [Parameter] public Func<string, string?>? ChannelHref { get; set; }
 
     /// <summary>Channels whose archived schedule row starts open.</summary>
     [Parameter] public IEnumerable<string> CompareOpen { get; set; } = [];
