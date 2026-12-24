@@ -118,6 +118,7 @@ public sealed class SqueezeCanvasTests
     {
         string folder = Path.Combine(Path.GetTempPath(), "squeeze-canvas-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
+        Exception? failure = null;
         try
         {
             string source = Path.Combine(folder, "source.mp4"), output = Path.Combine(folder, "squeeze.mp4"), frame = Path.Combine(folder, "frame.png");
@@ -129,8 +130,8 @@ public sealed class SqueezeCanvasTests
             layer.Keyframes = [new() { Width = 960, Height = 720 }, new() { At = TimeSpan.FromSeconds(0.2), Width = 480, Height = 720 }];
             var job = Job() with { SourcePath = source, SourceStart = TimeSpan.Zero, Length = TimeSpan.FromSeconds(0.5), CanvasCrop = crop };
             await new PromoRenderer().RenderAsync(canvas.Compose(job, outputHeight: 144), output);
-            // The decoder must release its input immediately, even when only half the clip was read.
-            File.Delete(source);
+            // Check release before decoding the output, even when only half the clip was read.
+            await DeleteWhenReleased(() => File.Delete(source));
             await Run("ffmpeg", "-v", "error", "-y", "-ss", "0.3", "-i", output, "-frames:v", "1", frame);
             using var bitmap = SKBitmap.Decode(await File.ReadAllBytesAsync(frame));
             Assert.Equal((192, 144), (bitmap.Width, bitmap.Height));
@@ -140,7 +141,37 @@ public sealed class SqueezeCanvasTests
             if (crop) Assert.True(top.Red > 220, "Channel fill removes source bars before squeezing.");
             else Assert.True(top.Red < 20 && top.Green < 20 && top.Blue < 20, "Channel fit keeps bars inside the squeezed source.");
         }
-        finally { Directory.Delete(folder, recursive: true); }
+        catch (Exception error)
+        {
+            failure = error;
+            throw;
+        }
+        finally
+        {
+            try { await DeleteWhenReleased(() => Directory.Delete(folder, recursive: true)); }
+            catch (Exception cleanup) when (failure is not null)
+            {
+                throw new AggregateException(failure, cleanup);
+            }
+        }
+    }
+
+    private static async Task DeleteWhenReleased(Action delete)
+    {
+        // Windows can briefly retain a sharing violation after a decoder exits.
+        // Fail on persistent locks and immediately on any other I/O error.
+        for (int attempt = 0; ; attempt++)
+        {
+            try
+            {
+                delete();
+                return;
+            }
+            catch (IOException error) when (error.HResult == unchecked((int)0x80070020) && attempt < 7)
+            {
+                await Task.Delay(40 << attempt);
+            }
+        }
     }
 
     private static async Task Run(string tool, params string[] arguments)
@@ -151,7 +182,14 @@ public sealed class SqueezeCanvasTests
         var errors = process.StandardError.ReadToEndAsync();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         try { await process.WaitForExitAsync(timeout.Token); }
-        finally { if (!process.HasExited) process.Kill(entireProcessTree: true); }
+        finally
+        {
+            if (!process.HasExited)
+            {
+                process.Kill(entireProcessTree: true);
+                await process.WaitForExitAsync();
+            }
+        }
         Assert.True(process.ExitCode == 0, await errors);
     }
 }

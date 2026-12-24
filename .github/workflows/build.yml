@@ -32,9 +32,16 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-      # Promo rendering and clip probing tests run the real ffmpeg/ffprobe; Chocolatey puts them on the PATH.
+      # WaitForExit on a Chocolatey shim does not guarantee its child has released the input file.
       - name: Install ffmpeg
-        run: choco install ffmpeg --no-progress -y
+        run: |
+          choco install ffmpeg --no-progress -y
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $ffmpeg = Get-ChildItem "$env:ChocolateyInstall\lib\ffmpeg" -Recurse -File -Filter ffmpeg.exe |
+            Where-Object { Test-Path (Join-Path $_.DirectoryName 'ffprobe.exe') } |
+            Select-Object -First 1
+          if (!$ffmpeg) { throw 'Could not locate the FFmpeg and FFprobe binaries' }
+          $ffmpeg.DirectoryName >> $env:GITHUB_PATH
       - name: Test
         run: dotnet test tests/SchedularrTV.Core.Tests/SchedularrTV.Core.Tests.csproj -c Release
       - uses: actions/setup-python@v5
