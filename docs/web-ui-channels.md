@@ -52,7 +52,7 @@ Open **General → Scheduling grid**.
 | Control | Effect |
 | --- | --- |
 | **Programme start interval** | Round programme endings to an interval such as `30m`; the remainder becomes break time |
-| **Maximum ad break** | Cap grid-created breaks, potentially relaxing alignment |
+| **Maximum total break time per slot** | Cap the combined time for mid-rolls and the break after the programme. Leave blank to use the full grid gap. |
 | **Fill a slot with more episodes of the same show** | Add whole episodes before filling the remaining time |
 | **Grid anchor** | Measure boundaries from a chosen date and time instead of local midnight |
 | **Match seasonal commercial tags** | Select commercials matching configured seasons, dates, and holidays |

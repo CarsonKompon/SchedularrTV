@@ -208,6 +208,8 @@ Shorts play in the trailing break rather than interrupting the programme. Their 
 
 **Chapters only** leaves files without markers uninterrupted. **Auto** uses timed cuts when suitable markers are unavailable; [Auto Chapters](auto-chapters.md) detects boundaries in files without embedded chapters.
 
+**Maximum total break time per slot** under **Scheduling grid** limits the time shared by all mid-rolls and the end break. For example, five mid-rolls plus an end break need at least 3 minutes of available time at a 30-second minimum. If the share is too short, all mid-rolls are skipped. **Longest single break** caps each mid-roll individually.
+
 For opening and closing clips attached to a title, use [Intros and outros](web-ui-collections.md#add-intros-and-outros).
 
 ## Generate announcements and credit panels

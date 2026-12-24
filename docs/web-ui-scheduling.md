@@ -132,7 +132,7 @@ Notes:
 
 | Control | Use |
 | --- | --- |
-| **Pad programmes to / Longest break** | Change grid spacing and break cap |
+| **Programme start interval / Maximum total break time per slot** | Change grid spacing and the combined limit for mid-rolls and the end break |
 | **Fill a slot with more episodes of the same show** | Enable or disable stacking for this block |
 | **Commercial brand tags** | Change the block's advertising brands |
 | **Match seasonal / holiday commercial tags** | Apply seasonal commercial matching |

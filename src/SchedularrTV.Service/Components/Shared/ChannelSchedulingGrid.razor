@@ -5,14 +5,18 @@
     <div class="grid grid-2">
         <DurationInput Label="Programme start interval" Value="Channel.PadToNearest"
                        ValueChanged="v => { Channel.PadToNearest = v; Editor.MarkDirty(); }" />
-        <DurationInput Label="Maximum ad break" Value="Channel.MaxBreak"
+        <DurationInput Label="Maximum total break time per slot" Value="Channel.MaxBreak"
                        ValueChanged="v => { Channel.MaxBreak = v; Editor.MarkDirty(); }" />
         <DurationInput Label="Minimum time between ad breaks" Value="Channel.MinTimeBetweenBreaks"
                        ValueChanged="v => { Channel.MinTimeBetweenBreaks = v; Editor.MarkDirty(); }" />
     </div>
     <p class="hint">
-        Leave the start interval blank to play programmes back to back. Set a minimum gap to skip breaks
-        between short programmes until enough time has passed. Mid-rolls are separate.
+        The total is shared by all mid-rolls and the break after the programme. Leave it blank to use
+        all available grid time. To cap each mid-roll, use <strong>Longest single break</strong> under Mid-roll breaks.
+    </p>
+    <p class="hint">
+        Leave the start interval blank to play programmes back to back. Minimum time between ad breaks
+        only applies to breaks between programmes.
     </p>
 
     <label class="check">

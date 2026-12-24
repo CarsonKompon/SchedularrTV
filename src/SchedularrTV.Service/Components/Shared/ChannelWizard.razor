@@ -184,8 +184,8 @@
                         <input type="checkbox" checked="@_stack" @onchange="e => _stack = e.Value is true" />
                         <span>Play more than one short episode in a slot</span>
                     </label>
-                    <DurationInput Label="Longest ad break (blank = no limit)" Placeholder="e.g. 8m" Value="_maxBreak" ValueChanged="v => _maxBreak = v" />
-                    <p class="hint">At the break limit, the next programme starts early.</p>
+                    <DurationInput Label="Maximum total break time per slot (blank = no limit)" Placeholder="e.g. 8m" Value="_maxBreak" ValueChanged="v => _maxBreak = v" />
+                    <p class="hint">Mid-rolls and the break after the programme share this limit. If the grid leaves more time, the next programme starts early.</p>
                 }
                 <label class="check">
                     <input type="checkbox" checked="@_midRoll" @onchange="e => _midRoll = e.Value is true" />
@@ -696,7 +696,7 @@
     private string TimingSummary() =>
         (_grid is null ? "Programmes back to back"
             : $"{(_grid == TimeSpan.FromHours(1) ? "Hourly" : "Half-hour")} slots{(_stack ? ", stacking short episodes" : "")}"
-              + (_maxBreak is { } cap ? $", breaks up to {DurationText.Format(cap)}" : ""))
+              + (_maxBreak is { } cap ? $", up to {DurationText.Format(cap)} total break time per slot" : ""))
         + (_midRoll ? ", with breaks inside programmes" : "");
 
     private string BreakSummary() =>
