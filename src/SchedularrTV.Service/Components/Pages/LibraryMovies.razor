@@ -5,15 +5,27 @@
 @inject NavigationManager Nav
 
 <PageHeader Title="Movies" IconName="film">
-    @if (_loading)
-    {
-        <span>Loading movies…</span>
-    }
-    else
-    {
-        <span>@_movies.Count.ToString("N0") movies</span>
-    }
+    <ChildContent>
+        <span>@(_loading ? "Loading movies…" : $"{_movies.Count:N0} movies")</span>
+    </ChildContent>
+    <Actions>
+        <button class="btn" disabled="@_refreshing" @onclick="Refresh">
+            @if (_refreshing)
+            {
+                <span class="spinner spinner-sm"></span><span>Rescanning…</span>
+            }
+            else
+            {
+                <Icon Name="refresh" Size="15" /><span>Rescan</span>
+            }
+        </button>
+    </Actions>
 </PageHeader>
+
+@if (_refreshError is not null)
+{
+    <div class="banner banner-warn" role="alert">@_refreshError</div>
+}
 
 @if (Editor.Working.GlobalCollections.Count == 0)
 {
@@ -260,6 +272,8 @@ else
     private string _filter = "";
     private string? _message;
     private bool _loading = true;
+    private bool _refreshing;
+    private string? _refreshError;
     private int _limit = PageSize;
 
     private bool Grid => !string.Equals(ViewMode, "list", StringComparison.OrdinalIgnoreCase);
@@ -283,11 +297,31 @@ else
         base.OnEditorChanged();
     }
 
+    private async Task Refresh()
+    {
+        _refreshing = true;
+        _message = _refreshError = null;
+        try
+        {
+            await Library.RefreshAsync();
+            _message = "Library rescanned. Refresh the schedule on the dashboard to apply changes.";
+        }
+        catch (Exception ex)
+        {
+            _refreshError = $"Rescan failed: {ex.Message}";
+        }
+        finally
+        {
+            _refreshing = false;
+        }
+    }
+
     private void OnLibraryChanged() => _ = InvokeAsync(async () =>
     {
         if (!Library.Updating)
         {
             _movies = await Library.GetMoviesAsync();
+            if (_query.Mode) await SearchAsync();
         }
 
         StateHasChanged();
@@ -299,14 +333,16 @@ else
     // A query typed into the search box: the movies it matches (by id, or title for a movie with several versions).
     private readonly LibraryQuerySearch _query = new();
 
-    private async Task OnFilterInput(ChangeEventArgs e)
+    private Task OnFilterInput(ChangeEventArgs e)
     {
         _filter = e.Value?.ToString() ?? string.Empty;
         _limit = PageSize;
-        await _query.UpdateAsync(_filter, MediaLibrary,
+        return SearchAsync();
+    }
+
+    private Task SearchAsync() => _query.UpdateAsync(_filter, MediaLibrary,
             item => item.Kind == MediaKind.Movie ? item.Title : null,
             StateHasChanged, StringComparer.OrdinalIgnoreCase);
-    }
 
     private IEnumerable<LibraryMovie> Visible => _query.Mode
         ? _query.Matches is { } matches ? _sort.Apply(_movies.Where(m => matches.Contains(m.Title))) : []

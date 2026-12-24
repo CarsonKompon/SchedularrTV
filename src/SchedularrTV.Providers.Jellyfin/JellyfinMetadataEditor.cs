@@ -6,7 +6,8 @@ using SchedularrTV.Core.Media;
 namespace SchedularrTV.Providers.Jellyfin;
 
 /// <summary>Writes edited show and movie metadata to Jellyfin through its API (see <see cref="IMetadataEditor"/>).</summary>
-public sealed class JellyfinMetadataEditor(JellyfinClient client, ILogger<JellyfinMetadataEditor> logger) : IMetadataEditor
+public sealed class JellyfinMetadataEditor(JellyfinClient client, ILogger<JellyfinMetadataEditor> logger,
+    JellyfinMediaLibrary library) : IMetadataEditor
 {
     public string Name => "Jellyfin";
 
@@ -38,7 +39,8 @@ public sealed class JellyfinMetadataEditor(JellyfinClient client, ILogger<Jellyf
             // The update replaces the whole item, so it's read fresh, changed only where edited, and sent back whole.
             JsonObject item = await client.GetItemDocumentAsync(id, cancellationToken).ConfigureAwait(false)
                               ?? throw new MetadataWriteException("Jellyfin no longer has this item. Rescan the library and try again.");
-            JellyfinItemMetadata.Apply(item, metadata.Normalized(), fields);
+            metadata = metadata.Normalized();
+            JellyfinItemMetadata.Apply(item, metadata, fields);
             await client.UpdateItemDocumentAsync(id, item, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is JellyfinConfigurationException or HttpRequestException or JsonException or TaskCanceledException)
@@ -46,6 +48,9 @@ public sealed class JellyfinMetadataEditor(JellyfinClient client, ILogger<Jellyf
             logger.LogWarning(ex, "Couldn't push metadata for {Item} to Jellyfin.", id);
             throw new MetadataWriteException(ex is TaskCanceledException ? "Jellyfin didn't answer in time." : ex.Message, ex);
         }
+
+        if (fields.HasFlag(MetadataFields.Studios))
+            await library.UpdateStudiosAsync(id, kind, metadata.Studios).ConfigureAwait(false);
     }
 }
 

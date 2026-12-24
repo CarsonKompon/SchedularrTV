@@ -2,6 +2,7 @@ using System.Net;
 using System.Text;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using SchedularrTV.Core.Media;
 using SchedularrTV.Core.Query;
 using SchedularrTV.Core.Scheduling;
 using SchedularrTV.Providers.Jellyfin;
@@ -46,6 +47,52 @@ public sealed class JellyfinScanTests
         Assert.Equal(suppliesTotal ? [0, 1, 2] : new[] { 0, 1, 2, 3 }, starts.Order());
         Assert.Equal(suppliesTotal ? ["true", "false", "false"] : new[] { "true", "true", "true", "true" }, counts);
         Assert.All(progress, total => Assert.Equal(suppliesTotal ? 3 : 0, total));
+    }
+
+    [Fact]
+    public async Task Studio_push_updates_holiday_queries_and_restart_snapshot_without_another_scan()
+    {
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            int scans = 0;
+            bool reject = false;
+            using var handler = new Handler(request =>
+            {
+                if (request.Method == HttpMethod.Post)
+                    return new HttpResponseMessage(reject ? HttpStatusCode.Forbidden : HttpStatusCode.NoContent);
+                if (request.RequestUri!.AbsolutePath.EndsWith("/movie")) return Json("""{"Id":"movie","Name":"Christmas"}""");
+                var query = System.Web.HttpUtility.ParseQueryString(request.RequestUri.Query);
+                if (query["isMissing"] != "false") return Json("""{"Items":[]}""");
+                scans++;
+                return Json("""
+                    {"Items":[{"Id":"movie","Name":"Christmas","Type":"Movie","RunTimeTicks":54000000000},
+                              {"Id":"other","Name":"Christmas","Type":"Movie","RunTimeTicks":54000000000}],"TotalRecordCount":2}
+                    """);
+            });
+            using var http = new HttpClient(handler);
+            var client = Client(http);
+            JellyfinMediaLibrary Library() => new(client, Options(), NullLogger<JellyfinMediaLibrary>.Instance,
+                snapshotFile: new JellyfinSnapshotFile(Path.Combine(folder.FullName, "library.gz")));
+            var library = Library();
+            var editor = new JellyfinMetadataEditor(client, NullLogger<JellyfinMetadataEditor>.Instance, library);
+            var query = ChannelHolidays.ExpandPlotSearch(QueryParser.Parse("plot:'christmas' AND NOT network CONTAINS 'Disney Channel'"));
+            var before = await library.SearchAsync(query);
+            Assert.Equal(2, before.Count);
+            await editor.WriteAsync("movie", MetadataItemKind.Movie, new() { Studios = ["Disney Channel"] }, MetadataFields.Studios);
+            Assert.Equal("other", Assert.Single(await library.SearchAsync(query)).Id);
+            Assert.Equal("other", Assert.Single(await Library().SearchAsync(query)).Id);
+            Assert.All(before, movie => Assert.Empty(movie.Networks));
+            reject = true;
+            await Assert.ThrowsAsync<MetadataWriteException>(() =>
+                editor.WriteAsync("movie", MetadataItemKind.Movie, new(), MetadataFields.Studios).AsTask());
+            Assert.Equal("other", Assert.Single(await library.SearchAsync(query)).Id);
+            reject = false;
+            await editor.WriteAsync("movie", MetadataItemKind.Movie, new(), MetadataFields.Studios);
+            Assert.Equal(2, (await library.SearchAsync(query)).Count);
+            Assert.Equal(1, scans);
+        }
+        finally { folder.Delete(true); }
     }
 
     [Fact]

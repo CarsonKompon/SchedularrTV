@@ -107,6 +107,12 @@ public sealed class JellyfinMediaLibrary(
 
         string key = ScopeKey();
 
+        await EnsureSeededAsync(key, cancellationToken).ConfigureAwait(false);
+        return await Cache.GetAsync(key, _options.CacheDuration, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task EnsureSeededAsync(string key, CancellationToken cancellationToken)
+    {
         // Just started: the library kept from the last run (if it's recent and from this server) is served at once and
         // read again in the background, rather than every page and the first schedule build waiting for a full crawl.
         if (snapshotFile is not null)
@@ -119,9 +125,33 @@ public sealed class JellyfinMediaLibrary(
 
             await seeding.WaitAsync(cancellationToken).ConfigureAwait(false);
         }
+    }
 
-        // Once read, the snapshot is served straight away; when it's old it's re-read in the background.
-        return await Cache.GetAsync(key, _options.CacheDuration, cancellationToken).ConfigureAwait(false);
+    internal async Task UpdateStudiosAsync(string id, MetadataItemKind kind, IReadOnlyList<string> studios)
+    {
+        string key = ScopeKey();
+        await EnsureSeededAsync(key, CancellationToken.None).ConfigureAwait(false);
+        Task save = Task.CompletedTask;
+        await Cache.UpdateAsync(key, (items, takenAt) =>
+        {
+            // Existing builds can still be enumerating the old snapshot. Replace only the edited
+            // movie or the episodes inheriting this series' networks, never other copies by title.
+            MediaItem[]? updated = null;
+            for (int i = 0; i < items.Count; i++)
+            {
+                var item = items[i];
+                string? target = kind == MetadataItemKind.Show ? item.SeriesId : item.Id;
+                if (!string.Equals(target, id, StringComparison.OrdinalIgnoreCase)) continue;
+                updated ??= items.ToArray();
+                updated[i] = item.WithNetworks(studios);
+            }
+            if (updated is null) return items;
+            // Queue in scan order so a restart can't restore a snapshot from before the edit.
+            if (snapshotFile is not null) save = snapshotFile.SaveAsync(key, takenAt, updated, logger);
+            return updated;
+        }).ConfigureAwait(false);
+        await save.ConfigureAwait(false);
+        notifier?.LibraryChanged();
     }
 
     private void SeedFromFile(string key)

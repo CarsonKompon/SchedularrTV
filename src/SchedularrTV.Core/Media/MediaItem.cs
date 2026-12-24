@@ -123,7 +123,11 @@ public sealed class MediaItem
     /// <summary>A copy with these attributes instead (read back from a saved snapshot, say).</summary>
     public MediaItem WithAttributes(IReadOnlyDictionary<string, string> attributes) => With(Chapters, attributes);
 
-    private MediaItem With(IReadOnlyList<TimeSpan> chapters, IReadOnlyDictionary<string, string> attributes)
+    /// <summary>A copy with updated movie studios or series networks.</summary>
+    public MediaItem WithNetworks(IReadOnlyList<string> networks) => With(Chapters, Attributes, networks);
+
+    private MediaItem With(IReadOnlyList<TimeSpan> chapters, IReadOnlyDictionary<string, string> attributes,
+        IReadOnlyList<string>? networks = null)
     {
         return new MediaItem
         {
@@ -141,7 +145,7 @@ public sealed class MediaItem
             Tags = Tags,
             Collections = Collections,
             Genres = Genres,
-            Networks = Networks,
+            Networks = networks ?? Networks,
             SeriesYear = SeriesYear,
             Chapters = chapters,
             Attributes = attributes,

@@ -7,7 +7,7 @@ namespace SchedularrTV.Core.Scheduling;
 /// <summary>When a channel's holidays fall (<see cref="ChannelHoliday"/>), and which one a moment is in.</summary>
 public static class ChannelHolidays
 {
-    /// <summary>Holiday keywords can be in the episode title even when the synopsis doesn't mention the holiday.</summary>
+    /// <summary>Holiday keywords can appear in the title or tags even when the synopsis doesn't mention them.</summary>
     public static QueryExpression ExpandPlotSearch(QueryExpression query) => query switch
     {
         AndExpression and => QueryExpression.And(and.Operands.Select(ExpandPlotSearch)),
@@ -15,7 +15,12 @@ public static class ChannelHolidays
         NotExpression not => new NotExpression(ExpandPlotSearch(not.Operand)),
         FieldExpression { Operator: ComparisonOperator.Match or ComparisonOperator.Contains or ComparisonOperator.Matches } field
             when field.Field.Equals("plot", StringComparison.OrdinalIgnoreCase) =>
-            QueryExpression.Or([field, field with { Field = "title" }]),
+            // A colon normally requires a whole tag, but plot keywords are substring searches.
+            QueryExpression.Or([field, field with { Field = "title" }, field with
+            {
+                Field = "tag",
+                Operator = field.Operator == ComparisonOperator.Match ? ComparisonOperator.Contains : field.Operator
+            }]),
         _ => query
     };
 

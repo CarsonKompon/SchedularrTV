@@ -128,6 +128,8 @@ Change the title, sort title, year, rating, networks (studios for movies), overv
 
 Nothing is written until you confirm on the **Are you sure?** step, which says exactly what will change and lists each field's value now and after. Metadata edits don't go through **Save changes**; they're written straight to the source.
 
+Pushing or reverting Jellyfin studios or networks updates `studio` and `network` queries immediately. For changes made outside SchedularrTV, choose **Movies → Rescan** first. Then use **Dashboard → Refresh schedule** to replan future slots. The current slot is kept.
+
 Renaming a show moves its settings (aliases, intros and outros, screen bug) and its collection entries to the new name; renaming a movie moves its collection entries. Those moves are schedule changes, so **Save changes** afterwards.
 
 Other sources can be edited when their plugin supports it; otherwise the metadata is shown read-only.

@@ -94,6 +94,21 @@ public sealed class RefreshingSnapshot<T> where T : class
     public Task<T> RefreshAsync(string key, CancellationToken cancellationToken = default) =>
         LoadAsync(key, TimeSpan.Zero, force: true, cancellationToken);
 
+    /// <summary>Apply a source edit after any in-flight scan, without resetting the age of the rest of the library.</summary>
+    public async Task UpdateAsync(string key, Func<T, DateTimeOffset, T> update)
+    {
+        await _lock.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (_entry is { } entry && entry.Key == key)
+                _entry = entry with { Value = update(entry.Value, entry.TakenAt) };
+        }
+        finally
+        {
+            _lock.Release();
+        }
+    }
+
     private async Task<T> LoadAsync(string key, TimeSpan maxAge, bool force, CancellationToken cancellationToken)
     {
         await _lock.WaitAsync(cancellationToken).ConfigureAwait(false);

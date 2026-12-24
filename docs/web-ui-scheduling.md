@@ -108,7 +108,7 @@ For a weekly marathon, use **Recurrence → Certain days** instead. A show-speci
 
     For the last two, choose what it **Covers**: a number of days from that day (Thanksgiving to Sunday is 4), **The long weekend holding it** (Friday to Monday, such as the 2nd Monday of October for Canadian Thanksgiving), or **The whole week holding it** (Sunday to Saturday). These dates are worked out for each year, with no internet lookup.
 3. Optionally add **Weeks before** and **Weeks after**. The editor shows this year's and next year's days.
-4. Enter **Holiday episodes**, a [query](scheduling.md#query-language) that picks them out, such as `plot:'christmas' OR plot:'xmas'`. For global and channel holidays, `plot:`, `plot CONTAINS` and `plot MATCHES` search both the episode title and description. Use `description:` for the description alone.
+4. Enter **Holiday episodes**, a [query](scheduling.md#query-language) that picks them out, such as `plot:'christmas' OR plot:'xmas'`. For global and channel holidays, `plot:`, `plot CONTAINS` and `plot MATCHES` search titles, descriptions and tags. For example, `plot:'christmas'` also finds movies tagged `Christmas` or `Christmas Classics`. Use `description:` for the description alone or `tag:'Christmas'` for an exact tag.
 5. Tick **Search the whole library** to look for holiday episodes everywhere instead of only in what the block plays.
 6. Set **Minimum shows** and **Fill in from**, described below.
 7. Select **Save changes**.

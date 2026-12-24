@@ -1,6 +1,7 @@
 using SchedularrTV.Core.Configuration;
 using SchedularrTV.Core.Media;
 using SchedularrTV.Core.Ordering;
+using SchedularrTV.Core.Query;
 using SchedularrTV.Core.Scheduling;
 using Xunit;
 
@@ -252,6 +253,26 @@ public sealed class ChannelHolidayTests
         Assert.Contains(played, item => item.Title == "Arnold's X-Mas");
         Assert.Contains(played, Festive);
         Assert.All(played, item => Assert.True(Festive(item) || item.Title == "Arnold's X-Mas"));
+    }
+
+    [Theory]
+    [InlineData("plot:'christmas'", "Christmas", true)]
+    [InlineData("plot:'christmas'", "Family Christmas Classics", true)]
+    [InlineData("plot CONTAINS 'christmas'", "Christmas Classics", true)]
+    [InlineData("plot MATCHES '^christmas$'", "Christmas Classics", false)]
+    [InlineData("plot MATCHES '^christmas$'", "Christmas", true)]
+    [InlineData("description:'christmas'", "Christmas", false)]
+    [InlineData("NOT plot:'christmas'", "Christmas", false)]
+    [InlineData("plot:'christmas' AND NOT network CONTAINS 'Disney Channel'", "Christmas", false)]
+    public void Holiday_plot_search_includes_movie_tags_and_respects_exclusions(string query, string tag, bool expected)
+    {
+        var movie = new MediaItem
+        {
+            Id = "movie", Kind = MediaKind.Movie, Title = "'Twas the Night",
+            Tags = ["Family", tag], Networks = ["Disney Channel"]
+        };
+        var expression = ChannelHolidays.ExpandPlotSearch(QueryParser.Parse(query));
+        Assert.Equal(expected, QueryEvaluator.Filter([movie], expression).Any());
     }
 
     [Fact]
