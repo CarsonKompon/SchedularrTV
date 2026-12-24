@@ -89,6 +89,7 @@ Whether an episode is out is worked out from the time it would air, so rebuildin
 kind == 'Movie'
 show:'Clone High' AND season >= 1
 network:'Teletoon' AND kind == 'Episode'
+kind == 'Movie' AND NOT studio CONTAINS 'Disney Channel'
 genre:'Comedy' AND year >= 2000
 tag:'Commercials' AND (tag:'Adult Swim' OR tag:'Any Channel')
 title CONTAINS 'christmas' OR plot CONTAINS 'xmas'

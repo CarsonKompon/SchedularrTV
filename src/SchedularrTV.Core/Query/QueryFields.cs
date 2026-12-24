@@ -21,7 +21,7 @@ public static partial class QueryFields
         new("year", [], "Year it first aired or came out", "year < 1990"),
         new("duration", [], "Length in seconds", "duration >= 1200"),
         new("genre", ["genres"], "Any of its genres (episodes use their show's)", "genre:'Comedy'"),
-        new("network", ["networks", "studio"], "Any of its show's networks", "network:'Teletoon'"),
+        new("network", ["networks", "studio"], "Any of the show's networks or movie's studios", "network:'Teletoon'"),
         new("collection", ["collections"], "Any library collection it's in (a show's count for its episodes)", "collection:'Halloween'"),
         new("tag", ["tags"], "Any of its tags", "tag:'Commercials'"),
         new("rating", ["content_rating", "official_rating"], "Content rating (episodes use their show's)", "rating:'TV-Y7'"),

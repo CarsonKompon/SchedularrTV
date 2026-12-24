@@ -54,7 +54,7 @@ public sealed class MediaItem
     /// <summary>Genres, e.g. <c>["Animation", "Comedy"]</c>: the item's own, else its series'.</summary>
     public IReadOnlyList<string> Genres { get; init; } = [];
 
-    /// <summary>Networks the show originally aired on, e.g. <c>["Teletoon", "Cartoon Network"]</c>.</summary>
+    /// <summary>Networks the show originally aired on, or the movie's studios.</summary>
     public IReadOnlyList<string> Networks { get; init; } = [];
 
     /// <summary>Year the series began, which is not the same as this episode's air year.</summary>

@@ -82,9 +82,15 @@ internal sealed class JellyfinItem
     [JsonPropertyName("Chapters")]
     public List<JellyfinChapter>? Chapters { get; set; }
 
-    /// <summary>Networks, on a Series item. Episodes carry only the primary one, as SeriesStudio.</summary>
+    /// <summary>Movie studios or series networks. Episodes inherit the full list from their series.</summary>
     [JsonPropertyName("Studios")]
     public List<JellyfinNamedItem>? Studios { get; set; }
+
+    public List<string> StudioNames() => [.. (Studios ?? [])
+        .Select(studio => studio.Name?.Trim())
+        .Where(name => !string.IsNullOrEmpty(name))
+        .Select(name => name!)
+        .Distinct(StringComparer.OrdinalIgnoreCase)];
 
     /// <summary>
     /// Greater than one when this item is part of a merged version group. Cheap to request, unlike

@@ -3,6 +3,7 @@ using System.Text;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using SchedularrTV.Core.Query;
+using SchedularrTV.Core.Scheduling;
 using SchedularrTV.Providers.Jellyfin;
 using Xunit;
 
@@ -45,6 +46,32 @@ public sealed class JellyfinScanTests
         Assert.Equal(suppliesTotal ? [0, 1, 2] : new[] { 0, 1, 2, 3 }, starts.Order());
         Assert.Equal(suppliesTotal ? ["true", "false", "false"] : new[] { "true", "true", "true", "true" }, counts);
         Assert.All(progress, total => Assert.Equal(suppliesTotal ? 3 : 0, total));
+    }
+
+    [Fact]
+    public async Task Holiday_exclusion_checks_all_movie_studios_from_the_library_scan()
+    {
+        using var handler = new Handler(request =>
+        {
+            var query = System.Web.HttpUtility.ParseQueryString(request.RequestUri!.Query);
+            if (query["isMissing"] != "false") return Json("""{"Items":[]}""");
+            Assert.Contains("Studios", query["fields"]!.Split(','));
+            return Json("""
+                {"Items":[
+                  {"Id":"excluded","Type":"Movie","Name":"'Twas the Night","Overview":"Christmas Eve","RunTimeTicks":54000000000,
+                   "Studios":[{"Name":"Adam Productions"},{"Name":"Disney Channel"}]},
+                  {"Id":"included","Type":"Movie","Name":"A Christmas Movie","RunTimeTicks":54000000000,
+                   "Studios":[{"Name":"Walt Disney Pictures"}]}
+                ],"TotalRecordCount":2}
+                """);
+        });
+        using var http = new HttpClient(handler);
+        var library = new JellyfinMediaLibrary(Client(http), Options(), NullLogger<JellyfinMediaLibrary>.Instance);
+        var holiday = ChannelHolidays.ExpandPlotSearch(QueryParser.Parse(
+            "(plot:'christmas' OR plot:'xmas' OR plot:'x-mas' OR plot:'snow' OR plot:'x mas' OR plot:'boxing day' OR plot: 'new years' OR plot: 'winter' OR plot:'santa') AND NOT network CONTAINS 'Disney Channel'"));
+        Assert.Equal("included", Assert.Single(await library.SearchAsync(holiday)).Id);
+        var excluded = Assert.Single(await library.SearchAsync(QueryParser.Parse("studio CONTAINS 'disney channel'")));
+        Assert.Equal(["Adam Productions", "Disney Channel"], excluded.Networks);
     }
 
     [Fact]

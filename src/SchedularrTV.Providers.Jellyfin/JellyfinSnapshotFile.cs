@@ -20,7 +20,7 @@ public sealed class JellyfinSnapshotFile(string path)
     public static readonly TimeSpan LongestKept = TimeSpan.FromDays(1);
 
     // Changed when what's kept changes shape, so an older file is simply ignored.
-    private const int FormatVersion = 1;
+    private const int FormatVersion = 2; // Earlier snapshots lack movie studios.
 
     // Derived properties (notably SortKey) duplicate strings and aren't read back.
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { IgnoreReadOnlyProperties = true };

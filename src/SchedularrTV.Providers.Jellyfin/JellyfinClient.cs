@@ -30,7 +30,7 @@ public sealed partial class JellyfinClient(IHttpClientFactory httpClientFactory,
 
         // PremiereDate and ProductionYear are returned on every item, so they are not named here:
         // Jellyfin 12 dropped them from the fields enum.
-        const string fields = "Overview,Tags,Genres,Path,Chapters,MediaSourceCount";
+        const string fields = "Overview,Tags,Genres,Studios,Path,Chapters,MediaSourceCount";
 
         string PageUrl(int startIndex, bool count) => BuildScanUrl(new Dictionary<string, string?>
         {
@@ -135,13 +135,7 @@ public sealed partial class JellyfinClient(IHttpClientFactory httpClientFactory,
 
         foreach (JellyfinItem series in response?.Items ?? [])
         {
-            List<string> names = [.. (series.Studios ?? [])
-                .Select(s => s.Name?.Trim())
-                .Where(n => !string.IsNullOrEmpty(n))
-                .Select(n => n!)
-                .Distinct(StringComparer.OrdinalIgnoreCase)];
-
-            info[series.Id] = new JellyfinSeriesInfo(series.Name, names, series.ProductionYear,
+            info[series.Id] = new JellyfinSeriesInfo(series.Name, series.StudioNames(), series.ProductionYear,
                 string.IsNullOrWhiteSpace(series.OfficialRating) ? null : series.OfficialRating.Trim(), series.Genres);
         }
 

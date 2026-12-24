@@ -355,7 +355,7 @@ public sealed class JellyfinMediaLibrary(
             Collections = itemCollections,
             // Episodes are seldom given genres of their own: the series' stand for them.
             Genres = item.Genres is { Count: > 0 } genres ? genres : info?.Genres is { } seriesGenres ? seriesGenres : [],
-            Networks = info?.Networks is { } networks ? networks : [],
+            Networks = info?.Networks is { } networks ? networks : item.Studios is { Count: > 0 } ? item.StudioNames() : [],
             SeriesYear = info?.Year,
             Chapters = item.Chapters is { Count: > 0 } chapters ? chapters
                 .Select(c => TimeSpan.FromTicks(c.StartPositionTicks))
