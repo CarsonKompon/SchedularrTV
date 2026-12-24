@@ -136,7 +136,7 @@ public sealed partial class JellyfinClient
     /// </summary>
     public (string Url, string AuthorizationHeader) GetAudioStream(string trackId) =>
         (BuildUrl($"/Audio/{Uri.EscapeDataString(trackId)}/stream", new Dictionary<string, string?> { ["static"] = "true" }),
-         $"Authorization: {Authorization()}");
+         $"Authorization: {_options.Authorization()}");
 
     private sealed class JellyfinAudioResponse
     {

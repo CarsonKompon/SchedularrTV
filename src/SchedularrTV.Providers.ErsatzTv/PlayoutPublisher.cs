@@ -365,9 +365,9 @@ public sealed class PlayoutPublisher(
     {
         foreach (PathMapping mapping in mappings)
         {
-            if (path.StartsWith(mapping.From, StringComparison.OrdinalIgnoreCase))
+            if (Plugins.MediaPaths.MapPrefix(path, mapping.From, mapping.To) is { } mapped)
             {
-                return mapping.To.TrimEnd('/', '\\') + path[mapping.From.TrimEnd('/', '\\').Length..];
+                return mapped;
             }
         }
 

@@ -48,7 +48,7 @@ public sealed partial class JellyfinClient
         {
             Content = new StringContent(document.ToJsonString(), Encoding.UTF8, "application/json")
         };
-        request.Headers.Authorization = Authorization();
+        request.Headers.Authorization = _options.Authorization();
 
         HttpClient httpClient = httpClientFactory.CreateClient(HttpClientName);
         using HttpResponseMessage response = await httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);

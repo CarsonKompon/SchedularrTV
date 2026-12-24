@@ -74,8 +74,9 @@ Files a browser can play (H.264, VP9 or AV1 with AAC, Opus or MP3 sound) play as
 ## Resolve unreadable files
 
 - Verify the scheduler account can read the reported path
-- Configure **`ErsatzTv:PathMappings`** for container or remote-library paths
-- Select **Try failed ones again** after correcting access
+- Auto Chapters tries the original file first, then **`ErsatzTv:PathMappings`**. A path that works in a separate ErsatzTV container must also be readable by the account running SchedularrTV. Jellyfin HTTP playback alone doesn't provide local file access.
+- For example, use `{ "From": "/media/usb/tv", "To": "E:\\Jellyfin\\tv" }` in the `PathMappings` array. Restart SchedularrTV after editing `settings.json`.
+- After a restart, previously unreachable files are retried when next queued. **Try failed ones again** clears cached failures without removing successful results. Rebuild the schedule to queue upcoming programmes or select **Analyse the whole library**.
 - *This ffmpeg couldn't decode the video*: turn off **Decode only what's needed** or **Hardware decoding** in the plugin's settings (a file that refuses frame skipping is already retried without it). Hover the message for ffmpeg's own words
 
 See [Path mappings](ersatztv.md#path-mappings-and-guide-options).

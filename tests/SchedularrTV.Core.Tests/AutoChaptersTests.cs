@@ -1,4 +1,6 @@
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using SchedularrTV.AutoChapters;
 using SchedularrTV.Core.Configuration;
 using SchedularrTV.Core.Media;
@@ -16,6 +18,43 @@ public sealed class AutoChaptersTests : IDisposable
     public AutoChaptersTests() => Directory.CreateDirectory(_folder);
 
     public void Dispose() => Directory.Delete(_folder, recursive: true);
+
+    [Theory]
+    [InlineData("/media/usb/tv/", "")]
+    [InlineData("/media/usb/tv", "/")]
+    [InlineData("/media/usb/tv/", "\\")]
+    [InlineData("/media/usb/tv", "")]
+    public void Local_path_joins_container_and_host_directories_with_one_separator(string from, string suffix)
+    {
+        var root = Path.Combine(_folder, "tv");
+        Directory.CreateDirectory(Path.Combine(root, "Chowder"));
+        var episode = Path.Combine(root, "Chowder", "episode.mkv");
+        File.WriteAllText(episode, "");
+        var settings = Settings(("ErsatzTv:PathMappings:0:From", from), ("ErsatzTv:PathMappings:0:To", root + suffix));
+        Assert.Equal(episode, settings.LocalPath("/media/usb/tv/Chowder/episode.mkv"));
+        Assert.Null(settings.LocalPath("/media/usb/tv/Chowder/missing.mkv"));
+    }
+
+    [Fact]
+    public async Task Scans_retry_old_access_failures_but_not_current_failures_or_completed_files()
+    {
+        const string unreachable = "The file isn't reachable from this computer (check ErsatzTV's path mappings in settings.json).";
+        var store = new ChapterStore(_folder);
+        var items = new[] { Episode("/tv/old"), Episode("/tv/recent"), Episode("/tv/bad"), Episode("/tv/done") };
+        store.Save(new() { Path = "/tv/old", Error = unreachable, AnalysedAt = DateTimeOffset.UtcNow.AddDays(-1) });
+        store.Save(new() { Path = "/tv/bad", Error = "Unable to decode" });
+        store.Save(new() { Path = "/tv/done", Markers = [300] });
+        using var services = new ServiceCollection().AddSingleton<IMediaLibrary>(new FakeMediaLibrary(items)).BuildServiceProvider();
+        using var scanner = new ChapterScanner(store, Settings(), services, NullLogger<ChapterScanner>.Instance);
+        store.Save(new() { Path = "/tv/recent", Error = unreachable, AnalysedAt = DateTimeOffset.UtcNow });
+        scanner.QueueSoon(items.Select(item => (item, DateTimeOffset.UtcNow)));
+        Assert.Equal(1, scanner.Queued.Soon);
+        scanner.ClearQueue();
+        Assert.Equal(1, await scanner.QueueLibraryAsync(CancellationToken.None));
+        scanner.ClearQueue();
+        store.Save(new() { Path = "/tv/old", Error = unreachable, AnalysedAt = DateTimeOffset.UtcNow });
+        Assert.Equal(0, await scanner.QueueLibraryAsync(CancellationToken.None));
+    }
 
     // What ffmpeg prints for a 22-minute episode: a fade at the cold open's end (too close to the start), two act
     // breaks (the second a fade out and back in moments apart), a dark scene with dialogue, and the end credits.
@@ -284,7 +323,7 @@ public sealed class AutoChaptersTests : IDisposable
         public string DataDirectory => folder;
         public string AppDataDirectory => folder;
         public IConfiguration Configuration => configuration;
-        public IConfiguration AppConfiguration => new ConfigurationBuilder().Build();
+        public IConfiguration AppConfiguration => configuration;
         public bool IsLoaded(string pluginId) => false;
         public string StaticFilesPath => "/plugins/auto-chapters/";
     }

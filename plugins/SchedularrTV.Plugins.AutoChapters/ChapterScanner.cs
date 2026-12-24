@@ -30,6 +30,17 @@ public sealed class ChapterScanner(
     private readonly List<ScanRequest> _working = [];
     private readonly SemaphoreSlim _work = new(0);
     private DateTimeOffset _libraryScannedAt = DateTimeOffset.MinValue;
+    private readonly DateTimeOffset _started = DateTimeOffset.UtcNow;
+    private const string Unreachable = "The file isn't reachable from this computer (check ErsatzTV's path mappings in settings.json).";
+
+    // A restart can bring new path mappings or a newly mounted share. Retry old access
+    // failures once in the worker, without touching the NAS on the scheduling thread.
+    private bool NeedsAnalysis(MediaItem item) => ChapterEnricher.Wants(item) && store.Find(item.Path) switch
+    {
+        null => true,
+        { Error: Unreachable } record => record.AnalysedAt < _started,
+        _ => false
+    };
 
     /// <summary>Raised when the queue or what's being analysed changes, for the status page.</summary>
     public event Action? Changed;
@@ -80,7 +91,7 @@ public sealed class ChapterScanner(
         {
             foreach ((MediaItem item, DateTimeOffset airsAt) in upcoming)
             {
-                if (!ChapterEnricher.Wants(item) || store.Find(item.Path) is not null)
+                if (!NeedsAnalysis(item))
                 {
                     continue;
                 }
@@ -136,7 +147,7 @@ public sealed class ChapterScanner(
             {
                 foreach (MediaItem item in items.OrderBy(item => item.SortKey, StringComparer.Ordinal))
                 {
-                    if (ChapterEnricher.Wants(item) && store.Find(item.Path) is null && _queued.Add(item.Path!))
+                    if (NeedsAnalysis(item) && _queued.Add(item.Path!))
                     {
                         _later.Enqueue(new ScanRequest(item.Path!, Name(item), item.Duration));
                         added++;
@@ -315,7 +326,7 @@ public sealed class ChapterScanner(
         string? file = settings.LocalPath(request.Path);
         if (file is null)
         {
-            record.Error = "The file isn't reachable from this computer (check ErsatzTV's path mappings in settings.json).";
+            record.Error = Unreachable;
             store.Save(record);
             return;
         }

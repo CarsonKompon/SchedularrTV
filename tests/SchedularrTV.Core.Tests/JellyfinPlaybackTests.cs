@@ -112,7 +112,9 @@ public class JellyfinPlaybackTests
         Assert.Equal(4, context.Response.ContentLength);
         Assert.Equal("bytes", context.Response.Headers.AcceptRanges);
         Assert.Equal("http://jellyfin:8096/jellyfin/Items/" + Id + "/Download", handler.Uri);
-        Assert.Equal("private-key", handler.Key);
+        Assert.Equal("MediaBrowser", handler.Authorization?.Scheme);
+        Assert.Contains("Token=\"private-key\"", handler.Authorization?.Parameter);
+        Assert.Contains("Client=\"SchedularrTV\"", handler.Authorization?.Parameter);
         Assert.Equal("bytes=10-13", handler.Range);
         Assert.Equal("\"version\"", handler.IfRange);
         Assert.Equal("GET", handler.Method);
@@ -162,11 +164,13 @@ public class JellyfinPlaybackTests
     private sealed class Handler : HttpMessageHandler
     {
         public HttpStatusCode Status { get; init; } = HttpStatusCode.PartialContent;
-        public string? Uri, Key, Range, IfRange, Method;
+        public string? Uri, Range, IfRange, Method;
+        public AuthenticationHeaderValue? Authorization;
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Uri = request.RequestUri!.AbsoluteUri;
-            Key = request.Headers.GetValues("X-Emby-Token").Single();
+            Authorization = request.Headers.Authorization;
+            Assert.False(request.Headers.Contains("X-Emby-Token"));
             Range = request.Headers.Range?.ToString();
             IfRange = request.Headers.IfRange?.ToString();
             Method = request.Method.Method;

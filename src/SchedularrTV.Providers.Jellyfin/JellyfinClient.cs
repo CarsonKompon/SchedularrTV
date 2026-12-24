@@ -1,4 +1,3 @@
-using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
@@ -500,14 +499,10 @@ public sealed partial class JellyfinClient(IHttpClientFactory httpClientFactory,
 
         // Jellyfin accepts the api key in the Authorization header; keeping it out of the query
         // string avoids leaking it into proxy/access logs.
-        request.Headers.Authorization = Authorization();
+        request.Headers.Authorization = _options.Authorization();
 
         return request;
     }
-
-    private AuthenticationHeaderValue Authorization() => new(
-        "MediaBrowser",
-        $"Token=\"{_options.ApiKey}\", Client=\"SchedularrTV\", Device=\"SchedularrTV\", DeviceId=\"schedularrtv\", Version=\"1.0\"");
 
     /// <summary>Like <see cref="GetAsync{T}"/>, but a missing item (404) is null rather than an error worth logging.</summary>
     private async Task<T?> GetIfFoundAsync<T>(string url, CancellationToken cancellationToken) where T : class

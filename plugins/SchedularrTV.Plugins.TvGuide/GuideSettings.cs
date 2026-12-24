@@ -1,4 +1,4 @@
-using Microsoft.Extensions.Configuration;
+using SchedularrTV.Plugins;
 
 namespace SchedularrTV.TvGuide;
 
@@ -19,32 +19,7 @@ public sealed class GuideSettings(IPluginContext context) : LivePageSettings(con
     /// Where a library path is on this computer. The media server may report paths as it sees them, so ErsatzTV's path
     /// mappings are tried when the path doesn't exist here.
     /// </summary>
-    public string? LocalPath(string? path)
-    {
-        if (string.IsNullOrWhiteSpace(path))
-        {
-            return null;
-        }
-
-        if (File.Exists(path))
-        {
-            return path;
-        }
-
-        foreach (IConfigurationSection mapping in Context.AppConfiguration.GetSection("ErsatzTv:PathMappings").GetChildren())
-        {
-            if (mapping["From"] is { Length: > 0 } from && mapping["To"] is { } to && path.StartsWith(from, StringComparison.OrdinalIgnoreCase))
-            {
-                string mapped = (to + path[from.Length..]).Replace(OperatingSystem.IsWindows() ? '/' : '\\', Path.DirectorySeparatorChar);
-                if (File.Exists(mapped))
-                {
-                    return mapped;
-                }
-            }
-        }
-
-        return null;
-    }
+    public string? LocalPath(string? path) => Context.LocalMediaPath(path);
 
     /// <summary>ffprobe: App settings' own, else the one beside ffmpeg, else ffprobe on the PATH.</summary>
     public string Ffprobe

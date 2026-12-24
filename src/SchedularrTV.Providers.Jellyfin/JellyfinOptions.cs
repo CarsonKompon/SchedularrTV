@@ -13,6 +13,11 @@ public sealed class JellyfinOptions
     /// <summary>API key created in Jellyfin's dashboard. Never log this value.</summary>
     public string ApiKey { get; set; } = string.Empty;
 
+    /// <summary>Shared by library requests and playback, including servers with legacy authentication disabled.</summary>
+    public System.Net.Http.Headers.AuthenticationHeaderValue Authorization() => new(
+        "MediaBrowser",
+        $"Token=\"{ApiKey}\", Client=\"SchedularrTV\", Device=\"SchedularrTV\", DeviceId=\"schedularrtv\", Version=\"1.0\"");
+
     /// <summary>Optional user id used to scope library visibility.</summary>
     public string? UserId { get; set; }
 

@@ -86,7 +86,7 @@ public sealed class JellyfinPlayback(
         // headers with GET and dispose the upstream response without downloading its body.
         using var request = new HttpRequestMessage(HttpMethod.Get,
             $"{settings.BaseUrl.TrimEnd('/')}/Items/{Uri.EscapeDataString(ticket.ItemId)}/Download");
-        request.Headers.TryAddWithoutValidation("X-Emby-Token", settings.ApiKey);
+        request.Headers.Authorization = settings.Authorization();
         foreach (string header in new[] { "Range", "If-Range" })
         {
             if (context.Request.Headers.TryGetValue(header, out var value))
