@@ -1,8 +1,8 @@
-@* The editor section of a plugin that only declared fields (channelSettings, blockSettings or scheduleSettings)
+@* The editor section of a plugin that only declared fields (channelSettings, blockSettings, holidaySettings or scheduleSettings)
    in its manifest: a generated form over its plugins.<id> section at this level. *@
 @inject PluginRegistry Registry
 
-@if (Context.Surface == EditorSurface.Block)
+@if (Context.Surface is EditorSurface.Block or EditorSurface.Holiday)
 {
     @Fields()
 }
@@ -23,7 +23,7 @@ else
     private string Title => Registry.Find(Context.PluginId)?.Manifest.Name ?? Context.PluginId;
 
     private RenderFragment Fields() => @<text>
-        @if (Context.Surface != EditorSurface.ScheduleSettings)
+        @if (Context.Surface is EditorSurface.Block or EditorSurface.Channel)
         {
             <p class="hint">Blank fields use the @(Context.Surface == EditorSurface.Block ? "channel's" : "global") value.</p>
         }
@@ -40,6 +40,7 @@ else
         {
             EditorSurface.Channel => manifest?.ChannelSettings ?? [],
             EditorSurface.Block => manifest?.BlockSettings ?? [],
+            EditorSurface.Holiday => manifest?.HolidaySettings ?? [],
             _ => manifest?.ScheduleSettings ?? []
         };
 

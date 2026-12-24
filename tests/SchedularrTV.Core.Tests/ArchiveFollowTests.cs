@@ -803,6 +803,65 @@ public sealed class ArchiveFollowTests : IDisposable
         AssertContiguous(schedule);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Holiday_can_suppress_follow_until_channel_local_midnight(bool global)
+    {
+        WriteSchedule("""
+            {"schedule":[{"time":"23:30","end_time":"00:00","show":"Dragon Ball Z","episode":"Final Atonement"}]}
+            """);
+        WriteDay(2002, "09-16");
+        var channel = new ChannelConfig
+        {
+            Id = "test", Name = "Test", Number = 1, TimeZone = "America/New_York", Follow = Follow(),
+            BaseRotation = new() { Include = [new() { Show = "Base" }] },
+            PadToNearest = TimeSpan.FromMinutes(30)
+        };
+        var config = new SchedulerConfig { Channels = [channel] };
+        var holiday = new ChannelHoliday { Name = "Special", Start = "09-15", End = "09-15", Query = "title:'Special'" };
+        if (global) config.GlobalHolidays = [holiday];
+        else channel.Holidays = [holiday];
+        var context = new SchedularrTV.Plugins.Editor.PluginEditorContext
+        {
+            PluginId = BuiltInPluginIds.ArchiveFollow, Config = config, Channel = global ? null : channel,
+            Holiday = holiday, Changed = () => { }
+        };
+        context.Write(new ArchiveFollowHolidaySection { Suppress = true });
+        var saved = SchedulerConfigLoader.Parse(SchedulerConfigLoader.Serialize(config));
+        var start = new DateTimeOffset(2026, 9, 16, 3, 30, 0, TimeSpan.Zero);
+        var library = new FakeMediaLibrary([Episode("archive", "Dragon Ball Z", "Final Atonement", 22),
+            Episode("holiday", "Base", "Special", 22), Episode("normal", "Base", "Ordinary", 22)]);
+        Task<ChannelSchedule> Build() => new SchedulingEngine(library, new InMemoryPlaybackStateStore())
+            .BuildAsync(saved, saved.Channels[0], start, start.AddHours(1));
+
+        var schedule = await Build();
+        Assert.Equal("holiday", schedule.Entries.First().Item?.Id);
+        Assert.Equal(new DateOnly(2002, 9, 16), Assert.Single(schedule.ArchiveDays).Date);
+        Assert.Contains(schedule.Entries, e => e.Start == start.AddMinutes(30) && e.Item?.Id == "archive");
+        AssertContiguous(schedule);
+
+        // An unchecked local holiday takes priority over a checked global one.
+        var local = (global ? saved.GlobalHolidays : saved.Channels[0].Holidays).Single().Clone();
+        saved.Channels[0].Holidays = [local];
+        var localContext = new SchedularrTV.Plugins.Editor.PluginEditorContext
+        {
+            PluginId = BuiltInPluginIds.ArchiveFollow, Config = saved, Channel = saved.Channels[0],
+            Holiday = local, Changed = () => { }
+        };
+        Assert.True(localContext.Read<ArchiveFollowHolidaySection>()?.Suppress);
+        localContext.Write(null);
+        Assert.Null(local.Plugins);
+        Assert.Equal("archive", (await Build()).Entries.First().Item?.Id);
+        if (global)
+        {
+            local.Enabled = false;
+            Assert.Equal("holiday", (await Build()).Entries.First().Item?.Id);
+            saved.Channels[0].IgnoreGlobalHolidays = true;
+            Assert.Equal("archive", (await Build()).Entries.First().Item?.Id);
+        }
+    }
+
     [Fact]
     public async Task Archive_uses_channel_local_date_and_does_not_overrun_a_slot()
     {

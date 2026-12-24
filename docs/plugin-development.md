@@ -37,7 +37,7 @@ The reference path above assumes a project under **`samples/<project>`**. Regist
   "name": "Screen bug",
   "icon": "logo.png",
   "version": "1.0.0",
-  "apiVersion": "1.12",
+  "apiVersion": "1.13",
   "entryAssembly": "Acme.ScreenBug.dll",
   "enabledByDefault": true,
   "dependencies": [],
@@ -62,7 +62,7 @@ The reference path above assumes a project under **`samples/<project>`**. Regist
 | **`entryType`** | Required when the entry assembly has multiple `IPlugin` implementations |
 | **`dependencies`** | Plugin IDs with optional `minVersion` and `optional` fields |
 | **`settings`** | Application settings saved under `Plugins:<id>` |
-| **`channelSettings`**, **`blockSettings`**, **`scheduleSettings`** | Generated forms for YAML plugin sections |
+| **`channelSettings`**, **`blockSettings`**, **`holidaySettings`** (API 1.13), **`scheduleSettings`** | Generated forms for YAML plugin sections |
 | **`settingsComponent`** | Full type name of a custom settings component |
 | **`pages`** | Routable components under `/plugins/<id>` |
 | **`lowPowerNotice`** | Plugin-wide low-power guidance |
@@ -132,10 +132,13 @@ channels:
 ```csharp
 services.AddChannelEditorTab<ScreenBugTab>(context, "Screen bug", order: 60, icon: "image");
 services.AddBlockEditorSection<ScreenBugBlock>(context, "Screen bug");
+services.AddHolidayEditorSection<ScreenBugHoliday>(context, "Screen bug");
 services.AddScheduleSettingsSection<ScreenBugDefaults>(context, "Screen bug");
 ```
 
 Each component accepts **`[Parameter] PluginEditorContext Context`**. Use **`Read<T>()`**, **`Write(section)`**, and **`NotifyChanged()`** for the plugin's section; **`Config`**, **`Channel`**, and **`Block`** expose the editing scope.
+
+API 1.13 adds **`AddHolidayEditorSection`**. The component renders inline in each holiday. **`Context.Holiday`** is the edited holiday and **`Context.Channel`** is null for global holidays. `Read<T>()` and `Write(section)` target that holiday's `plugins` map. `Write(null)` removes just your plugin's settings. At scheduling time, `ChannelHolidays.At(config, channel, at, timeZone)` resolves the active holiday; read its `Plugins` map with `PluginSettings.Read<T>()`.
 
 A custom settings-dialog component accepts **`[Parameter] PluginSettingsEditor Editor`**. The Plugins page owns saving its values.
 

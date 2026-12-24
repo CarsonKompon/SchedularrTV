@@ -14,13 +14,16 @@ public enum EditorSurface
     Block,
 
     /// <summary>A card on the Schedule settings page (the <c>settings:</c> part of the schedule).</summary>
-    ScheduleSettings
+    ScheduleSettings,
+
+    /// <summary>Inline controls in each channel or global holiday.</summary>
+    Holiday
 }
 
 /// <summary>
-/// A plugin's part of the schedule editor: a component shown on a channel, in a block or on the Schedule settings
+/// A plugin's part of the schedule editor: a component shown on a channel, in a block or holiday, or on the Schedule settings
 /// page. Register one with <see cref="EditorServiceCollectionExtensions"/>; a plugin that declares
-/// <see cref="PluginManifest.ChannelSettings"/> (or block or schedule settings) gets a generated one instead.
+/// <see cref="PluginManifest.ChannelSettings"/> (or block, holiday or schedule settings) gets a generated one instead.
 /// </summary>
 public sealed class PluginEditorSection
 {
@@ -57,23 +60,29 @@ public sealed class PluginEditorContext
     /// <summary>The whole schedule being edited.</summary>
     public required SchedulerConfig Config { get; init; }
 
-    /// <summary>The channel being edited; null on the Schedule settings page.</summary>
+    /// <summary>The channel being edited; null for global settings and global holidays.</summary>
     public ChannelConfig? Channel { get; init; }
+
+    /// <summary>The holiday being edited, on the holiday surface only.</summary>
+    public ChannelHoliday? Holiday { get; init; }
 
     /// <summary>The block being edited; null on a channel tab or the Schedule settings page.</summary>
     public BlockConfig? Block { get; init; }
 
     public required Action Changed { get; init; }
 
-    public EditorSurface Surface => Block is not null ? EditorSurface.Block : Channel is not null ? EditorSurface.Channel : EditorSurface.ScheduleSettings;
+    public EditorSurface Surface => Holiday is not null ? EditorSurface.Holiday :
+        Block is not null ? EditorSurface.Block : Channel is not null ? EditorSurface.Channel : EditorSurface.ScheduleSettings;
 
-    /// <summary>The <c>plugins:</c> map at this level: the block's, the channel's or the global one.</summary>
+    /// <summary>The <c>plugins:</c> map at the editing scope.</summary>
     public Dictionary<string, object?>? Sections
     {
-        get => Block is not null ? Block.Plugins : Channel is not null ? Channel.Plugins : Config.Settings.Plugins;
+        get => Holiday is not null ? Holiday.Plugins :
+            Block is not null ? Block.Plugins : Channel is not null ? Channel.Plugins : Config.Settings.Plugins;
         set
         {
-            if (Block is not null) Block.Plugins = value;
+            if (Holiday is not null) Holiday.Plugins = value;
+            else if (Block is not null) Block.Plugins = value;
             else if (Channel is not null) Channel.Plugins = value;
             else Config.Settings.Plugins = value;
         }
@@ -121,6 +130,12 @@ public static class EditorServiceCollectionExtensions
         IPluginContext context, string title, int order = 100, string key = "")
         where TComponent : IComponent =>
         services.AddEditorSection<TComponent>(context, title, EditorSurface.Block, order, null, key);
+
+    /// <summary>Inline controls in each global and channel holiday editor.</summary>
+    public static IServiceCollection AddHolidayEditorSection<TComponent>(this IServiceCollection services,
+        IPluginContext context, string title, int order = 100, string key = "")
+        where TComponent : IComponent =>
+        services.AddEditorSection<TComponent>(context, title, EditorSurface.Holiday, order, null, key);
 
     /// <summary>A card on the Schedule settings page.</summary>
     public static IServiceCollection AddScheduleSettingsSection<TComponent>(this IServiceCollection services,

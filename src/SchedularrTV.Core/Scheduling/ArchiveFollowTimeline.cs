@@ -62,6 +62,15 @@ internal sealed class ArchiveFollowTimeline : ITimelineContributor
         for (DateTime day = first; day <= last; day = day.AddDays(1))
         {
             cancellationToken.ThrowIfCancellationRequested();
+            var midnight = TimelineBuilder.ToOffset(day, timeZone);
+            var holiday = ChannelHolidays.At(config, channel, midnight, timeZone);
+            if (holiday?.Plugins?.GetValueOrDefault(BuiltInPluginIds.ArchiveFollow) is { } section
+                && SchedulerConfigLoader.ConvertSection<ArchiveFollowHolidaySection>(section)?.Suppress == true)
+            {
+                diagnostics.Add(new ScheduleDiagnostic(DiagnosticLevel.Info, midnight,
+                    $"Archive follow: suppressed by holiday '{holiday.Name}' for {day:yyyy-MM-dd}."));
+                continue;
+            }
             ArchiveDay? archive;
             try
             {

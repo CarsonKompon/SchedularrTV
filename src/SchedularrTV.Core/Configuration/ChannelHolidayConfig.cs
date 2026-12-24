@@ -122,6 +122,16 @@ public sealed class ChannelHoliday
     /// <summary>The order the holiday episodes play in; null shuffles them.</summary>
     public PlaybackOrder? Order { get; set; }
 
+    /// <summary>Settings contributed by plugins for this holiday.</summary>
+    public Dictionary<string, object?>? Plugins { get; set; }
+
     /// <summary>A separate copy, for copying holidays between channels and the global list.</summary>
-    public ChannelHoliday Clone() => (ChannelHoliday)MemberwiseClone();
+    public ChannelHoliday Clone()
+    {
+        var copy = (ChannelHoliday)MemberwiseClone();
+        if (Plugins is not null)
+            copy.Plugins = SchedulerConfigLoader.NormalizePluginSections(
+                SchedulerConfigLoader.ConvertSection<Dictionary<string, object?>>(Plugins));
+        return copy;
+    }
 }

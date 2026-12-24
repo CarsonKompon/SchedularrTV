@@ -314,6 +314,7 @@ public static partial class PluginLoader
                      {
                          (PluginEditing.EditorSurface.Channel, plugin.Manifest.ChannelSettings),
                          (PluginEditing.EditorSurface.Block, plugin.Manifest.BlockSettings),
+                         (PluginEditing.EditorSurface.Holiday, plugin.Manifest.HolidaySettings),
                          (PluginEditing.EditorSurface.ScheduleSettings, plugin.Manifest.ScheduleSettings)
                      })
             {
@@ -419,6 +420,7 @@ public static partial class PluginLoader
         manifest.Settings = Fields(manifest.Settings);
         manifest.ChannelSettings = Fields(manifest.ChannelSettings);
         manifest.BlockSettings = Fields(manifest.BlockSettings);
+        manifest.HolidaySettings = Fields(manifest.HolidaySettings);
         manifest.ScheduleSettings = Fields(manifest.ScheduleSettings);
 
         manifest.Pages = [.. (manifest.Pages ?? []).Where(page => page is { Path.Length: > 0 })];

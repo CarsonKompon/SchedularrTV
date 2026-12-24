@@ -95,7 +95,7 @@ public static class SchedulerConfigLoader
     /// YAML maps under <c>plugins:</c> deserialise as object-keyed dictionaries; plain string-keyed ones keep JSON
     /// (used to fingerprint channels for selective rebuilds) and plugins able to read them.
     /// </summary>
-    private static Dictionary<string, object?>? NormalizePluginSections(Dictionary<string, object?>? sections) =>
+    internal static Dictionary<string, object?>? NormalizePluginSections(Dictionary<string, object?>? sections) =>
         sections is not { Count: > 0 }
             ? null
             : new Dictionary<string, object?>(
@@ -1116,6 +1116,7 @@ public static class SchedulerConfigLoader
 
     private static void NormalizeHoliday(ChannelHoliday holiday)
     {
+        holiday.Plugins = NormalizePluginSections(holiday.Plugins);
         holiday.Name = string.IsNullOrWhiteSpace(holiday.Name) ? "Holiday" : holiday.Name.Trim();
         holiday.Query = holiday.Query?.Trim() ?? string.Empty;
         holiday.Fallback = string.IsNullOrWhiteSpace(holiday.Fallback) ? null : holiday.Fallback.Trim();

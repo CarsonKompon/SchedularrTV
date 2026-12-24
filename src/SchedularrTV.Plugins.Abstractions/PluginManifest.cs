@@ -23,8 +23,9 @@ public static class PluginApi
     /// (<c>AddMetadataEditor</c>, <c>IMetadataEditor</c>), so a media source's shows and movies can be edited from their
     /// library pages and written back to it. 1.12 added vision models (<c>AddVisionModel</c>, <c>IVisionModel</c>), so
     /// text in pictures (such as end credits in stylized fonts) can be read by a model that sees images.
+    /// 1.13 added holiday editor sections (<c>AddHolidayEditorSection</c>) and per-holiday plugin settings.
     /// </remarks>
-    public static readonly Version Version = new(1, 12);
+    public static readonly Version Version = new(1, 13);
 
     public static bool IsCompatible(Version wanted) => wanted.Major == Version.Major && wanted.Minor <= Version.Minor;
 }
@@ -81,6 +82,9 @@ public sealed class PluginManifest
 
     /// <summary>Fields of the plugin's section on each block, shown in the block editor.</summary>
     public List<PluginSetting> BlockSettings { get; set; } = [];
+
+    /// <summary>Inline fields on each channel and global holiday, stored under its plugins map.</summary>
+    public List<PluginSetting> HolidaySettings { get; set; } = [];
 
     /// <summary>Fields of the plugin's section under <c>settings:</c>, shown on the Schedule settings page.</summary>
     public List<PluginSetting> ScheduleSettings { get; set; } = [];

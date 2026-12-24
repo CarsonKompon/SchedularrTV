@@ -45,6 +45,12 @@ public sealed class GeneratedPromoGlobalSection
     public List<GeneratedVoicePack>? VoicePacks { get; set; }
 }
 
+/// <summary><c>plugins.archive-follow</c> on a holiday.</summary>
+public sealed class ArchiveFollowHolidaySection
+{
+    public bool Suppress { get; set; }
+}
+
 /// <summary><c>plugins.archive-follow</c> on a block.</summary>
 public sealed class ArchiveFollowBlockSection
 {

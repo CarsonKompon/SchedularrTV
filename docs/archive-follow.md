@@ -12,6 +12,12 @@
 6. Review unmatched episodes and assign replacements where needed.
 7. Select **Save changes**.
 
+## Pause Archive Follow for a holiday
+
+With the plugin enabled, expand a channel holiday or a global holiday and check **Suppress Archive Follow while this holiday is active**. The channel uses its own schedule and holiday programming on those dates, then resumes following the archive at local midnight after the last day. The option is off by default.
+
+Only the winning holiday controls suppression: the first active channel holiday takes priority over global holidays. Channels that ignore global holidays also ignore their suppression settings.
+
 ## Archive layout
 
 ```text

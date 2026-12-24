@@ -3,6 +3,7 @@
 @using SchedularrTV.Core.Ordering
 @using SchedularrTV.Core.Scheduling
 @inject ConfigEditor Editor
+@inject IEnumerable<PluginEditorSection> EditorSections
 
 <div class="card" id="@(Channel is null ? "global-holidays" : null)">
     <div class="card-head">
@@ -256,6 +257,10 @@
                 <input type="checkbox" checked="@holiday.Global" @onchange="e => Set(() => holiday.Global = e.Value is true)" />
                 <span>Search the whole library, not only what the block plays</span>
             </label>
+            @foreach (var section in EditorSections.Where(s => s.Surface == EditorSurface.Holiday).OrderBy(s => s.Order))
+            {
+                <DynamicComponent @key="section.Id" Type="section.Component" Parameters="SectionParameters(section, holiday)" />
+            }
             <div class="grid grid-2">
                 <label class="field">
                     <span>Minimum shows</span>
@@ -308,6 +313,18 @@
 
     /// <summary>The channel whose holidays these are; null edits the global holidays.</summary>
     [Parameter] public ChannelConfig? Channel { get; set; }
+
+    private Dictionary<string, object> SectionParameters(PluginEditorSection section, ChannelHoliday holiday) => new()
+    {
+        ["Context"] = new PluginEditorContext
+        {
+            PluginId = section.PluginId,
+            Config = Editor.Working,
+            Channel = Channel,
+            Holiday = holiday,
+            Changed = () => _ = Changed.InvokeAsync()
+        }
+    };
 
     private readonly HashSet<ChannelHoliday> _open = new(ReferenceEqualityComparer.Instance);
     private string _copyFrom = string.Empty;

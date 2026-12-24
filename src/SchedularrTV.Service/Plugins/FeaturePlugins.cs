@@ -39,6 +39,10 @@ public sealed class ArchiveFollowPlugin : IBuiltInPlugin
         Author = "SchedularrTV",
         ApiVersion = PluginApi.Version.ToString(),
         EnabledByDefault = false,
+        HolidaySettings =
+        [
+            new() { Key = "suppress", Type = PluginSettingType.Boolean, Label = "Suppress Archive Follow while this holiday is active" }
+        ],
         Pages = [new PluginPage { Path = "/archive", Title = "Archive schedules", Icon = "history" }]
     };
 
