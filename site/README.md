@@ -22,4 +22,10 @@ The WebP screenshots and silent WebM clips come from a personal installation. Ch
 
 Set **Settings → Pages → Build and deployment → Source** to **GitHub Actions**. After the workflow is on `main`, run **Actions → GitHub Pages → Run workflow** or let a successful push build deploy it. The workflow refreshes the site after main and version-tag builds, including releases created by Actions.
 
-The default project URL is <https://carsonkompon.github.io/SchedularrTV/>. Only `site/dist/` is uploaded.
+Only `site/dist/` is uploaded. The public origin is `https://schedularr.tv`, configured in `search.mjs`. If the domain changes, update it there and in GitHub Pages settings.
+
+## Search and discovery
+
+The build generates canonical links, social previews and Schema.org JSON-LD in the HTML. Add new guides under `docs/` with an H1 and a short introductory paragraph. The build uses those for search metadata unless you supply a more specific entry in `search.mjs`. Add the guide to the appropriate group in `build.mjs` to control where it appears in the navigation and `llms.txt`.
+
+After deployment, submit `https://schedularr.tv/sitemap.xml` in Google Search Console and Bing Webmaster Tools. It lists canonical HTML pages only. `robots.txt` allows public crawling. `llms.txt` links to plain Markdown versions of the guides for tools that support them.

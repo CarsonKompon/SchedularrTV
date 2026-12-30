@@ -1,6 +1,7 @@
 import { copyFileSync, cpSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { Marked } from 'marked';
 import GithubSlugger from 'github-slugger';
+import { directory, escape, guideMetadata, home, metadata, origin } from './search.mjs';
 
 const repo = 'CarsonKompon/SchedularrTV';
 const github = `https://github.com/${repo}`;
@@ -31,21 +32,25 @@ copyFileSync(`${font}/LICENSE`, 'dist/assets/inter-LICENSE.txt');
 
 const read = file => readFileSync(file, 'utf8');
 const shell = read('layout.html');
-function page(file, title, body) {
+const pages = [];
+function page(file, info, body) {
   const root = file.startsWith('docs/') ? '../' : './';
-  const html = shell.replaceAll('{{root}}', root).replace('{{title}}', title)
+  const url = `${origin}/${file.replace(/(^|\/)index\.html$/, '$1')}`;
+  pages.push(url);
+  const html = shell.replaceAll('{{root}}', root)
+    .replace('{{metadata}}', () => metadata({ ...info, url }, version, github))
     .replace('{{body}}', () => body);
   writeFileSync(`dist/${file}`, html);
 }
 
-const home = read('index.html').replaceAll('{{version}}', version)
+const homepage = read('index.html').replaceAll('{{version}}', version)
   .replaceAll('{{release}}', release.html_url)
   .replace(/\{\{asset:([a-z0-9.-]+)\}\}/g, (_, suffix) => download(suffix));
-page('index.html', 'SchedularrTV — Your own TV network', home);
+page('index.html', home, homepage);
 
 // Render the same guides shipped with the app. Preserve GitHub-style section links.
 const groups = {
-  'Getting started': ['installation', 'web-ui', 'local-library', 'ersatztv', 'import', 'troubleshooting'],
+  'Getting started': ['home-iptv', 'installation', 'web-ui', 'local-library', 'ersatztv', 'import', 'troubleshooting'],
   'Programming': ['web-ui-channels', 'web-ui-collections', 'web-ui-scheduling', 'web-ui-breaks', 'video-encoding', 'stats', 'web-ui-maintenance'],
   'Plugins': ['plugins', 'generated-promos', 'overlays', 'credit-squeeze', 'auto-chapters', 'archive-follow', 'local-ai', 'radio', 'background-music', 'news', 'tv-guide', 'streamers', 'iptv', 'web-channels', 'weatherstar'],
   'Reference': ['configuration', 'yaml', 'scheduling', 'rest-api', 'schedule-performance', 'plugin-development', 'development']
@@ -71,7 +76,10 @@ for (const file of readdirSync('../docs').filter(f => f.endsWith('.md'))) {
       else token.href = token.href.replace(/^([\w-]+)\.md(?=#|$)/, '$1.html');
     }
   });
-  guides.set(id, { title, html: markdown.parse(source) });
+  const info = { ...guideMetadata(id, title, source), label: title, markdown: `${origin}/docs/${id}.md` };
+  // Keep sibling .md links usable in the plain-text edition too.
+  writeFileSync(`dist/docs/${file}`, source.replaceAll('](../', `](${github}/tree/main/`));
+  guides.set(id, { title, html: markdown.parse(source), info });
 }
 
 function guideList(active) {
@@ -80,15 +88,43 @@ function guideList(active) {
       `<a href="${id}.html"${active === id ? ' aria-current="page"' : ''}>${guides.get(id).title}</a>`
     ).join('')}</section>`).join('');
 }
-page('docs/index.html', 'Documentation — SchedularrTV',
-  `<main class="wrap directory"><h1>Documentation</h1><div class="guide-list">${guideList()}</div></main>`);
+page('docs/index.html', { ...directory, label: 'Documentation' },
+  `<main class="wrap directory"><h1>SchedularrTV documentation</h1><div class="guide-list">${guideList()}</div></main>`);
 for (const [id, guide] of guides) {
-  page(`docs/${id}.html`, `${guide.title} — SchedularrTV`, `
+  page(`docs/${id}.html`, guide.info, `
     <main class="wrap reader">
       <nav class="guide-list" aria-label="Guides">${guideList(id)}</nav>
       <article><a href="./">← All guides</a>${guide.html}
-        <a href="${github}/blob/main/docs/${id}.md">View source on GitHub ↗</a>
+        <a href="${id}.md">Read as Markdown</a> · <a href="${github}/blob/main/docs/${id}.md">View source on GitHub ↗</a>
       </article>
     </main>`);
 }
+
+writeFileSync('dist/robots.txt', `User-agent: *\nAllow: /\n\nSitemap: ${origin}/sitemap.xml\n`);
+writeFileSync('dist/sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${pages.map(url => `  <url><loc>${escape(url)}</loc></url>`).join('\n')}
+</urlset>
+`);
+const sections = Object.entries(groups).map(([heading, ids]) => {
+  const links = ids.map(id => {
+    const { label, markdown, description } = guides.get(id).info;
+    return `- [${label}](${markdown}): ${description}`;
+  });
+  return `## ${heading}\n\n${links.join('\n')}`;
+});
+writeFileSync('dist/llms.txt', `# SchedularrTV
+
+> SchedularrTV is a free, open-source IPTV scheduler for building home TV channels from Jellyfin or local media. It schedules shows, custom commercials, bumpers and promos. ErsatzTV Next streams the channels to IPTV players via an M3U playlist and XMLTV guide.
+
+SchedularrTV runs on Windows, macOS and Linux. Playback requires ErsatzTV Next and FFmpeg. Jellyfin is optional. The IPTV passthrough plugin carries existing feeds with their original schedules.
+
+## Project
+
+- [Official site and downloads](${origin}/#downloads): Latest stable release ${version}.
+- [Documentation](${origin}/docs/): Browsable HTML guides.
+- [Source code](${github}): MIT license, issues and release history.
+
+${sections.join('\n\n')}
+`);
 console.log(`Built ${version} with ${guides.size} guides in site/dist`);

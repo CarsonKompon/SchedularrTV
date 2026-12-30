@@ -1,11 +1,12 @@
 <main>
   <section class="hero wrap">
     <div>
+      <div class="eyebrow">Free, open-source IPTV scheduler</div>
       <h1>Your media.<br>Your <em>TV network.</em></h1>
-      <p>Turn your Jellyfin library or local files into 24/7 TV channels, complete with programming blocks, commercial breaks, and a live TV guide.</p>
+      <p>Turn your Jellyfin library or local files into 24/7 TV channels. Schedule shows, insert your own commercials and generate custom TV promos with SchedularrTV.</p>
       <div class="actions">
         <a class="button primary" href="#downloads"><svg><use href="#download"/></svg>Download</a>
-        <a class="button" href="docs/"><svg><use href="#book"/></svg>Read the docs</a>
+        <a class="button" href="docs/home-iptv.html"><svg><use href="#book"/></svg>Build a channel</a>
       </div>
     </div>
     <section class="showcase" aria-label="SchedularrTV Web UI" aria-roledescription="carousel">
@@ -85,7 +86,7 @@
   <div class="wrap" id="features">
     <section class="feature section">
       <div>
-        <h2>Channel scheduling</h2>
+        <h2>Schedule your own TV channels</h2>
         <p>Reserve weekday afternoons for cartoons, pin a movie to 8 PM, or let a late-night block run past midnight. Check the whole day on one timeline before you publish.</p>
         <a href="docs/web-ui-scheduling.html">Schedule a block →</a>
       </div>
@@ -98,8 +99,8 @@
     </section>
     <section class="feature section">
       <div>
-        <h2>Generated Promos</h2>
-        <p>Design an “Up next” card once. SchedularrTV fills in the show title, airtime, and artwork from your schedule, so the promo changes with the lineup.</p>
+        <h2>Custom TV promos</h2>
+        <p>Design an “Up Next” card once. The Generated Promos plugin fills in the show title, airtime and artwork from your schedule. Add a voice-over or a clip of the next show.</p>
         <a href="docs/generated-promos.html">Build a promo template →</a>
       </div>
       <div class="showcase" role="group" aria-label="Generated promo examples" aria-roledescription="carousel">
@@ -111,7 +112,7 @@
     </section>
     <section class="feature section">
       <div>
-        <h2>Overlays</h2>
+        <h2>Channel logos and overlays</h2>
         <p>Keep a channel logo in the corner or animate a banner over the show. Choose when it appears, how long it stays, and which upcoming programmes to highlight.</p>
         <a href="docs/overlays.html">Design an overlay →</a>
       </div>
@@ -137,7 +138,7 @@
     </section>
     <section class="feature section">
       <div>
-        <h2>IPTV Channels</h2>
+        <h2>Live IPTV feeds and TV guide</h2>
         <p>Mix live feeds with your own channels in one guide. Pick stations from an M3U playlist, assign channel numbers, and bring in listings with XMLTV.</p>
         <a href="docs/iptv.html">Add a provider →</a>
       </div>
@@ -149,12 +150,22 @@
       </div>
     </section>
   </div>
+  <section class="band">
+    <div class="wrap section">
+      <div class="heading"><h2>Custom ad breaks and bumpers</h2></div>
+      <div class="topics">
+        <a href="docs/web-ui-breaks.html#simple-setup"><h3>Add your own ads <svg><use href="#arrow"/></svg></h3>Pick video files or folders, set clip lengths and preview a commercial break before assigning it to a channel.</a>
+        <a href="docs/web-ui-breaks.html#insert-mid-rolls"><h3>Place mid-rolls <svg><use href="#arrow"/></svg></h3>Split movies at chapter markers or timed intervals. Set a maximum length for each interruption.</a>
+        <a href="docs/web-ui-breaks.html#set-up-promos"><h3>Bring back TV bumpers <svg><use href="#arrow"/></svg></h3>Play a station ID or a “We’ll Be Right Back” clip. Match prerecorded promos to a show, weekday or airtime.</a>
+      </div>
+    </div>
+  </section>
   <section class="wrap section">
-    <div class="heading"><h2>Documentation</h2><a href="docs/">All guides →</a></div>
+    <div class="heading"><h2>Set up live TV at home</h2><a href="docs/">All guides →</a></div>
     <div class="topics">
       <a href="docs/installation.html"><h3>Installation <svg><use href="#arrow"/></svg></h3>Set up SchedularrTV, ErsatzTV Next, and FFmpeg for playback.</a>
-      <a href="docs/web-ui-channels.html"><h3>Your first channel <svg><use href="#arrow"/></svg></h3>Choose your shows, build a lineup, and tune in with an IPTV player.</a>
-      <a href="docs/plugins.html"><h3>Plugins <svg><use href="#arrow"/></svg></h3>Add on-screen graphics, generated promos, radio, and more.</a>
+      <a href="docs/home-iptv.html"><h3>Your first IPTV channel <svg><use href="#arrow"/></svg></h3>Turn a 24-minute episode into a half-hour TV slot with commercials and an Up Next promo.</a>
+      <a href="docs/ersatztv.html#watch-and-check-the-guide"><h3>Watch on your TV <svg><use href="#arrow"/></svg></h3>SchedularrTV plans the lineup. ErsatzTV Next streams it. Connect your IPTV player with the M3U playlist and XMLTV guide.</a>
     </div>
   </section>
   <p class="wrap rights">Screenshots and clips demonstrate SchedularrTV with a personal media library. Shows, artwork, and trademarks belong to their respective owners. SchedularrTV is independent and is not affiliated with or endorsed by the networks or rights holders shown.</p>

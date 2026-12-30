@@ -1,6 +1,8 @@
 # <img src="src/SchedularrTV.Service/wwwroot/mark.svg" width="38" alt=""> SchedularrTV
 
-**SchedularrTV** builds continuous TV schedules from Jellyfin and local media, with programming blocks, commercials, promos, and an electronic programme guide. **ErsatzTV Next** streams the resulting channels to IPTV players.
+[**SchedularrTV**](https://schedularr.tv/) is a free, self-hosted IPTV scheduler for Jellyfin and local media. Build 24/7 TV channels with programming blocks, custom commercials, promos and an electronic programme guide. **ErsatzTV Next** streams the resulting channels to IPTV players.
+
+[Build your first home IPTV channel](https://schedularr.tv/docs/home-iptv.html) · [Set up ad breaks](https://schedularr.tv/docs/web-ui-breaks.html) · [Create custom TV promos](https://schedularr.tv/docs/generated-promos.html)
 
 ## Start here
 

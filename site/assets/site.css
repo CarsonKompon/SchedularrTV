@@ -47,6 +47,7 @@ header { background: var(--bg-elev); border-bottom: 1px solid var(--line); }
 .discord:hover { color: #c4c9ff; }
 .hero { display: grid; grid-template-columns: minmax(0, .96fr) minmax(0, 1fr); align-items: center; gap: 4%; padding-block: clamp(44px, 5vw, 80px); }
 .hero em { color: var(--accent); font-style: normal; }
+.eyebrow { margin-bottom: 16px; color: var(--accent-2); font-size: .85rem; font-weight: 650; letter-spacing: .055em; text-transform: uppercase; }
 .feature { display: grid; grid-template-columns: 1fr 1.25fr; align-items: center; gap: 7%; border-bottom: 1px solid var(--line); }
 .feature h2 { font-size: clamp(1.7rem, 3vw, 2.2rem); font-weight: 730; }
 .feature p { color: var(--muted); margin: 14px 0 20px; max-width: 46ch; font-size: 1.05rem; }

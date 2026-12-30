@@ -1,6 +1,8 @@
 # Generated promos
 
-**Generated promos** renders scheduled announcements from visual templates, voice-overs, and music. Until a render is ready, its reserved slot uses stand-in commercials.
+Use the **Generated Promos** plugin to create custom TV promos from your SchedularrTV schedule. For example, an **Up Next** template can show the next programme's title, artwork and airtime with a voice-over and music. Until a render is ready, its reserved slot uses stand-in commercials.
+
+Already have finished promo clips? [Assign prerecorded promos to ad breaks](web-ui-breaks.md#set-up-promos) instead. For an example of how promos fit into a half-hour slot, see [Build a 24/7 IPTV channel at home](home-iptv.md).
 
 ## Set up
 

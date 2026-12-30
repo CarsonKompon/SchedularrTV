@@ -1,6 +1,8 @@
 # Configure breaks and promos
 
-An **ad break** is a reusable set of files and folders for commercials, bumpers, filler and promos. Channels can pick one or more sets on their **Ad breaks** tab, for example an "Any channel" set plus a "Kids channel" set. Their clips are pooled.
+SchedularrTV lets you insert your own commercials, channel bumpers and promos into [home IPTV channels](home-iptv.md). An **ad break** is a reusable set of files and folders. Channels can pick one or more sets on their **Ad breaks** tab, for example an "Any channel" set plus a "Kids channel" set. Their clips are pooled.
+
+Start with [Simple setup](#simple-setup) for prerecorded clips, [insert mid-rolls](#insert-mid-rolls) for breaks inside a show or movie, or [generate custom promos](generated-promos.md) from upcoming programmes.
 
 ## Transitions between shows and breaks
 
